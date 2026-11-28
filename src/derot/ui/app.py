@@ -1,4 +1,4 @@
-"""Derot desktop app (PySide6). Phase 1: ephemeris table."""
+"""AlachAstroSoft desktop app (PySide6): night processing, measurement, derotation, ephemeris."""
 
 from __future__ import annotations
 
@@ -177,7 +177,7 @@ def _fill(table: QTableWidget, rows: list[dict[str, Any]]) -> None:
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Derot")
+        self.setWindowTitle("AlachAstroSoft")
         from derot.ui.derotate_tab import DerotateWidget
         from derot.ui.measure_tab import MeasureWidget
         from derot.ui.night_tab import NightWidget
@@ -209,7 +209,7 @@ def main() -> None:
 
     inst = QApplication.instance()
     app = inst if isinstance(inst, QApplication) else QApplication(sys.argv)
-    app.setApplicationName("Derot")
+    app.setApplicationName("AlachAstroSoft")
     theme.apply(app)
     win = MainWindow()
     win.show()

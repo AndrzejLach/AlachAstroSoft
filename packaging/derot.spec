@@ -1,4 +1,4 @@
-# PyInstaller spec for Derot.app (Apple Silicon). Build with scripts/build_app.sh.
+# PyInstaller spec for AlachAstroSoft.app (Apple Silicon). Build with scripts/build_app.sh.
 import os
 from pathlib import Path
 
@@ -28,17 +28,17 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Derot", console=False,
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="AlachAstroSoft", console=False,
           target_arch="arm64", codesign_identity=None)
-coll = COLLECT(exe, a.binaries, a.datas, name="Derot")
+coll = COLLECT(exe, a.binaries, a.datas, name="AlachAstroSoft")
 app = BUNDLE(
     coll,
-    name="Derot.app",
-    icon=str(ROOT / "packaging/Derot.icns"),
-    bundle_identifier="pl.alach.derot",
+    name="AlachAstroSoft.app",
+    icon=str(ROOT / "packaging/AlachAstroSoft.icns"),
+    bundle_identifier="pl.alach.alachastrosoft",
     info_plist={
-        "CFBundleName": "Derot",
-        "CFBundleDisplayName": "Derot",
+        "CFBundleName": "AlachAstroSoft",
+        "CFBundleDisplayName": "AlachAstroSoft",
         "CFBundleShortVersionString": "0.5.0",
         "NSHighResolutionCapable": True,
         "LSMinimumSystemVersion": "13.0",

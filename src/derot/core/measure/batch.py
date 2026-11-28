@@ -106,7 +106,7 @@ def orientation_from_moons(
                     "rotation_deg": rotation_from_axis(axis, mirrored, m.pole_pa_deg),
                 }
             )
-            hits, total, dist = 0, 0, 0.0
+            hits, total, dist, top_rank = 0, 0, 0.0, 99
             for moon in moons:
                 if moon.occulted:
                     continue
@@ -116,19 +116,22 @@ def orientation_from_moons(
                 if not (5 <= x < w - 5 and 5 <= y < h - 5):
                     continue
                 total += 1
-                d = float(np.min(np.hypot(peaks[:, 0] - x, peaks[:, 1] - y)))
+                dists = np.hypot(peaks[:, 0] - x, peaks[:, 1] - y)
+                j = int(np.argmin(dists))
+                d = float(dists[j])
                 if d < tol:
                     hits += 1
                     dist += d
-            scores.append((hits, -dist, mirrored, flip, total, cand.rotation_deg))
+                    top_rank = min(top_rank, j)  # peaks are sorted brightest first
+            scores.append((hits, -dist, mirrored, flip, total, cand.rotation_deg, top_rank))
     scores.sort(reverse=True)
     best, second = scores[0], scores[1]
     # two or more agreeing moons decide; a single moon decides only when it lands tightly
     # (within ~2.5% of the radius) and no other hypothesis matches anything
     if best[0] <= second[0]:
         return None
-    if best[0] == 1 and -best[1] > max(3.0, 0.025 * m.eq_radius_px):
-        return None
+    if best[0] == 1 and (-best[1] > max(3.0, 0.025 * m.eq_radius_px) or best[6] > 2):
+        return None  # one moon decides only with a tight match on one of the 3 brightest spots
     return {
         "mirrored": best[2],
         "rotation_deg": best[5],
@@ -307,6 +310,23 @@ def _measure_group(
     # orientation from moons: every frame that decides it votes (moons come and go during a
     # night, e.g. behind the planet), unless set in derot.toml
     orient: dict[str, Any] | None = None
+
+    def majority(decided: list[dict[str, Any]], source: str) -> dict[str, Any] | None:
+        def bucket(o: dict[str, Any]) -> tuple[bool, int]:
+            return (bool(o["mirrored"]), round(math.remainder(o["rotation_deg"], 360) / 180))
+
+        counts: dict[tuple[bool, int], list[dict[str, Any]]] = {}
+        for o in decided:
+            counts.setdefault(bucket(o), []).append(o)
+        best = max(counts.values(), key=len)
+        if len(best) < 0.7 * len(decided):
+            return None
+        out = dict(best[0])
+        out["rotation_deg"] = float(np.median([o["rotation_deg"] for o in best]))
+        out["votes"] = f"{len(best)}/{len(decided)} frames"
+        out["source"] = source
+        return out
+
     if settings.mirrored is None and scale:
         decided = []
         for p, r in free.items():
@@ -315,18 +335,17 @@ def _measure_group(
                 o["image"] = p.name
                 decided.append(o)
         if decided:
+            orient = majority(decided, "moons")
+    if orient is None and settings.mirrored is None and free:
+        from derot.core.measure.ringshadow import orientation_from_ring_shadow
 
-            def bucket(o: dict[str, Any]) -> tuple[bool, int]:
-                return (bool(o["mirrored"]), round(math.remainder(o["rotation_deg"], 360) / 180))
-
-            counts: dict[tuple[bool, int], list[dict[str, Any]]] = {}
-            for o in decided:
-                counts.setdefault(bucket(o), []).append(o)
-            best = max(counts.values(), key=len)
-            if len(best) >= 0.7 * len(decided):
-                orient = dict(best[0])
-                orient["rotation_deg"] = float(np.median([o["rotation_deg"] for o in best]))
-                orient["votes"] = f"{len(best)}/{len(decided)} frames"
+        shadow_votes = [
+            o
+            for p, r in free.items()
+            if (o := orientation_from_ring_shadow(r.measurement, lums[p]))
+        ]
+        if len(shadow_votes) >= max(2, 0.3 * len(free)):
+            orient = majority(shadow_votes, "ring shadow")
 
     if orient is None and settings.rotation_deg is None:
         # no moons: majority vote of the sunlit-side decisions (camera fixed during a night)
@@ -410,14 +429,19 @@ def _measure_group(
             "moons",
             "derot.toml",
             "sunlit side",
+            "ring shadow",
         )
         # this image's own moons overrule the session orientation when they clearly disagree
         # (e.g. a derotated output or a frame from another camera setup in the same folder)
         if scale:
             own = orientation_from_moons(m, lums[p], scale)
-            if own and (
-                own["mirrored"] != m.mirrored
-                or abs(math.remainder(own["rotation_deg"] - m.rotation_deg, 360)) > 90
+            if (
+                own
+                and own["moons_matched"] >= 2
+                and (
+                    own["mirrored"] != m.mirrored
+                    or abs(math.remainder(own["rotation_deg"] - m.rotation_deg, 360)) > 90
+                )
             ):
                 try:
                     r3 = fit_limb(

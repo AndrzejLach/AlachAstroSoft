@@ -1,4 +1,4 @@
-"""Entry point of the packaged Derot.app."""
+"""Entry point of the packaged AlachAstroSoft.app."""
 
 from derot.ui.app import main
 

@@ -56,7 +56,7 @@ def user_kernel_dir() -> Path:
 
 
 def bundled_kernel_dir() -> Path | None:
-    """Kernels shipped inside Derot.app (PyInstaller puts data under sys._MEIPASS)."""
+    """Kernels shipped inside AlachAstroSoft.app (PyInstaller puts data under sys._MEIPASS)."""
     base = getattr(sys, "_MEIPASS", None)
     if base and (Path(base) / "kernels" / "de440s.bsp").exists():
         return Path(base) / "kernels"

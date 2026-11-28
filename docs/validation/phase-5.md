@@ -23,13 +23,13 @@ in `~/Library/Application Support/derot/presets/`; a night's `derot.toml` may pi
 override keys under `[night]`. `derot presets` lists them.
 
 ## Packaging
-- `scripts/build_app.sh` → `dist/Derot.app` (arm64, 355 MB) and `dist/Derot-0.5.0-arm64.zip` (205 MB).
+- `scripts/build_app.sh` → `dist/AlachAstroSoft.app` (arm64, 355 MB) and `dist/AlachAstroSoft-0.5.0-arm64.zip` (205 MB).
 - Bundled: JPL kernels (works offline), Geist (SIL OFL, `src/derot/ui/fonts/OFL.txt`), icon.
-- Ad-hoc signed (`pl.alach.derot`). Without a Developer ID, first launch on another Mac needs
+- Ad-hoc signed (`pl.alach.alachastrosoft`). Without a Developer ID, first launch on another Mac needs
   right-click → Open (Gatekeeper).
 - **Clean-environment self-test**: empty HOME, minimal PATH, no uv, no settings, no kernel folder →
   the app uses its bundled kernels, loads Geist, processes a synthetic night with worker processes
-  and renders its window: `SELFTEST OK` (`Derot --selftest <png>`).
+  and renders its window: `SELFTEST OK` (`AlachAstroSoft --selftest <png>`).
 
 ## Tests
 103 pass (presets, discovery, night pipeline with resume/cancel/report, CLI dry run, Night tab,

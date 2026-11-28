@@ -92,3 +92,25 @@ def test_winjupos_outputs_skipped_and_oriented_on_their_own() -> None:
             assert abs(m.axis_angle_deg) < 1.0
         else:
             assert m.mirrored is True
+
+
+N1127 = Path.home() / "Documents/Astrophotgraphy/2026/11-27/raw/saturnConv"
+
+
+@pytest.mark.skipif(
+    not any(N1127.glob("*.tif")) if N1127.exists() else True,
+    reason="owner's 2026-11-27 night not on this machine",
+)
+def test_saturn_2026_11_27_orientation_is_consistent() -> None:
+    """No bright moon in frame: the globe's shadow on the rings must decide, and every frame
+    must get the same orientation (regression: frames came out mirrored/unmirrored mixed)."""
+    from derot.core.ephem.table import guess_planet
+    from derot.core.measure.batch import make_jobs
+
+    jobs, _ = make_jobs(sorted(N1127.glob("*.tif"))[:10], None, guess_planet)
+    res = measure_session(jobs, SessionSettings())
+    assert res.orientation["source"] in ("moons", "ring shadow")
+    assert res.orientation["mirrored"] is True
+    rots = [m.rotation_deg for m in res.measurements.values()]
+    assert all(m.mirrored for m in res.measurements.values())
+    assert max(rots) - min(rots) < 5.0

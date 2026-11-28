@@ -1,4 +1,4 @@
-"""Headless self-test of an installed Derot (used to check the packaged .app on a clean system).
+"""Headless self-test of an installed AlachAstroSoft (checks the packaged .app on a clean system).
 
 Builds a small synthetic Jupiter night in a temporary folder, runs the whole night pipeline,
 opens the main window offscreen and saves a screenshot. Exit code 0 = everything worked.
