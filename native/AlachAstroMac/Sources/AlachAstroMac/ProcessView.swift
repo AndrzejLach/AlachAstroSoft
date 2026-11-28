@@ -396,11 +396,8 @@ struct RecipeInspector: View {
             ForEach(store.meta?.steps ?? []) { step in
                 Section {
                     if store.recipe[step.key]?["enabled"]?.bool == true {
-                        ForEach(step.controls, id: \.self) { c in
-                            ForEach(0..<c.parts, id: \.self) { part in
-                                ProcSlider(key: ProcKey(step: step.key, field: c.field, index: c.index, part: part),
-                                           label: c.parts > 1 ? "\(c.label) \(part == 0 ? "x" : "y")" : c.label, control: c)
-                            }
+                        ForEach(rows(step), id: \.id) { r in
+                            ProcSlider(key: r.key, label: r.label, control: r.control)
                         }
                         if step.key == "color" {
                             Picker("Palette", selection: Binding(get: { store.palette }, set: { store.setPalette($0) })) {
@@ -427,6 +424,20 @@ struct RecipeInspector: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// One slider per control part, with a unique identity (nested ForEach ids would collide).
+struct ProcRow { let id: String; let key: ProcKey; let label: String; let control: ProcControl }
+
+@MainActor func rows(_ step: ProcStep) -> [ProcRow] {
+    step.controls.flatMap { c in
+        (0..<c.parts).map { part in
+            let key = ProcKey(step: step.key, field: c.field, index: c.index, part: part)
+            return ProcRow(id: "\(step.key).\(c.field).\(c.index ?? -1).\(part)", key: key,
+                           label: c.parts > 1 ? c.label.replacingOccurrences(of: "x/y", with: part == 0 ? "x" : "y") : c.label,
+                           control: c)
+        }
     }
 }
 

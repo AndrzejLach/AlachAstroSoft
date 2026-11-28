@@ -85,6 +85,8 @@ final class NightStore {
                 "outputs": .array(outputList), "dry_run": .bool(dryRun)], into: j) { [weak self] ev in
                 guard let self, ev.kind == "progress", let t = ev.text, !t.hasPrefix("note: ") || ev.raw?["event"] != nil else { return }
                 let k = ev.raw?["event"]?["kind"]?.string ?? "progress"
+                // as the Qt log: plan/done are not logged, a step only labels the progress
+                if ["plan", "step", "done"].contains(k) { return }
                 if k == "note" && self.notes.contains(where: { "note: \($0)" == t }) { return }
                 self.append(t, k)
             }

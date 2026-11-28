@@ -575,8 +575,8 @@ struct RecommendationCard: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     if let c = store.analysis?.card {
-                        Text("**\(c.referenceLabel) UT** · window ±\(c.windowHalfMin.formatted()) min · \(c.included) of \(c.total) stacks · limb fit \(c.fitMode)"
-                             + (c.moons ? " · moons on" : "") + (c.rings ? " · rings on" : ""))
+                        Text(LocalizedStringKey("**\(c.referenceLabel) UT** · window ±\(c.windowHalfMin.formatted()) min · \(c.included) of \(c.total) stacks · limb fit \(c.fitMode)"
+                             + (c.moons ? " · moons on" : "") + (c.rings ? " · rings on" : "")))
                             .font(.callout)
                         ForEach(c.reasons + c.leftOut, id: \.self) { r in Text("• " + r).font(.caption) }
                         ForEach(c.warnings, id: \.self) { w in Text("• " + w).font(.caption).foregroundStyle(Theme.run) }

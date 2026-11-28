@@ -57,7 +57,8 @@ extension TabTests {
     static var decisionsLog: URL {
         let env = ProcessInfo.processInfo.environment
         let dir = env["DEROT_SUPPORT_DIR"].map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support/AlachAstroSoft")
+            // Python's Path.home() follows $HOME (the clean-env self-test sets it); NSHomeDirectory() does not
+            ?? URL(fileURLWithPath: env["HOME"] ?? NSHomeDirectory()).appendingPathComponent("Library/Application Support/AlachAstroSoft")
         return dir.appendingPathComponent("decisions.jsonl")
     }
 
@@ -105,6 +106,10 @@ extension TabTests {
         let p = app.process
         await p.loadMeta()
         check((p.meta?.steps.count ?? 0) == 9 && p.meta?.steps.last?.title == "Highlight moons", "process: 9 steps incl. Highlight moons")
+        let allRows = (p.meta?.steps ?? []).flatMap(rows)
+        let labelsDistinct = (p.meta?.steps ?? []).allSatisfy { st in Set(rows(st).map(\.label)).count == rows(st).count }
+        check(Set(allRows.map(\.id)).count == allRows.count && labelsDistinct,
+              "process: \(allRows.count) distinct slider rows")
         let derotated = folder + "/derotated"
         await p.openFolder(FileManager.default.fileExists(atPath: derotated) ? derotated : folder)
         await SelfTest.waitFor(60) { p.result != nil && !p.rendering }

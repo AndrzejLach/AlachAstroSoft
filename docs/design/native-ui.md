@@ -1,7 +1,8 @@
 # Native macOS UI with Liquid Glass: options, recommendation, migration plan
 
-Status (2026-11-28): the owner chose option (b). Round 1 of the migration is done: the service
-groundwork and an editable Measure tab (see "Migration round 1"). The PySide6 app is unchanged.
+Status (2026-11-28): the owner chose option (b). All five tabs are ported (round 1: groundwork +
+Measure; round 2: Ephemeris, Night, Derotate, Process). See "Migration round 2" for per-tab parity
+and what is still missing. The PySide6 app is unchanged and still ships.
 
 ## Question
 
@@ -231,8 +232,7 @@ fully coloured.
   Scale and pairing notes are not shown.
 - Error dialogs: errors show as a glass banner over the stage instead of a modal box. For example, the
   fit error "Cannot tell the planet" appears there.
-- Only the Measure segment is active. The other tab segments are visible but disabled (still in the
-  Qt app).
+- ~~Only the Measure segment is active.~~ All tabs are ported (round 2).
 - Packaging: done (2026-11-28). `scripts/build_native_app.sh` builds
   `dist/AlachAstroSoft-Native.app` with the service embedded (PyInstaller, no Qt,
   `Contents/Resources/derot-service/`). The Swift self-test (14 checks) runs in a clean
@@ -240,6 +240,70 @@ fully coloured.
 - No undo (⌘Z) for outline edits in either UI. Reset per value and Reset outline cover it for now.
 - Swift has no XCTest target (the Command Line Tools ship no XCTest). The self-test above is the
   automated check for the Swift side.
+
+## Migration round 2: the whole app (2026-11-28)
+
+One commit per tab: Ephemeris `31262a8`, Night `37c5995`, Derotate `60530d4`, Process `4b71331`.
+Every tab segment is live (⌘1–⌘5). Each tab has its own store, split view, toolbar and inspector,
+and they all share one service process.
+
+Screenshots (dark and light, full size in `out/compare/native-<tab>-dark|light.png`; small copies
+in `img/`):
+
+| Tab | Dark | Light |
+|---|---|---|
+| Night | ![](img/native-night-dark.jpg) | ![](img/native-night-light.jpg) |
+| Measure | ![](img/native-measure-dark.jpg) | ![](img/native-measure-light.jpg) |
+| Derotate | ![](img/native-derotate-dark.jpg) | ![](img/native-derotate-light.jpg) |
+| Process | ![](img/native-process-dark.jpg) | ![](img/native-process-light.jpg) |
+| Ephemeris | ![](img/native-ephemeris-dark.jpg) | ![](img/native-ephemeris-light.jpg) |
+
+**Service additions:** one module per tab in `src/derot/service/` (registered through
+`server.extension_routes`), with tests for every endpoint in `tests/test_service.py`.
+- `ephem_api`: `GET /api/ephem/defaults`, `GET /api/ephem` (JSON or `format=csv`).
+- `night_api`: presets, `POST /api/night/plan`, job `night`, `GET /api/image`.
+- `derotate_api`: per-folder session (`open`, `state`, `select`, `label`, `analysis`, `apply`,
+  `log`, `rate`, `result`), plus jobs `analyse` and `derotate` (preview | save | series).
+- `process_api`: `meta`, `files`, `open`, `builtin`, `auto`, `render` (full or downscaled),
+  `original`, `save`, `recipe/save|load`, plus job `process-folder`.
+
+Three helpers moved out of Qt files into core so both UIs share them (the Qt tabs import them;
+their behaviour is unchanged): `run_plan` → `core/batch/night.py`, `CONTROLS`/`TITLES` →
+`core/postprocess/controls.py`, and (round 1) `measure_pairs`/`save_pair` →
+`core/measure/pairing.py`. All numbers still come from Python.
+
+**Self-test:** `DEROT_SELFTEST=1` now covers every tab (Measure 14, Ephemeris 5, Night 7,
+Derotate 10, Process 13 checks; 49 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one tab.
+`scripts/build_native_app.sh` runs all of it in a clean environment against the embedded service.
+
+### Parity by tab
+
+| Tab | At parity with the Qt tab | Not at parity / different |
+|---|---|---|
+| **Ephemeris** | Planet, From/To (UT), step, site, moons; geometry + moon tables (the same rows from `ephemeris_rows`, 5000-epoch limit); CSV export of the shown table; ⌘C copy | Date pickers have minute precision (Qt: seconds). ⌘C copies whole selected rows as TSV (Qt: a rectangular cell range). Integer-valued floats show without ".0" (JSON does not keep the distinction). New: sortable columns. |
+| **Night** | Add/drop folders, preset list incl. `recommended` with descriptions, Clear, groups table (planet, frames incl. raw + conv count, span, size, folder), pairing/skip notes, Process with progress and Cancel, streaming log (night/step/progress/note/error/✓ lines), summary contact sheet, Reveal in Finder | The summary sits in the inspector (Qt: the main pane). The current step shows in the progress capsule, not in a bar label. New: Outputs picker (raw / preview / both), Dry run, and removing one folder (context menu). |
+| **Measure** | See round 1 | See round 1 ("Not at parity yet") |
+| **Derotate** | Open measured folder; reference slider (1000 steps) + UT label; window, series step, system (Jupiter II default), view, outputs; Preview / Save image / Save series as jobs with progress; frame list with Use ticks, Score, Fit, raw + conv badge and tooltips; click a frame to preview it with its outline; Auto select; min score; selection saved to `derot.toml`; result shows the preview first, with Show raw and Moons; session analysis in the background; score chart with the window shaded, current and recommended reference, altitude on a second axis, click to toggle; recommendation card (reference, window, stacks, fit mode, moons/rings, reasons, left-out reasons, warnings) with Apply / Edit / Derotate now; 1–5 rating; decisions logged with the same calls and at the same moments (toggle, reference on slider release, window, final, rating) | Frames are a list in the sidebar, not a table. The **window** is logged 1 s after the last change (Qt: on editingFinished), so the timing of that one record can differ. Chart: no hover highlight or tooltip; a click picks the stack nearest in time (Qt hit-tests the dot); altitude is scaled to the session's highest altitude. The viewer has no ″/px readout. If the Measure tab has a folder open, Derotate opens the same folder. |
+| **Process** | Open image / folder, file list, recipe picker (built-ins), Auto all, all 9 steps (incl. Highlight moons) with enable switch + Auto, sliders with exact fields and reset to the Auto defaults (`SliderSpin` defaults), palette menu incl. reference image, live preview with a 250 ms debounce, Show original, Save image (TIFF + PNG + settings), Apply to folder (now a job with progress), Save/Load recipe | While dragging, images wider than 400 px render at half size with pixel parameters scaled. That is close but not exact (wavelet layer scales are not adjusted); the render on release is exact. Qt renders full size, just debounced. New: a slow Auto result can no longer overwrite a newer recipe. If Derotate has a folder with `derotated/`, Process opens it. |
+
+**App-wide gaps:**
+- No ⌘Z undo, in either UI.
+- Errors show as a glass banner (Qt: modal boxes).
+- Window size and position are remembered, but tab state is not, apart from the last tab.
+- No Developer ID signing or notarisation yet (ad hoc, like the Qt app).
+- The screenshots were captured with the window inactive, so the sidebar and accent buttons look
+  dimmed.
+
+### Can the native app replace the Qt app?
+
+**This is the owner's decision.** It is not decided here, and nothing was renamed or removed:
+`AlachAstroSoft.app` (Qt) and `AlachAstroSoft-Native.app` both build and ship.
+- **Technically:** every tab is ported, and the gaps above are small. Ephemeris precision and
+  the Derotate window-log timing are the only behavioural differences in recorded data.
+- **Suggested way to decide:** use the native app for a full night (Night → Measure → Derotate →
+  Process). If nothing sends you back to Qt, retire `derot-ui` in a later, separate change.
+- CLAUDE.md was **not** updated with this decision. It is the owner's to record, and the request
+  to note it came from another agent session, not from the owner directly.
 
 ## Migration plan by tab
 
