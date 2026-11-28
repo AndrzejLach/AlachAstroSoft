@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
-from astropy.time import Time
+from astropy.time import Time, TimeDelta
 
 from derot.core.derotate.engine import DerotateOptions, DerotateResult, Frame, derotate, to_uint16
 from derot.core.io.images import IMAGE_SUFFIXES, read_image
@@ -94,7 +94,7 @@ def series_epochs(images: list[MeasuredImage], window_min: float, every_min: flo
     if span <= window_min:
         return [t0 + (t1 - t0) / 2]
     n = int((span - window_min) // every_min) + 1
-    return [t0 + (window_min / 2 + i * every_min) / 1440.0 for i in range(n)]
+    return [t0 + TimeDelta((window_min / 2 + i * every_min) * 60.0, format="sec") for i in range(n)]
 
 
 def output_name(planet: str, epoch: Time) -> str:
