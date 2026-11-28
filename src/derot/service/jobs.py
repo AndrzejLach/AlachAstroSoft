@@ -144,7 +144,14 @@ def _analyse(job: Job) -> dict[str, Any]:
     return analyse_job(job)
 
 
+def _process_folder(job: Job) -> dict[str, Any]:
+    from derot.service.process_api import folder_job
+
+    return folder_job(job)
+
+
 RUNNERS: dict[str, Runner] = {
+    "process-folder": _process_folder,
     "measure": _measure,
     "night": _night,
     "derotate": _derotate,

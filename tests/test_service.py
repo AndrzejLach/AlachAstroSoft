@@ -517,3 +517,98 @@ def test_derotate_jobs_preview_save_series_rate(
     q = urllib.parse.urlencode({"folder": "/nope"})
     assert _code(lambda: _req(server, f"/api/derotate/state?{q}")) == 409
     da.SESSIONS.clear()
+
+
+# --- process ----------------------------------------------------------------------------------
+
+
+def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Path) -> None:
+    import cv2
+    import numpy as np
+
+    from derot.core.postprocess.controls import CONTROLS
+    from derot.core.postprocess.recipe import Recipe, apply
+    from derot.service import process_api as pa
+
+    m = json.load(_req(server, "/api/process/meta"))
+    assert [s["key"] for s in m["steps"]] == list(CONTROLS) and "moons" in [
+        s["key"] for s in m["steps"]
+    ]
+    assert m["steps"][0]["controls"][0]["parts"] == 2 and "auto" in m["builtins"]
+    assert {"planet", "none", "file"} <= {p["value"] for p in m["palettes"]}
+    f = session / CONV
+    info = json.load(_req(server, "/api/process/open", "POST", {"path": str(f)}))
+    assert info["measured"] and info["planet"] == "saturn" and info["width"] == 320
+    files = json.load(
+        _req(server, f"/api/process/files?{urllib.parse.urlencode({'folder': str(session)})}")
+    )
+    assert len(files["files"]) == 3
+    gentle = json.load(_req(server, "/api/process/builtin?name=gentle"))["recipe"]
+    assert gentle["deconv"]["enabled"] is False
+    assert _code(lambda: _req(server, "/api/process/builtin?name=nope")) == 400
+    out = json.load(_req(server, "/api/process/auto", "POST", {"path": str(f), "recipe": gentle}))
+    assert out["status"].startswith("Auto: S/N") and out["recipe"]["deconv"]["enabled"] is False
+    r = out["recipe"]
+    assert all(r[s]["auto"] for s in CONTROLS)  # Auto all switches every step to auto
+    # keep_manual: a manual step keeps its numbers
+    r2 = json.loads(json.dumps(r))
+    r2["levels"]["auto"], r2["levels"]["gamma"] = False, 1.7
+    body = {"path": str(f), "recipe": r2, "keep_manual": True}
+    kept = json.load(_req(server, "/api/process/auto", "POST", body))["recipe"]
+    assert kept["levels"]["gamma"] == 1.7 and not kept["levels"]["auto"]
+    # full-size render == the core applied to the same (manual) numbers
+    png = _req(server, "/api/process/render", "POST", {"path": str(f), "recipe": r}).read()
+    got = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)[..., ::-1]
+    s = pa.SESSIONS[str(f)]
+    want = (
+        np.clip(apply(Recipe.from_dict(r).manual(), s.img, s.meas, s.planet), 0, 1) * 255
+    ).astype(np.uint8)
+    assert got.shape == want.shape and np.abs(got.astype(int) - want).max() <= 1
+    small = _req(
+        server, "/api/process/render", "POST", {"path": str(f), "recipe": r, "scale": 0.5}
+    ).read()
+    assert cv2.imdecode(np.frombuffer(small, np.uint8), cv2.IMREAD_COLOR).shape[:2] == (120, 160)
+    q = urllib.parse.urlencode({"path": str(f)})
+    assert _req(server, f"/api/process/original?{q}").read()[:4] == b"\x89PNG"
+    saved = json.load(_req(server, "/api/process/save", "POST", {"path": str(f), "recipe": r}))
+    target = Path(saved["target"])
+    assert target.exists() and target.with_suffix(".png").exists()
+    assert target.with_name(target.name + ".process.json").exists()
+    rf = tmp_path / "mine.json"
+    json.load(_req(server, "/api/process/recipe/save", "POST", {"file": str(rf), "recipe": kept}))
+    loaded = json.load(_req(server, "/api/process/recipe/load", "POST", {"file": str(rf)}))[
+        "recipe"
+    ]
+    assert loaded["name"] == "mine" and loaded["levels"]["gamma"] == 1.7
+    assert (
+        _code(
+            lambda: _req(
+                server, "/api/process/render", "POST", {"path": str(session / RAW), "recipe": r}
+            )
+        )
+        == 409
+    )
+    assert (
+        _code(
+            lambda: _req(
+                server, "/api/process/render", "POST", {"path": str(f), "recipe": r, "scale": 2}
+            )
+        )
+        == 400
+    )
+    assert (
+        _code(lambda: _req(server, "/api/process/recipe/load", "POST", {"file": "/nope.json"}))
+        == 404
+    )
+
+
+def test_process_folder_job(session: Path) -> None:
+    from derot.core.postprocess.recipe import builtin
+
+    job = JobManager().start(
+        "process-folder", {"folder": str(session), "recipe": builtin("gentle").to_dict()}
+    )
+    last = _wait(job, 300)
+    assert last["kind"] == "done", last
+    assert len(last["result"]["done"]) == 3 and len(list(session.glob("*_proc.tif"))) == 3
+    assert any("fraction" in e for e in job.events)

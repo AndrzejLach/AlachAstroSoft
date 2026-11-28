@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.night, night), (.derotate, derotate)] }
+    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.night, night), (.derotate, derotate), (.process, process)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -100,6 +100,50 @@ extension TabTests {
     }
 }
 
+extension TabTests {
+    static func process(_ app: AppModel, _ folder: String) async {
+        let p = app.process
+        await p.loadMeta()
+        check((p.meta?.steps.count ?? 0) == 9 && p.meta?.steps.last?.title == "Highlight moons", "process: 9 steps incl. Highlight moons")
+        let derotated = folder + "/derotated"
+        await p.openFolder(FileManager.default.fileExists(atPath: derotated) ? derotated : folder)
+        await SelfTest.waitFor(60) { p.result != nil && !p.rendering }
+        check(p.result != nil && !p.files.isEmpty, "process: open folder renders (\(p.files.count) images)")
+        check(p.status.hasPrefix("Auto: S/N") || p.status.hasSuffix("ready"), "process: Auto all on open (\(p.status))")
+        let k = ProcKey(step: "levels", field: "gamma", index: nil, part: 0)
+        let d = p.defaultValue(k)
+        let before = p.result
+        p.edit(k, 1.6, dragging: true)
+        check(p.recipe["levels"]?["auto"]?.bool == false, "process: an edit makes the step manual")
+        await SelfTest.waitFor(30) { p.result !== before && !p.rendering }
+        p.scheduleRender(dragging: false)
+        try? await Task.sleep(for: .milliseconds(400))
+        await SelfTest.waitFor(30) { !p.rendering && p.status.hasSuffix("ready") }
+        check(p.result !== before && p.status.hasSuffix("ready"), "process: live preview (scaled while dragging, full on release)")
+        p.reset(k)
+        check(p.value(k) == d, "process: reset to the auto default")
+        p.setAuto("levels", true)
+        try? await Task.sleep(for: .milliseconds(100))
+        await SelfTest.waitFor(30) { !p.autoing && !p.rendering }
+        check(p.recipe["levels"]?["auto"]?.bool == true, "process: Auto on one step")
+        p.showOriginal = true
+        await SelfTest.waitFor(10) { p.original != nil }
+        check(p.original != nil, "process: show original")
+        p.showOriginal = false
+        await p.useBuiltin("gentle")
+        check(p.recipe["deconv"]?["enabled"]?.bool == false, "process: built-in recipe")
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("derot-selftest-recipe.json").path
+        _ = try? await app.service.postData("api/process/recipe/save", ["file": .string(tmp), "recipe": p.recipe])
+        await p.useBuiltin("auto")
+        await p.loadRecipe(tmp)
+        check(p.recipe["deconv"]?["enabled"]?.bool == false && p.recipe["name"]?.string == "derot-selftest-recipe", "process: save + load recipe")
+        await p.saveImage()
+        check(p.status.hasPrefix("Saved "), "process: save image (\(p.status))")
+        await p.applyToFolder()
+        check(p.status.hasPrefix("Processed "), "process: apply to folder job (\(p.status))")
+    }
+}
+
 /// Puts a tab into a representative state for screenshots.
 @MainActor enum TabDemo {
     static func prepare(_ tab: AppTab, app: AppModel, env: [String: String]) async {
@@ -122,6 +166,13 @@ extension TabTests {
             if let f = app.measure.folder, d.folder != f { await d.open(f) }
             await SelfTest.waitFor(120) { d.analysis != nil }
             if env["DEROT_SNAPSHOT_RUN"] == "1" { await d.applyRecommended(save: false); await d.run("preview") }
+        case .process:
+            let p = app.process
+            await p.loadMeta()
+            if let f = app.measure.folder {
+                let d = f + "/derotated"
+                await p.openFolder(FileManager.default.fileExists(atPath: d) ? d : f)
+            }
         default: break
         }
     }
