@@ -65,6 +65,10 @@ def derotate_cmd(
             help="raw (main, from unsharpened stacks), preview (from _conv stacks) or raw,preview"
         ),
     ] = "raw,preview",
+    preset: Annotated[
+        str | None,
+        typer.Option(help="'recommended': use the session's recommended preset (derot recommend)"),
+    ] = None,
     conv_suffix_opt: Annotated[
         str | None,
         typer.Option(
@@ -82,7 +86,23 @@ def derotate_cmd(
     images, missing = find_measured(paths, sidecars, conv_suffix_opt, notes)
     for note in notes:
         typer.echo(f"pairing: {note}", err=True)
-    if images:
+    rec = None
+    if preset is not None and preset != "recommended":
+        typer.echo("--preset takes 'recommended' (named presets are for `derot night`)", err=True)
+        raise typer.Exit(1)
+    if images and preset == "recommended":
+        from derot.core.recommend.recommender import apply_recommendation, recommend_folder
+
+        _an, rec = recommend_folder(images[0].path.parent)
+        unknown = apply_recommendation(images, rec)
+        if unknown:
+            typer.echo(f"not in the analysis (left out): {', '.join(unknown)}", err=True)
+        ref, window, count, every = rec.reference_utc, f"{2 * rec.window_half_min}m", None, None
+        for reason in rec.reasons:
+            typer.echo(f"· {reason}")
+        for warn in rec.warnings:
+            typer.echo(f"⚠ {warn}", err=True)
+    if images and rec is None:
         folder = images[0].path.parent
         sel = FrameSelection.load(folder)
         changed = False

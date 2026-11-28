@@ -33,6 +33,13 @@ class Preset:
     workers: int | None = None  # None: all cores but one
     postprocess: str | None = None  # recipe for the derotated images (e.g. "auto"); None: off
     outputs: tuple[str, ...] = ("raw", "preview")  # raw: main (unsharpened); preview: _conv
+    # set by the recommender (or by hand): one reference time, chosen stacks and their weights
+    reference: str | None = None  # ISO UTC or HH:MM[:SS]; None: from mode
+    exclude: tuple[str, ...] = ()  # frame tags left out
+    weights: dict[str, float] = field(default_factory=dict)  # frame tag -> stacking weight
+    fit_mode: str = "auto"  # auto | standard | phase-aware | robust | phase-aware+robust
+    moons: bool | None = None  # moon correction (None: engine default = on)
+    rings: bool | None = None  # Saturn ring handling (None: on for Saturn)
     overwrite: bool = False
 
     def to_dict(self) -> dict[str, Any]:
@@ -40,6 +47,11 @@ class Preset:
 
 
 BUILTIN: dict[str, Preset] = {
+    "recommended": Preset(
+        name="recommended",
+        mode="mid",
+        description="Per session: the recommender's stacks, weights, reference time and window",
+    ),
     "series-20m": Preset(),
     "single-mid": Preset(
         name="single-mid",
@@ -72,7 +84,7 @@ def _coerce(raw: dict[str, Any], base: Preset) -> Preset:
     if unknown:
         raise ValueError(f"unknown preset keys: {', '.join(sorted(unknown))}")
     vals = dict(raw)
-    for k in ("formats", "exclude_dirs"):
+    for k in ("formats", "exclude_dirs", "outputs", "exclude"):
         if k in vals:
             vals[k] = tuple(vals[k])
     p = replace(base, **vals)

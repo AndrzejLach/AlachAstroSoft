@@ -127,12 +127,17 @@ def _matches(mi: MeasuredImage, keys: list[str]) -> bool:
 def apply_selection(images: list[MeasuredImage], sel: FrameSelection) -> None:
     """Mark each frame selected or not (your include/exclude lists win over the auto rule).
     Frames without a sharpness score get one computed here."""
-    missing = [mi for mi in images if "sharpness_raw" not in mi.meas.fit]
-    if missing:
-        from derot.core.measure.sharpness import sharpness
+    from derot.core.measure.sharpness import METRIC_VERSION, sharpness
 
-        for mi in missing:
-            mi.meas.fit["sharpness_raw"] = sharpness(read_image(mi.measured_path).data, mi.meas)
+    missing = [
+        mi
+        for mi in images
+        if "sharpness_raw" not in mi.meas.fit
+        or (mi.meas.fit.get("sharpness_v") != METRIC_VERSION and mi.measured_path.exists())
+    ]
+    for mi in missing:
+        mi.meas.fit["sharpness_raw"] = sharpness(read_image(mi.measured_path).data, mi.meas)
+        mi.meas.fit["sharpness_v"] = METRIC_VERSION
     best = max((float(mi.meas.fit["sharpness_raw"]) for mi in images), default=0.0)
     for mi in images:
         rel = float(mi.meas.fit["sharpness_raw"]) / best if best > 0 else 0.0

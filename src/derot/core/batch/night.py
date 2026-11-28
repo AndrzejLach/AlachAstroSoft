@@ -21,6 +21,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from astropy.time import Time
+
 from derot.core.batch.presets import Preset
 from derot.core.derotate.engine import DerotateOptions
 from derot.core.derotate.session import (
@@ -277,7 +279,22 @@ def process_night(
                 entry["px_per_arcsec"] = done[0].fit.get("session_px_per_arcsec")
             if preset.derotate and not (cancel and cancel.is_set()):
                 images, _missing = find_measured(g.all_files())
-                apply_selection(images, FrameSelection.load(g.folder))
+                rec = None
+                if preset.name == "recommended" and images:
+                    from derot.core.recommend.recommender import (
+                        apply_recommendation,
+                        recommend_folder,
+                    )
+
+                    _an, rec = recommend_folder(g.folder)
+                    apply_recommendation(images, rec)
+                    entry["recommendation"] = {
+                        "reference_utc": rec.reference_utc,
+                        "window_half_min": rec.window_half_min,
+                        "warnings": rec.warnings,
+                    }
+                else:
+                    apply_selection(images, FrameSelection.load(g.folder))
                 entry["left_out"] = [f"{mi.tag}: {mi.why}" for mi in images if not mi.selected]
                 if len(images) >= 2:
                     out_dir = g.folder / "derotated"
@@ -291,7 +308,16 @@ def process_night(
                             ),
                             None,
                         )
-                    epochs = _derotation_epochs(images, preset)
+                    epochs = (
+                        [
+                            (
+                                Time(rec.reference_utc, scale="utc"),
+                                {"window_min": 2 * rec.window_half_min},
+                            )
+                        ]
+                        if rec is not None
+                        else _derotation_epochs(images, preset)
+                    )
                     say(
                         kind="step",
                         group=g.key,

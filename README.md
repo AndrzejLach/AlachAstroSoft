@@ -42,6 +42,65 @@ Notes:
   main output is missing.
 - Derotation never sharpens. The preview looks sharp only because its inputs were sharpened.
 
+## Session analysis and recommended presets
+
+When you open a session (Derotate tab), or run `derot analyze <folder>` / `derot recommend
+<folder>`, every stack is measured objectively and a derotation preset is recommended, with a
+plain-language reason for each choice. It is deterministic, offline and fast (a 50-stack night
+takes a few seconds).
+
+**What is measured** (`session.analysis.json` in the session folder):
+- **Score 0–100** (best stack = 100): in-disc Laplacian detail, with sky noise removed, combined
+  with limb contrast; both are relative to the disc brightness. It is measured on the `_conv`
+  twin where pairs exist. The absolute value is kept too, so sessions can be compared.
+- **Signal-to-noise**, mean brightness and **% saturated** disc pixels, measured on the raw stack.
+- Planet diameter in px, arcsec/px, and the UTC time with its source and certainty.
+- **Sky context**: altitude/azimuth and airmass, apparent diameter, phase, central meridians,
+  moons and shadows on the disc, and Saturn's ring tilt. The observer location comes from
+  `derot.toml [site]`, a "NN.NN° N, EE.EE° E" line in the session's `notes.md`, or
+  `[site]` in `~/Library/Application Support/AlachAstroSoft/settings.toml`. Without one,
+  the altitude rules are skipped and a warning says so.
+- **Session**: span, gaps, best/median/worst score, seeing trend.
+- What counts as a session: one stack family, one image size and one continuous night. A folder
+  with plain and drizzled stacks, or several nights, is split; pick one with
+  `--family drizzle` / `--night 2026-04-24`.
+
+**How the recommendation is made** (`session.recommendation.json`):
+1. **Selection.** Leave out stacks below 70% of the best score, with saturation above 0.5%, with
+   an uncertain time, or below 20° altitude.
+2. **Weights** = (score/100)^2, so better stacks count much more.
+3. **Window.** The planet's default (Jupiter ±20 min, Saturn ±30, Mars ±40, …) shrinks in
+   proportion when the disc is larger than 300 px: errors the model cannot remove grow with
+   radius × time, so a bigger image needs a shorter window.
+4. **Reference time.** The weighted centre of the best-quality cluster (stacks ≥ 85% of the
+   best that fit in one window), not simply mid-session. Stacks outside the window are left out,
+   with the reason.
+5. **Limb fit**, moons and rings:
+   - phase-aware fit above 15° phase; robust fit at a median SNR below 25 (both recorded in the
+     preset);
+   - moon correction when a moon or its shadow is on the disc;
+   - ring handling for Saturn.
+6. **Warnings**: seeing changes ("Seeing worsened after 21:04"), too few stacks left, the
+   planet low for the whole session (check the ADC / RGB alignment), long gaps.
+
+Use it with **Apply / Edit / Derotate now** in the Derotate tab, where you can click stacks in
+the chart to put them in or out. On the command line:
+`derot derotate <folder> --preset recommended`, or `derot night <folder> --preset recommended`.
+
+**Editing the rules.** All numbers live in `recommend_rules.yaml`. To override them:
+- copy the keys you want to change into
+  `~/Library/Application Support/AlachAstroSoft/recommend_rules.yaml`;
+- set per-planet values under `planets:`;
+- describe telescope/camera setups under `profiles:` and choose one with `--profile` or
+  `[recommend] profile = "…"` in a night's `derot.toml`;
+- override single values for one night in `derot.toml`, e.g. `"selection.min_score_pct" = 75`.
+
+**Your choices are logged for later.** Changes you make to a recommendation, your final settings
+and an optional 1–5 rating (`derot rate <result> 4`, or *Rate result…* in the tab) go to
+`~/Library/Application Support/AlachAstroSoft/decisions.jsonl`, together with the session's
+metrics. Nothing learns from it yet. The recommender sits behind an interface
+(`Recommender.recommend(analysis)`), so a learned model can replace or adjust the rules later.
+
 ## Development
 
 See `CLAUDE.md` for the architecture, conventions, commands and decisions log.

@@ -17,6 +17,7 @@ MEDIA_SUFFIXES = IMAGE_SUFFIXES | {".ser"}
 
 
 def _register() -> None:
+    from derot.cli.analyze import analyze_cmd, rate_cmd, recommend_cmd
     from derot.cli.derotate import derotate_cmd
     from derot.cli.ephem import ephem, kernels_app
     from derot.cli.measure import import_winjupos_cmd, measure
@@ -29,6 +30,9 @@ def _register() -> None:
     app.command("derotate")(derotate_cmd)
     app.command("night")(night_cmd)
     app.command("process")(process_cmd)
+    app.command("analyze")(analyze_cmd)
+    app.command("recommend")(recommend_cmd)
+    app.command("rate")(rate_cmd)
     app.add_typer(presets_app, name="presets")
     app.add_typer(kernels_app, name="kernels")
 

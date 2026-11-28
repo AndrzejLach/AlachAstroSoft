@@ -131,6 +131,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   → `<name>_proc.tif` + `.process.json`
 - Frame selection on derotate: `--exclude 2003_4 --include ... --min-sharpness 0.5 --all` (stored in derot.toml `[derotate]`)
 - Rebuild the NASA reference palettes (rarely): `uv run python scripts/build_palettes.py`
+- Session analysis + recommendation: `uv run derot analyze <folders> [--out DIR] [--family F] [--night D]`,
+  `uv run derot recommend <folders>`, `uv run derot derotate <folder> --preset recommended`, `uv run derot rate <result> 1-5`
+  (use `--out out/recommend` for testdata/, which is read-only)
+- Recommender validation report: `uv run python scripts/recommend_report.py` → docs/validation/recommend.md
 - UI: `uv run derot-ui`
 - Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--outputs raw,preview] [--dry-run]`
 - Build the app: `./scripts/build_app.sh` → `dist/AlachAstroSoft.app` + zip (builds in `.venv-build`, runs `--selftest` in a clean env)
@@ -151,6 +155,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [ ] Phase 4 — Video measurement & derotation — ON HOLD (owner, 2026-11-28): do Phase 5 first, then come back; needs a real ASICap SER capture
 - [x] Phase 5 — Bulk & packaging (2026-11-28; `derot night`, Night tab, presets, AlachAstroSoft.app with clean-env self-test, see docs/validation/phase-5.md)
 - [x] Raw + _conv pairs (2026-11-28): measure on the sharpened twin, derotate both (main + preview), see README "Recommended workflow"
+- [x] Session analysis + rule-based recommendations, layers 1–2 (2026-11-28): see docs/validation/recommend.md; layer 3 (learning) only logged
 - [x] Extras (2026-11-28): frame selection + sharpness scores, zoom in all previews, post-processing (Process tab, `derot process`, recipes, NASA palettes), see docs/validation/postprocess.md
 
 ## Decisions log
@@ -205,3 +210,12 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   renders raw (main `_derot.tif`) and _conv (`_derot_preview.tif` + PNG). Limb-darkening k and
   brightness gains are fitted on the raw stacks and reused for the preview. Never sharpen inside
   derotation. Missing raw -> preview only + warning; missing _conv -> main only.
+- 2026-11-28: Session analysis (core/analysis) + rule-based recommender (core/recommend), layers 1–2.
+  One sharpness score app-wide: sqrt(in-disc Laplacian detail x limb contrast), both / disc brightness
+  (metric version 2; sidecars with v1 are re-scored). A session = one stack family, one size, one
+  continuous night. Rules only in recommend_rules.yaml (defaults -> user file -> planet -> profile ->
+  derot.toml [recommend]); every decision has a reason string. Window half = half_min x min(1, ref_px/D).
+  Reference = weighted centre of the best-quality cluster. Recommendation output is a Preset (extended with
+  reference, exclude, weights, fit_mode, moons, rings). fit_mode is recorded, not yet enforced by the
+  measurer. Decisions (toggles, final settings, 1–5 ratings) go to Application Support/AlachAstroSoft/
+  decisions.jsonl for layer 3; `Recommender` protocol is the seam for a learned model.

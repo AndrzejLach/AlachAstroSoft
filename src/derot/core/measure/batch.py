@@ -474,12 +474,13 @@ def _measure_group(
 def add_sharpness(meas: dict[Path, Measurement], datas: dict[Path, NDArray[Any]]) -> None:
     """Store raw and relative (best frame = 1) sharpness and the stacking weight
     (fit quality x relative sharpness) in each measurement's fit record."""
-    from derot.core.measure.sharpness import relative, sharpness
+    from derot.core.measure.sharpness import METRIC_VERSION, relative, sharpness
 
     raw = {p: sharpness(datas[p], m) for p, m in meas.items() if p in datas}
     for p, rel in relative(raw).items():
         m = meas[p]
         m.fit["sharpness_raw"] = round(raw[p], 6)
+        m.fit["sharpness_v"] = METRIC_VERSION
         m.fit["sharpness"] = round(rel, 3)
         m.fit["weight"] = round((m.quality if m.quality is not None else 0.7) * rel, 4)
 

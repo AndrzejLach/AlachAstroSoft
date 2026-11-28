@@ -245,3 +245,37 @@ def test_pairs_in_measure_and_derotate_tabs(app: QApplication, tmp_path) -> None
     assert w.show_raw.isEnabled() and not w.show_raw.isChecked()  # preview shown first
     w.show_raw.setChecked(True)
     assert not w.viewer.pix.pixmap().isNull()
+
+
+@pytest.mark.skipif(not HAVE_KERNELS, reason="kernels missing")
+def test_derotate_tab_recommendation_panel(app: QApplication, tmp_path, monkeypatch) -> None:
+    import time as _time
+
+    from derot.core.recommend.decisions import read_log
+    from derot.ui.derotate_tab import DerotateWidget
+    from tests.test_pairs import _measured_pairs
+
+    monkeypatch.setenv("DEROT_SUPPORT_DIR", str(tmp_path / "support"))
+    night = tmp_path / "night"
+    night.mkdir()
+    _measured_pairs(night)
+    w = DerotateWidget()
+    w.open_folder(str(night))
+    for _ in range(600):
+        app.processEvents()
+        if w._analysis_job is None and w.rec is not None:
+            break
+        _time.sleep(0.02)
+    assert w.rec is not None and len(w.chart.points) == 4
+    assert "window" in w.card.text() and w.apply_btn.isEnabled()
+    w.apply_recommended(save=True)
+    assert w.window_min.value() == pytest.approx(2 * w.rec.window_half_min)
+    assert abs((w.epoch() - __import__("astropy.time").time.Time(w.rec.reference_utc)).sec) < 60
+    tag = w.chart.points[0]["tag"]
+    was_in = w.chart.points[0]["in"]
+    w._chart_toggled(tag)  # a click on the chart puts the stack out (or in)
+    assert w.chart.points[0]["in"] is (not was_in)
+    w._saved([night / "x_derot.tif"])
+    w._rated(4)
+    kinds = [r["kind"] for r in read_log()]
+    assert kinds == ["toggle", "final", "rating"]

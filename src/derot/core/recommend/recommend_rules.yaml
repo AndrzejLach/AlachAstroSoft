@@ -1,0 +1,65 @@
+# AlachAstroSoft - rules of the preset recommender (defaults shipped with the app).
+#
+# Override any value in your own copy:  ~/Library/Application Support/AlachAstroSoft/recommend_rules.yaml
+# (same structure, only the keys you change), or for one session in its derot.toml:
+#   [recommend]
+#   profile = "c8-asi462"
+#   selection.min_score_pct = 75        # (or a [recommend.selection] table)
+# Order: these defaults -> your file -> planets.<planet> -> profiles.<profile> (and its planets.<planet>)
+# -> the session's derot.toml.
+version: 1
+
+defaults:
+  analysis:
+    gap_factor: 3.0             # a pause longer than this many median steps is a gap
+    session_break_h: 4          # a pause longer than this (hours) starts another session
+    trend_stable_per_hour: 10   # |score change| per hour below this = "stable"
+
+  selection:
+    min_score_pct: 70           # exclude stacks below this % of the session's best score
+    max_clipped_pct: 0.5        # exclude stacks with more saturated disc pixels (%)
+    drop_uncertain_time: true   # exclude stacks whose time came from the file date
+    min_altitude_deg: 20        # exclude stacks with the planet lower than this
+
+  weights:
+    power: 2                    # weight = (score / 100) ** power
+
+  reference:
+    cluster_min_score_pct: 85   # "best-quality" stacks: score >= this % of the best
+
+  window:
+    # half-width of the derotation window (minutes) = half_min * min(1, resolution_ref_px / D)
+    # clamped to [min_half_min, half_min]; D = planet diameter in px. See core/recommend/rules.py.
+    half_min: 20
+    resolution_ref_px: 300
+    min_half_min: 4
+
+  fit:
+    phase_mode_above_deg: 15    # phase-aware limb fit above this phase angle
+    low_snr_below: 25           # robust (low-SNR) limb fit below this median SNR
+
+  moons:
+    auto: true                  # moon correction on when a moon or shadow is on the disc
+  rings:
+    auto: true                  # Saturn: ring handling on
+
+  warnings:
+    low_altitude_deg: 25        # whole session below this: dispersion warning
+    min_stacks: 3               # fewer stacks left after filtering: warning
+    seeing_drop_pct: 15         # median score falls by this many points after a moment
+    min_gap_min: 10             # report pauses in the session longer than this (minutes)
+
+planets:
+  jupiter: {window: {half_min: 20}}
+  saturn:  {window: {half_min: 30}}
+  mars:    {window: {half_min: 40}}
+  venus:   {window: {half_min: 30}}
+  mercury: {window: {half_min: 30}}
+  uranus:  {window: {half_min: 60}}
+  neptune: {window: {half_min: 60}}
+
+profiles: {}
+  # c8-asi462:                   # an example telescope/camera profile
+  #   selection: {min_score_pct: 75}
+  #   planets:
+  #     jupiter: {window: {half_min: 15}}
