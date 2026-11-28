@@ -26,7 +26,7 @@ from typing import Any
 
 import numpy as np
 from astropy.time import Time
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 from derot import __version__
 from derot.core.ephem.bodies import Planet
@@ -69,8 +69,8 @@ class Measurement:
 
     def sky_to_image(
         self,
-        east_arcsec: NDArray[np.float64] | float,
-        north_arcsec: NDArray[np.float64] | float,
+        east_arcsec: ArrayLike,
+        north_arcsec: ArrayLike,
         px_per_arcsec: float,
     ) -> tuple[Any, Any]:
         e = np.asarray(east_arcsec, dtype=float)
@@ -81,9 +81,7 @@ class Measurement:
         yp = u * math.sin(th) + n * math.cos(th)
         return self.center_x + px_per_arcsec * xp, self.center_y - px_per_arcsec * yp
 
-    def planet_to_image(
-        self, x_radii: NDArray[np.float64] | float, y_radii: NDArray[np.float64] | float
-    ) -> tuple[Any, Any]:
+    def planet_to_image(self, x_radii: ArrayLike, y_radii: ArrayLike) -> tuple[Any, Any]:
         """Planet frame (x along the equator toward PA P+90, y toward the north pole), in
         equatorial radii, to image pixels."""
         x = np.asarray(x_radii, dtype=float)

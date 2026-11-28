@@ -44,3 +44,52 @@ def test_ephemeris_table(app: QApplication) -> None:
     assert {"CM I", "CM II", "CM III", "P", "De"} <= set(headers)
     assert w.geometry_table.item(0, headers.index("utc")).text() == "2026-11-08T20:00:00"
     assert w.moon_table.rowCount() == 3 * 4
+
+
+@pytest.mark.skipif(not HAVE_KERNELS, reason="kernels missing")
+def test_measure_tab_auto_measure_and_manual_edit(app: QApplication, tmp_path) -> None:
+    import tifffile
+    from astropy.time import Time
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+
+    from derot.core.ephem.geometry import planet_geometry
+    from derot.core.measure.model import Measurement, load_sidecar, sidecar_path
+    from derot.core.measure.synth import SynthOptions, render
+    from derot.ui.measure_tab import MeasureWidget, _Worker
+
+    pl = Planet.JUPITER
+    for minute in (40, 45, 50):
+        t = Time(f"2026-11-08T20:{minute}:00", scale="utc")
+        g = planet_geometry(pl, t)
+        truth = Measurement(
+            pl, t, "x", 240.0, 236.0, 120.0, 4.0, True, g.apparent_flattening, g.pole_pa_deg
+        )
+        tifffile.imwrite(
+            tmp_path / f"2026-11-08-20{minute}_0-Jupiter.tif",
+            render(truth, SynthOptions(width=480, height=480, bands=6)),
+            photometric="rgb",
+        )
+    (tmp_path / "derot.toml").write_text("mirrored = true\n")
+    w = MeasureWidget()
+    w.open_folder(str(tmp_path))
+    assert len(w.files) == 3 and not w.meas
+    worker = _Worker(w.files)
+    results = []
+    worker.finished.connect(results.append)
+    worker.run()  # synchronously in the test
+    w._thread = type("T", (), {"quit": lambda s: None, "wait": lambda s: True})()
+    w._done(results[0])
+    assert len(w.meas) == 3 and all(sidecar_path(f).exists() for f in w.files)
+    w.list.setCurrentRow(1)
+    m = w.view.m
+    assert m is not None and abs(m.center_x - 240.0) < 0.5
+    x0 = m.center_x
+    w.view.keyPressEvent(
+        QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+    )
+    assert m.center_x == pytest.approx(x0 + 1.0) and m.method == "manual"
+    w.accept_next()
+    saved = load_sidecar(sidecar_path(w.files[1]))
+    assert saved.method == "manual" and saved.center_x == pytest.approx(x0 + 1.0)
+    assert w.list.currentRow() == 2

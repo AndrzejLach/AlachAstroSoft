@@ -118,6 +118,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - `uv run derot kernels download` — DE440s + 1990–2040 moon kernels (~110 MB, outside the repo)
   - `uv run derot ephem saturn --time 2026-11-08T20:45:50 [--moons] [--site lat,lon] [-f csv]`
   - `uv run derot ephem --files <folder>` — geometry at each file's capture time
+  - `uv run derot measure <folder> [--mirrored] [--review] [--out DIR]` — auto-measure a night,
+    writes `<image>.derot.json` sidecars (use `--out` for testdata/, which is read-only)
+  - `uv run derot import-winjupos <folder>` — WinJUPOS .ims → sidecars
+- Link more owner nights into testdata: `uv run python scripts/link_testdata.py ~/Documents/Astrophotgraphy/2025/12-17`
 - Refresh Horizons fixtures (rarely): `uv run python scripts/fetch_horizons.py`
 - UI: `uv run derot-ui`
 
@@ -132,7 +136,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 ## Status
 - [x] Phase 0 — Groundwork (2026-11-28; SER reader validated on synthetic files only — real ASICap SER still needed, see docs/validation/phase-0.md)
 - [x] Phase 1 — Ephemerides (2026-11-28; all planets match Horizons far inside tolerance, see docs/validation/phase-1.md)
-- [ ] Phase 2 — Image measurement
+- [~] Phase 2 — Image measurement (2026-11-28: built and validated on 302 frames / 9 nights; radius and automation criteria met; centre-vs-WinJUPOS criterion needs the owner's decision because WinJUPOS frames sit 1–3 px off the limb — see docs/validation/phase-2.md)
 - [ ] Phase 3 — Image derotation
 - [ ] Phase 4 — Video measurement & derotation
 - [ ] Phase 5 — Bulk & packaging
@@ -154,3 +158,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   https://claude.ai/artifact/VVWoHEGVjPYjqyWTdTALEG: Geist, dark-first tokens (bg #121518, panel #171b1f,
   ink #e7eaec, muted #93a0a8, line #2a3036), accent `astro` teal (#33d1c1 dark / #0b7f74 light),
   chips that invert when pressed, 2px `sel` focus ring. Light theme follows the system setting.
+- 2026-11-28: Measurement convention: rotation_deg = celestial north CCW from image-up + mirrored flag
+  (core/measure/model.py). WinJUPOS' rotation follows the planet axis; never use it for orientation.
+- 2026-11-28: Radius = physical limb from a blurred limb-darkened edge model; centre from edge points
+  with the radius fixed by the session image scale. Owner's camera scale ≈ 0.155″/px (barlow ≈ 1.57×).

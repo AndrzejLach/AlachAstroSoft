@@ -1,0 +1,444 @@
+"""Measurement tab: auto-measure a folder, review every frame, correct by hand."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QThread, Signal
+from PySide6.QtGui import (
+    QColor,
+    QImage,
+    QKeyEvent,
+    QMouseEvent,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QWheelEvent,
+)
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QFrame,
+    QGraphicsPathItem,
+    QGraphicsPixmapItem,
+    QGraphicsScene,
+    QGraphicsView,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from derot.core.ephem.bodies import Planet
+from derot.core.ephem.geometry import planet_geometry
+from derot.core.ephem.moons import moon_positions
+from derot.core.ephem.rings import saturn_rings
+from derot.core.ephem.table import guess_planet
+from derot.core.io.images import IMAGE_SUFFIXES, read_image
+from derot.core.measure.batch import make_jobs, measure_session
+from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, sidecar_path
+from derot.core.measure.review import to_display
+from derot.core.measure.session import SessionSettings
+from derot.ui.theme import Tokens, current_tokens
+
+HELP = (
+    "Drag: move outline · Shift+wheel: radius · wheel: zoom · arrows: nudge "
+    "(Shift: 1 px) · [ ]: rotate · M: mirror · Enter: accept & next"
+)
+
+
+class _Worker(QObject):
+    progress = Signal(str)
+    finished = Signal(object)
+
+    def __init__(self, files: list[Path]) -> None:
+        super().__init__()
+        self.files = files
+
+    def run(self) -> None:
+        settings = SessionSettings.load(self.files[0].parent)
+        jobs, _bad = make_jobs(self.files, settings.planet, guess_planet)
+        res = measure_session(jobs, settings, progress=self.progress.emit)
+        self.finished.emit(res)
+
+
+class OverlayView(QGraphicsView):
+    changed = Signal()
+    accept_next = Signal()
+
+    def __init__(self, tokens: Tokens) -> None:
+        super().__init__()
+        self.t = tokens
+        self.scene_ = QGraphicsScene(self)
+        self.setScene(self.scene_)
+        self.pix = QGraphicsPixmapItem()
+        self.scene_.addItem(self.pix)
+        self.limb = QGraphicsPathItem()
+        self.guides = QGraphicsPathItem()
+        self.pred = QGraphicsPathItem()
+        for item, col, w in (
+            (self.limb, tokens.astro, 1.2),
+            (self.guides, tokens.astro, 0.6),
+            (self.pred, tokens.run, 0.8),
+        ):
+            pen = QPen(QColor(col), w)
+            pen.setCosmetic(True)
+            item.setPen(pen)
+            self.scene_.addItem(item)
+        self.setRenderHints(self.renderHints())
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.m: Measurement | None = None
+        self.px_per_arcsec: float | None = None
+        self._drag: QPointF | None = None
+
+    def show_image(self, data: Any, m: Measurement | None, scale: float | None) -> None:
+        disp = to_display(data)[..., ::-1].copy()  # BGR -> RGB
+        h, w = disp.shape[:2]
+        img = QImage(disp.data, w, h, 3 * w, QImage.Format.Format_RGB888)
+        self.pix.setPixmap(QPixmap.fromImage(img.copy()))
+        self.scene_.setSceneRect(QRectF(0, 0, w, h))
+        self.m, self.px_per_arcsec = m, scale
+        self._user_zoom = False
+        self.frame_planet()
+        self.redraw()
+
+    def frame_planet(self) -> None:
+        """Zoom to the planet (and rings), or the whole image if not measured yet."""
+        m = self.m
+        if m is None:
+            self.fitInView(self.scene_.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+            return
+        r = m.eq_radius_px * (2.6 if m.target is Planet.SATURN else 1.35)
+        self.fitInView(
+            QRectF(m.center_x - r, m.center_y - r, 2 * r, 2 * r), Qt.AspectRatioMode.KeepAspectRatio
+        )
+
+    def resizeEvent(self, e: Any) -> None:
+        super().resizeEvent(e)
+        if not getattr(self, "_user_zoom", False):
+            self.frame_planet()
+
+    def redraw(self) -> None:
+        m = self.m
+        for item in (self.limb, self.guides, self.pred):
+            item.setPath(QPainterPath())
+        if m is None:
+            return
+        self.limb.setPath(_path(m.limb_polygon(720) + 0.5, closed=True))
+        guides = QPainterPath()
+        t = [i / 30 - 1 for i in range(61)]
+        xs, ys = m.planet_to_image(t, [0.0] * len(t))
+        guides.addPath(_path_xy(xs + 0.5, ys + 0.5))
+        lat = [
+            math.sin(-math.pi / 2 + i * math.pi / 60) * (1 - m.apparent_flattening)
+            for i in range(61)
+        ]
+        xs, ys = m.planet_to_image([0.0] * len(lat), lat)
+        guides.addPath(_path_xy(xs + 0.5, ys + 0.5))
+        self.guides.setPath(guides)
+        pred = QPainterPath()
+        if m.target is Planet.SATURN:
+            rg = saturn_rings(planet_geometry(Planet.SATURN, m.time))
+            sb = abs(math.sin(math.radians(rg.b_earth_deg)))
+            for e in rg.edges:
+                if e.name in ("A outer", "B inner", "B outer"):
+                    tt = [2 * math.pi * i / 240 for i in range(241)]
+                    xs, ys = m.planet_to_image(
+                        [e.semi_major_radii * math.cos(a) for a in tt],
+                        [e.semi_major_radii * sb * math.sin(a) for a in tt],
+                    )
+                    pred.addPath(_path_xy(xs + 0.5, ys + 0.5))
+        if self.px_per_arcsec:
+            _, moons = moon_positions(m.target, m.time)
+            for mo in moons:
+                x, y = m.sky_to_image(
+                    mo.offset.east_arcsec, mo.offset.north_arcsec, self.px_per_arcsec
+                )
+                pred.addEllipse(QPointF(float(x) + 0.5, float(y) + 0.5), 5, 5)
+        self.pred.setPath(pred)
+
+    # -- interaction ---------------------------------------------------------------------
+    def wheelEvent(self, e: QWheelEvent) -> None:
+        if self.m is not None and e.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            self.m.eq_radius_px *= 1.0 + 0.002 * (1 if e.angleDelta().y() > 0 else -1)
+            self._edited()
+            return
+        f = 1.15 if e.angleDelta().y() > 0 else 1 / 1.15
+        self._user_zoom = True
+        self.scale(f, f)
+
+    def mousePressEvent(self, e: QMouseEvent) -> None:
+        if e.button() == Qt.MouseButton.LeftButton and self.m is not None:
+            self._drag = self.mapToScene(e.position().toPoint())
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e: QMouseEvent) -> None:
+        if self._drag is not None and self.m is not None:
+            p = self.mapToScene(e.position().toPoint())
+            self.m.center_x += p.x() - self._drag.x()
+            self.m.center_y += p.y() - self._drag.y()
+            self._drag = p
+            self._edited()
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e: QMouseEvent) -> None:
+        self._drag = None
+        super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e: QKeyEvent) -> None:
+        m = self.m
+        if m is None:
+            return super().keyPressEvent(e)
+        step = 1.0 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else 0.25
+        k = e.key()
+        if k == Qt.Key.Key_Left:
+            m.center_x -= step
+        elif k == Qt.Key.Key_Right:
+            m.center_x += step
+        elif k == Qt.Key.Key_Up:
+            m.center_y -= step
+        elif k == Qt.Key.Key_Down:
+            m.center_y += step
+        elif k in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
+            m.eq_radius_px += 0.1
+        elif k == Qt.Key.Key_Minus:
+            m.eq_radius_px -= 0.1
+        elif k == Qt.Key.Key_BracketLeft:
+            m.rotation_deg += 0.5
+        elif k == Qt.Key.Key_BracketRight:
+            m.rotation_deg -= 0.5
+        elif k == Qt.Key.Key_M:
+            m.mirrored = not m.mirrored
+        elif k in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.accept_next.emit()
+            return
+        else:
+            return super().keyPressEvent(e)
+        self._edited()
+
+    def _edited(self) -> None:
+        if self.m is not None:
+            self.m.method = "manual"
+            self.m.needs_review = False
+        self.redraw()
+        self.changed.emit()
+
+
+def _path(pts: Any, closed: bool = False) -> QPainterPath:
+    return _path_xy(pts[:, 0], pts[:, 1], closed)
+
+
+def _path_xy(xs: Any, ys: Any, closed: bool = False) -> QPainterPath:
+    p = QPainterPath()
+    p.moveTo(float(xs[0]), float(ys[0]))
+    for x, y in zip(xs[1:], ys[1:], strict=True):
+        p.lineTo(float(x), float(y))
+    if closed:
+        p.closeSubpath()
+    return p
+
+
+class MeasureWidget(QWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.t = current_tokens()
+        self.files: list[Path] = []
+        self.meas: dict[Path, Measurement] = {}
+        self.scale: float | None = None
+        self._thread: QThread | None = None
+
+        open_btn = QPushButton("Open folder…")
+        open_btn.clicked.connect(self.open_folder)
+        self.auto_btn = QPushButton("Auto-measure all")
+        self.auto_btn.setDefault(True)
+        self.auto_btn.clicked.connect(self.auto_measure)
+        self.list = QListWidget()
+        self.list.currentRowChanged.connect(self.show_row)
+        self.status = QLabel("Open a night's folder of stacked images.")
+        self.status.setObjectName("muted")
+        self.status.setWordWrap(True)
+        left = QVBoxLayout()
+        row = QHBoxLayout()
+        row.addWidget(open_btn)
+        row.addWidget(self.auto_btn)
+        left.addLayout(row)
+        left.addWidget(self.list, 1)
+        left.addWidget(self.status)
+        lw = QWidget()
+        lw.setLayout(left)
+        lw.setMaximumWidth(360)
+
+        self.view = OverlayView(self.t)
+        self.view.changed.connect(self.update_info)
+        self.view.accept_next.connect(self.accept_next)
+
+        self.info = QLabel()
+        self.info.setTextFormat(Qt.TextFormat.RichText)
+        self.info.setAlignment(Qt.AlignmentFlag.AlignTop)
+        auto_one = QPushButton("Auto-fit this frame")
+        auto_one.clicked.connect(self.autofit_current)
+        accept = QPushButton("Accept && next")
+        accept.clicked.connect(self.accept_next)
+        help_l = QLabel(HELP)
+        help_l.setObjectName("muted")
+        help_l.setWordWrap(True)
+        right = QVBoxLayout()
+        right.addWidget(self.info)
+        right.addWidget(auto_one)
+        right.addWidget(accept)
+        right.addStretch()
+        right.addWidget(help_l)
+        panel = QFrame()
+        panel.setObjectName("panel")
+        panel.setLayout(right)
+        panel.setFixedWidth(260)
+
+        lay = QHBoxLayout(self)
+        lay.addWidget(lw)
+        lay.addWidget(self.view, 1)
+        lay.addWidget(panel)
+
+    # -- data ----------------------------------------------------------------------------
+    def open_folder(self, folder: str | None = None) -> None:
+        path = folder or QFileDialog.getExistingDirectory(self, "Open folder")
+        if not path:
+            return
+        d = Path(path)
+        self.files = sorted(f for f in d.iterdir() if f.suffix.lower() in IMAGE_SUFFIXES)
+        self.meas = {}
+        for f in self.files:
+            sc = sidecar_path(f)
+            if sc.exists():
+                try:
+                    self.meas[f] = load_sidecar(sc)
+                except (ValueError, KeyError):
+                    pass
+        self.refresh_list()
+        self.status.setText(f"{len(self.files)} images, {len(self.meas)} already measured.")
+        if self.files:
+            self.list.setCurrentRow(0)
+
+    def refresh_list(self) -> None:
+        cur = self.list.currentRow()
+        self.list.blockSignals(True)
+        self.list.clear()
+        for f in self.files:
+            m = self.meas.get(f)
+            if m is None:
+                badge, col = "·", self.t.muted
+            elif m.needs_review:
+                badge, col = "review", self.t.run
+            elif m.method == "manual":
+                badge, col = "manual", self.t.ink
+            else:
+                badge, col = f"{m.quality:.2f}" if m.quality is not None else m.method, self.t.astro
+            item = QListWidgetItem(f"{badge:>6}   {f.name}")
+            item.setForeground(QColor(col))
+            self.list.addItem(item)
+        self.list.blockSignals(False)
+        if 0 <= cur < len(self.files):
+            self.list.setCurrentRow(cur)
+
+    def show_row(self, row: int) -> None:
+        if not 0 <= row < len(self.files):
+            return
+        f = self.files[row]
+        self.view.show_image(read_image(f).data, self.meas.get(f), self.scale)
+        self.update_info()
+
+    def update_info(self) -> None:
+        m = self.view.m
+        if m is None:
+            self.info.setText("<b>Not measured</b>")
+            return
+        q = "—" if m.quality is None else f"{m.quality:.2f}"
+        self.info.setText(
+            f"<div style='font-size:15px;font-weight:600'>{m.target.value.capitalize()}</div>"
+            f"<div style='color:{self.t.muted}'>{m.time.utc.isot[:19]} UT · {m.method}</div><br>"
+            f"centre {m.center_x:.2f}, {m.center_y:.2f} px<br>"
+            f"radius {m.eq_radius_px:.2f} px<br>"
+            f"north {m.rotation_deg:+.1f}° · {'mirrored' if m.mirrored else 'not mirrored'}<br>"
+            f"quality {q}"
+            + ("  <b style='color:" + self.t.run + "'>review</b>" if m.needs_review else "")
+        )
+
+    # -- actions -------------------------------------------------------------------------
+    def auto_measure(self) -> None:
+        if not self.files or self._thread is not None:
+            return
+        self.auto_btn.setEnabled(False)
+        self._thread = QThread(self)
+        self.worker = _Worker(self.files)
+        self.worker.moveToThread(self._thread)
+        self._thread.started.connect(self.worker.run)
+        self.worker.progress.connect(self.status.setText)
+        self.worker.finished.connect(self._done)
+        self._thread.start()
+
+    def _done(self, res: Any) -> None:
+        assert self._thread is not None
+        self._thread.quit()
+        self._thread.wait()
+        self._thread = None
+        self.auto_btn.setEnabled(True)
+        self.scale = res.px_per_arcsec
+        for p, m in res.measurements.items():
+            self.meas[p] = m
+            save_sidecar(m, p)
+        flagged = sum(m.needs_review for m in res.measurements.values())
+        o = res.orientation
+        self.status.setText(
+            f"{len(res.measurements)} measured, {flagged} to review, {len(res.failures)} failed."
+            + (f' Scale {1 / self.scale:.4f}"/px.' if self.scale else "")
+            + f" Orientation: {o.get('source')}."
+        )
+        self.refresh_list()
+        self.show_row(self.list.currentRow())
+
+    def autofit_current(self) -> None:
+        row = self.list.currentRow()
+        if not 0 <= row < len(self.files):
+            return
+        from derot.core.io.timestamps import capture_time
+        from derot.core.measure.fit import FitError, FitOptions, fit_limb
+
+        f = self.files[row]
+        pl = guess_planet(f) or SessionSettings.load(f.parent).planet
+        if pl is None:
+            QMessageBox.warning(self, "Measure", "Cannot tell the planet from the file name.")
+            return
+        prev = self.meas.get(f)
+        opts = FitOptions(
+            mirrored=prev.mirrored if prev else None,
+            rotation_deg=prev.rotation_deg if prev else None,
+        )
+        try:
+            ts = capture_time(f)
+            m = fit_limb(read_image(f).data, pl, ts.time, ts.source.value, opts=opts).measurement
+        except FitError as exc:
+            QMessageBox.warning(self, "Measure", str(exc))
+            return
+        m.image = f.name
+        self.meas[f] = m
+        self.view.m = m
+        self.view.redraw()
+        self.update_info()
+
+    def accept_next(self) -> None:
+        row = self.list.currentRow()
+        if not 0 <= row < len(self.files):
+            return
+        f = self.files[row]
+        m = self.view.m
+        if m is not None:
+            self.meas[f] = m
+            save_sidecar(m, f)
+        self.refresh_list()
+        if row + 1 < len(self.files):
+            self.list.setCurrentRow(row + 1)

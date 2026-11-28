@@ -177,16 +177,24 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Derot")
+        from derot.ui.measure_tab import MeasureWidget
+
         self.ephemeris = EphemerisWidget()
+        self.measure = MeasureWidget()
         tabs = QTabWidget()
+        tabs.addTab(self.measure, "Measure")
         tabs.addTab(self.ephemeris, "Ephemeris")
         self.setCentralWidget(tabs)
         self.resize(1400, 700)
 
 
 def main() -> None:
-    app = QApplication.instance() or QApplication(sys.argv)
+    from derot.ui import theme
+
+    inst = QApplication.instance()
+    app = inst if isinstance(inst, QApplication) else QApplication(sys.argv)
     app.setApplicationName("Derot")
+    theme.apply(app)
     win = MainWindow()
     win.show()
     sys.exit(app.exec())
