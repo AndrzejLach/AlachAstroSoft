@@ -24,7 +24,7 @@ from derot.core.ephem.bodies import Planet
 from derot.core.io.images import IMAGE_SUFFIXES, read_image
 from derot.core.io.pairs import StackPair, conv_suffix, pair_stacks
 from derot.core.measure.model import Measurement, load_sidecar, sidecar_path
-from derot.core.measure.review import to_display, to_display_moons
+from derot.core.measure.review import to_display, to_display_edges, to_display_moons
 
 EDITABLE = ("center_x", "center_y", "eq_radius_px", "rotation_deg", "mirrored")
 
@@ -291,13 +291,17 @@ def autofit(path: str, hint: dict[str, Any] | None = None) -> dict[str, Any]:
     return measurement_payload(m)
 
 
-def preview_png(path: str, max_size: int = 0, moons: bool = False) -> bytes:
+def preview_png(path: str, max_size: int = 0, moons: bool = False, edges: bool = False) -> bytes:
     """8-bit display rendering (same stretch as the Qt UI), optionally downscaled. With
-    ``moons`` the faint moons are lifted off the planet (needs the pair's measurement)."""
+    ``moons`` the faint moons are lifted off the planet (needs the pair's measurement);
+    ``edges`` shows each colour channel's edges (RGB alignment check; wins over moons)."""
     p = _image(path)
     data = read_image(p).data
-    m = pair_measurement(pair_of(p)) if moons else None
-    disp = to_display_moons(data, m) if m is not None else to_display(data)  # BGR uint8
+    m = pair_measurement(pair_of(p)) if moons and not edges else None
+    if edges:
+        disp = to_display_edges(data)
+    else:
+        disp = to_display_moons(data, m) if m is not None else to_display(data)  # BGR uint8
     if max_size and max(disp.shape[:2]) > max_size:
         s = max_size / max(disp.shape[:2])
         disp = np.asarray(

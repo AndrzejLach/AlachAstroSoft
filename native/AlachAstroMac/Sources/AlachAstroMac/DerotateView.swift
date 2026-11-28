@@ -8,6 +8,7 @@ struct DerotFrame: Decodable, Identifiable, Hashable, Sendable {
     let tag: String; let time: String; let path: String; let name: String
     let selected: Bool; let why: String; let score: Int; let fit: Double?
     let badge: String; let raw: String?; let conv: String?; let weight: Double
+    let rgb: Double?; let rgbTip: String?
     var id: String { tag }
 }
 struct DerotSystem: Decodable, Hashable, Sendable { let name: String; let label: String }
@@ -68,6 +69,13 @@ final class DerotateStore {
     var resultKinds: [String] = []
     var showRaw = false { didSet { if showRaw != oldValue { Task { await reloadStage() } } } }
     var moons = false { didSet { if moons != oldValue { Task { await reloadStage() } } } }
+    var edges = false { didSet { if edges != oldValue { Task { await reloadStage() } } } }
+    // rolling batches
+    var batchSize = 5
+    var batchStep = 1
+    var animate = "none"   // none | apng | gif | webp | all
+    var animations: [String] = []
+    var rollingFolder: String?
     var job: JobState?
     private var windowLogTask: Task<Void, Never>?
     private var suppressLogs = false
@@ -225,7 +233,7 @@ final class DerotateStore {
         resultKinds = []
         do {
             async let d = service.frame(f.path)
-            async let png = service.preview(f.path, moons: moons)
+            async let png = service.preview(f.path, moons: moons, edges: edges)
             let (det, data) = try await (d, png)
             guard shownFrame == f.tag else { return }
             image = NSImage(data: data)
@@ -248,7 +256,7 @@ final class DerotateStore {
 
     private func loadResult() async {
         let kind = (showRaw || !resultKinds.contains("preview")) ? "raw" : "preview"
-        if let data = try? await service.getData("api/derotate/result", ["folder": folder ?? "", "kind": kind, "moons": moons ? "1" : "0"]) {
+        if let data = try? await service.getData("api/derotate/result", ["folder": folder ?? "", "kind": kind, "moons": moons ? "1" : "0", "edges": edges ? "1" : "0"]) {
             image = NSImage(data: data)
         }
     }
@@ -257,13 +265,16 @@ final class DerotateStore {
 
     func run(_ mode: String) async {
         guard folder != nil, !running else { return }
-        let titles = ["preview": "Preview", "save": "Save image", "series": "Save series"]
+        let titles = ["preview": "Preview", "save": "Save image", "series": "Save series", "rolling": "Save rolling"]
+        let formats: [JSONValue] = (animate == "all" ? ["apng", "gif", "webp"] : animate == "none" ? [] : [animate]).map { .string($0) }
         let j = JobState(title: titles[mode] ?? mode)
         job = j
         do {
             try await service.runJob("derotate", params: choice.merging([
                 "mode": .string(mode), "every_min": .number(everyMin), "system": .string(system),
-                "view": .string(view), "outputs": .string(outputs)]) { $1 }, into: j)
+                "view": .string(view), "outputs": .string(outputs),
+                "batch_size": .number(Double(batchSize)), "batch_step": .number(Double(batchStep)),
+                "animate": .array(formats)]) { $1 }, into: j)
             if j.finished == "done", let r = j.raw {
                 status = r["status"]?.string ?? "Done"
                 let kinds = r["kinds"]?.array.compactMap(\.string) ?? []
@@ -278,6 +289,10 @@ final class DerotateStore {
                     }
                     await loadResult()
                     camera.fit(fitRect)
+                }
+                if mode == "rolling" {
+                    animations = r["animations"]?.array.compactMap(\.string) ?? []
+                    rollingFolder = r["folder"]?.string
                 }
                 if mode != "preview" {
                     canRate = !(r["paths"]?.array.isEmpty ?? true)
@@ -294,6 +309,11 @@ final class DerotateStore {
     func cancel() {
         guard let j = job, j.running, !j.id.isEmpty else { return }
         Task { try? await service.cancelJob(j.id) }
+    }
+
+    func revealRolling() {
+        let urls = animations.isEmpty ? rollingFolder.map { [URL(fileURLWithPath: $0)] } ?? [] : animations.map { URL(fileURLWithPath: $0) }
+        if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
     }
 }
 
@@ -349,6 +369,8 @@ struct DerotateView: View {
                 Toggle(isOn: $store.showRaw) { Label("Show raw", systemImage: "square.on.square") }
                     .disabled(!store.hasBoth)
                     .help("Compare the preview (sharpened inputs) with the raw result")
+                Toggle(isOn: $store.edges) { Label("RGB edges", systemImage: "camera.filters") }
+                    .help("Each colour channel's edges in its own colour: white = aligned, fringes = shift")
                 Toggle(isOn: $store.moons) { Label("Moons", systemImage: "moon.stars") }
                     .help("Brighten faint moons in the view; the planet is left as is")
                 Toggle(isOn: $showPanel) { Label("Session analysis", systemImage: "chart.xyaxis.line") }
@@ -435,6 +457,34 @@ struct DerotateSidebar: View {
                 .disabled(store.frames.isEmpty || store.running)
                 Text(store.status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
+            Section("Rolling") {
+                Stepper("Batch \(store.batchSize) frames", value: $store.batchSize, in: 2...60)
+                    .help("Rolling: each image from N consecutive frames (1-N, 2-N+1, ...)")
+                Stepper("Step \(store.batchStep)", value: $store.batchStep, in: 1...30)
+                Picker("Animation", selection: $store.animate) {
+                    Text("No animation").tag("none")
+                    Text("APNG").tag("apng")
+                    Text("GIF").tag("gif")
+                    Text("WebP").tag("webp")
+                    Text("APNG + GIF + WebP").tag("all")
+                }
+                .help("Animations are made from processed images (recipe auto)")
+                Button { Task { await store.run("rolling") } } label: {
+                    Label("Save rolling", systemImage: "film.stack").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .disabled(store.frames.isEmpty || store.running)
+                .help("Derotate every batch of consecutive selected frames, for an animation")
+                if store.rollingFolder != nil {
+                    ForEach(store.animations, id: \.self) { a in
+                        Label(URL(fileURLWithPath: a).lastPathComponent, systemImage: "play.rectangle")
+                            .font(.callout)
+                            .onTapGesture(count: 2) { NSWorkspace.shared.open(URL(fileURLWithPath: a)) }
+                            .help("Double-click to open")
+                    }
+                    Button("Reveal in Finder", systemImage: "folder") { store.revealRolling() }
+                }
+            }
             Section {
                 ForEach(store.frames) { f in
                     HStack(spacing: 8) {
@@ -447,7 +497,9 @@ struct DerotateSidebar: View {
                             .frame(width: 34, alignment: .trailing).help("Score")
                         Text(f.fit.map { String(format: "%.2f", $0) } ?? "—").monospacedDigit().foregroundStyle(.secondary)
                             .frame(width: 38, alignment: .trailing).help("Fit quality")
-                        Text(f.badge).font(.caption2).foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
+                        Text(f.rgb.map { String(format: "%.1f", $0) } ?? "—").monospacedDigit().foregroundStyle(.secondary)
+                            .frame(width: 30, alignment: .trailing).help(f.rgbTip ?? "RGB shift |B−R| (px)")
+                        Text(f.badge).font(.caption2).foregroundStyle(.secondary).frame(width: 58, alignment: .trailing)
                             .help([f.raw.map { "raw: " + URL(fileURLWithPath: $0).lastPathComponent }, f.conv.map { "conv: " + URL(fileURLWithPath: $0).lastPathComponent }].compactMap { $0 }.joined(separator: "\n"))
                     }
                     .contentShape(Rectangle())
@@ -472,7 +524,7 @@ struct DerotateSidebar: View {
                 HStack {
                     Text("Frames")
                     Spacer()
-                    Text("Score  Fit  Stacks").font(.caption2).foregroundStyle(.secondary)
+                    Text("Score  Fit  RGB  Stacks").font(.caption2).foregroundStyle(.secondary)
                 }
             }
         }

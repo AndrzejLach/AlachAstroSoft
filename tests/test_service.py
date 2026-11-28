@@ -612,3 +612,45 @@ def test_process_folder_job(session: Path) -> None:
     assert last["kind"] == "done", last
     assert len(last["result"]["done"]) == 3 and len(list(session.glob("*_proc.tif"))) == 3
     assert any("fraction" in e for e in job.events)
+
+
+# --- rolling batches + RGB alignment ------------------------------------------------------------
+
+
+def test_derotate_rgb_column_edges_and_rolling(
+    measured: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: Any
+) -> None:
+    from derot.service import derotate_api as da
+
+    monkeypatch.setenv("DEROT_SUPPORT_DIR", str(tmp_path / "support"))
+    st = json.load(_req(server, "/api/derotate/open", "POST", {"folder": str(measured)}))
+    f0 = st["frames"][0]
+    assert "rgb" in f0 and "rgb_tip" in f0
+    assert da.rgb_info([[0.5, 0.0], [-0.5, 0.0]]) == {
+        "rgb": 1.0,
+        "rgb_tip": "red +0.50, +0.00 px · blue -0.50, +0.00 px "
+        "(vs green; aligned before derotation)",
+    }
+    assert da.rgb_info(None) == {"rgb": None, "rgb_tip": None}
+    q = urllib.parse.urlencode({"path": f0["path"], "edges": 1})
+    assert _req(server, f"/api/preview?{q}").read()[:4] == b"\x89PNG"
+    prm = {"folder": str(measured), "mode": "rolling", "batch_size": 3, "batch_step": 1,
+           "animate": ["gif"], "fps": 4, "outputs": "both", "window_min": 20}  # fmt: skip
+    last = _wait(server.jobs.start("derotate", prm), 600)
+    assert last["kind"] == "done", last
+    r = last["result"]
+    assert len(r["paths"]) == 3 and r["folder"].endswith("rolling-N3")  # 5 frames, batches of 3
+    assert len(r["animations"]) == 1 and Path(r["animations"][0]).suffix == ".gif"
+    assert Path(r["animations"][0]).exists() and r["processed"] == 3
+    assert "rolling images (batch 3, step 1)" in r["status"] and r["kinds"] == ["raw"]
+    q = urllib.parse.urlencode({"folder": str(measured), "kind": "raw", "edges": 1})
+    assert _req(server, f"/api/derotate/result?{q}").read()[:4] == b"\x89PNG"
+    bad = {**prm, "animate": ["mp4"]}
+    assert _wait(server.jobs.start("derotate", bad))["kind"] == "error"
+    assert _wait(server.jobs.start("derotate", {**prm, "batch_size": 1}))["kind"] == "error"
+    da.SESSIONS.clear()
+
+
+def test_night_presets_include_rolling(server: Any) -> None:
+    names = [p["name"] for p in json.load(_req(server, "/api/night/presets"))["presets"]]
+    assert {"rolling-5", "rolling-5-anim"} <= set(names)

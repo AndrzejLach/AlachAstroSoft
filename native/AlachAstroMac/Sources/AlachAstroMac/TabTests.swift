@@ -98,6 +98,16 @@ extension TabTests {
         let kinds = logKinds().dropFirst(before)
         check(kinds.contains("toggle") && kinds.contains("final") && kinds.contains("rating") && kinds.contains("window"),
               "derotate: decisions logged (\(kinds.joined(separator: ",")))")
+        d.edges = true
+        try? await Task.sleep(for: .milliseconds(300))
+        await SelfTest.waitFor(10) { d.image != nil }
+        check(d.image != nil && d.error == nil, "derotate: RGB edges view")
+        d.edges = false
+        d.batchSize = 3; d.batchStep = 2; d.animate = "gif"
+        await d.run("rolling")
+        check(d.job?.finished == "done" || d.status.contains("rolling images"), "derotate: save rolling (\(d.status.prefix(60)))")
+        check(d.animations.count == 1 && d.animations[0].hasSuffix(".gif") && FileManager.default.fileExists(atPath: d.animations[0]),
+              "derotate: rolling animation written")
     }
 }
 
@@ -171,6 +181,11 @@ extension TabTests {
             if let f = app.measure.folder, d.folder != f { await d.open(f) }
             await SelfTest.waitFor(120) { d.analysis != nil }
             if env["DEROT_SNAPSHOT_RUN"] == "1" { await d.applyRecommended(save: false); await d.run("preview") }
+            if env["DEROT_SNAPSHOT_ROLLING"] == "1" {
+                d.batchSize = 5; d.batchStep = 2; d.animate = "gif"
+                await d.run("rolling")
+                d.edges = env["DEROT_SNAPSHOT_EDGES"] == "1"
+            }
         case .process:
             let p = app.process
             await p.loadMeta()

@@ -31,6 +31,8 @@ struct MeasureView: View {
                     .help("Show the raw stack of the pair (the outline is the same)")
                 Toggle(isOn: $store.showMoons) { Label("Moons", systemImage: "moon.stars") }
                     .help("Brighten faint moons in the view; the planet is left as is")
+                Toggle(isOn: $store.showEdges) { Label("RGB edges", systemImage: "camera.filters") }
+                    .help("Each colour channel's edges in its own colour: white = aligned, fringes = shift")
                 Toggle(isOn: $store.showOutline) { Label("Outline", systemImage: "circle.dashed") }
                     .help("Show the outline frame")
             }

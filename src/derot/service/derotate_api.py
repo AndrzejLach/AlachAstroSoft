@@ -136,6 +136,7 @@ class DerotSession:
                 "raw": str(mi.raw) if mi.raw else None,
                 "conv": str(mi.conv) if mi.conv else None,
                 "weight": float(mi.meas.fit.get("weight", 0)),
+                **rgb_info(mi.meas.fit.get("rgb_shift")),
             }
             for mi in self.images
         ]
@@ -217,6 +218,18 @@ class DerotSession:
             "span_min": round(span_min, 3),
             "card": card,
         }
+
+
+def rgb_info(sh: Any) -> dict[str, Any]:
+    """The Qt RGB column: |B - R| in px, and the R/B shifts (vs green) for the tooltip."""
+    if not sh:
+        return {"rgb": None, "rgb_tip": None}
+    spread = ((sh[1][0] - sh[0][0]) ** 2 + (sh[1][1] - sh[0][1]) ** 2) ** 0.5
+    tip = (
+        f"red {sh[0][0]:+.2f}, {sh[0][1]:+.2f} px · blue {sh[1][0]:+.2f}, "
+        f"{sh[1][1]:+.2f} px (vs green; aligned before derotation)"
+    )
+    return {"rgb": round(float(spread), 1), "rgb_tip": tip}
 
 
 def systems_of(s: DerotSession) -> list[dict[str, str]]:
@@ -388,8 +401,8 @@ def label(folder: str, frac: float) -> dict[str, Any]:
     return {"label": f"{str(s.epoch(frac).utc.isot)[:19].replace('T', '  ')} UT"}
 
 
-def result_png(folder: str, kind: str, moons: bool) -> bytes:
-    from derot.core.measure.review import to_display, to_display_moons
+def result_png(folder: str, kind: str, moons: bool, edges: bool = False) -> bytes:
+    from derot.core.measure.review import to_display, to_display_edges, to_display_moons
 
     s = _session(folder)
     d = s.result
@@ -397,7 +410,10 @@ def result_png(folder: str, kind: str, moons: bool) -> bytes:
         raise ApiError(404, "no result yet")
     res = d.results.get(kind) or next(iter(d.results.values()))
     arr = np.asarray(res.image)
-    disp = to_display_moons(arr, res.measurement) if moons else to_display(arr)
+    if edges:
+        disp = to_display_edges(arr)
+    else:
+        disp = to_display_moons(arr, res.measurement) if moons else to_display(arr)
     ok, buf = cv2.imencode(".png", disp, [cv2.IMWRITE_PNG_COMPRESSION, 1])
     if not ok:
         raise ApiError(500, "PNG encoding failed")
@@ -492,7 +508,58 @@ def run_job(job: Any) -> dict[str, Any]:
             f"\n⚠ {w}" for w in sorted(warnings)
         )
         return {"mode": mode, "status": status, "paths": [str(x) for x in paths], "kinds": []}
-    raise ApiError(400, "mode: preview, save or series")
+    if mode == "rolling":
+        return _rolling(job, s, opts, outs, frac, win)
+    raise ApiError(400, "mode: preview, save, series or rolling")
+
+
+def _rolling(
+    job: Any, s: DerotSession, opts: Any, outs: Any, frac: float, win: float
+) -> dict[str, Any]:
+    """Save rolling (as the Qt tab): every batch of consecutive selected frames; with an
+    animation format, each result is processed with recipe ``auto`` and animated."""
+    from derot.core.derotate.session import ANIMATION_FORMATS, Derotated, run_rolling
+    from derot.core.postprocess.run import load_recipe
+
+    p = job.params
+    size, step = int(p.get("batch_size", 5)), int(p.get("batch_step", 1))
+    formats = tuple(str(f) for f in (p.get("animate") or ()))
+    if size < 2 or step < 1:
+        raise ApiError(400, "batch needs at least 2 frames and a step of at least 1")
+    if any(f not in ANIMATION_FORMATS for f in formats):
+        raise ApiError(400, f"animation formats: {', '.join(ANIMATION_FORMATS)}")
+    recipe = load_recipe("auto") if formats else None
+    r = run_rolling(
+        list(s.images), size, step, opts, s.folder / "derotated", outs, recipe, formats,
+        fps=float(p.get("fps", 8.0)), progress=job.progress, cancel=job.cancel, load=s.load,
+    )  # fmt: skip
+    job.check()
+    paths = [x for d in r.derotated for x in d.paths]
+    _saved(s, paths, frac, win)
+    info: dict[str, Any] = {"kinds": []}
+    if r.derotated:
+        last = r.derotated[-1]
+        d = Derotated(warnings=r.warnings)
+        if last.main_result is not None:
+            d.results["raw"] = last.main_result
+        if last.preview_result is not None:
+            d.results["preview"] = last.preview_result
+        s.result = d
+        info = _result_info(d)
+    status = (
+        f"{len(r.derotated)} rolling images (batch {size}, step {step}) in {r.folder}"
+        + (f" · animations: {', '.join(a.name for a in r.animations)}" if r.animations else "")
+        + "".join(f"\n⚠ {w}" for w in r.warnings)
+    )
+    return {
+        **info,
+        "mode": "rolling",
+        "status": status,
+        "paths": [str(x) for x in paths],
+        "folder": str(r.folder),
+        "animations": [str(a) for a in r.animations],
+        "processed": len(r.processed),
+    }
 
 
 def _saved(s: DerotSession, paths: list[Path], frac: float, win: float) -> None:
@@ -536,5 +603,6 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
             q["folder"],
             q.get("kind", "preview"),
             q.get("moons", "0").lower() in ("1", "true", "yes"),
+            q.get("edges", "0").lower() in ("1", "true", "yes"),
         )
     return None

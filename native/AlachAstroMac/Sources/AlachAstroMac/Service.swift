@@ -174,8 +174,8 @@ actor DerotService {
                            payload: try Self.payload(data))
     }
 
-    func preview(_ path: String, moons: Bool) async throws -> Data {
-        try await send("GET", "api/preview", query: ["path": path, "moons": moons ? "1" : "0"])
+    func preview(_ path: String, moons: Bool, edges: Bool = false) async throws -> Data {
+        try await send("GET", "api/preview", query: ["path": path, "moons": moons ? "1" : "0", "edges": edges ? "1" : "0"])
     }
 
     func outline(base: JSONValue, edits: Outline) async throws -> Payload {

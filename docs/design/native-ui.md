@@ -273,7 +273,7 @@ their behaviour is unchanged): `run_plan` → `core/batch/night.py`, `CONTROLS`/
 `core/measure/pairing.py`. All numbers still come from Python.
 
 **Self-test:** `DEROT_SELFTEST=1` now covers every tab (Measure 14, Ephemeris 5, Night 7,
-Derotate 10, Process 13 checks; 49 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one tab.
+Derotate 13, Process 13 checks; 52 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one tab.
 `scripts/build_native_app.sh` runs all of it in a clean environment against the embedded service.
 
 ### Parity by tab
@@ -293,6 +293,33 @@ Derotate 10, Process 13 checks; 49 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one
 - No Developer ID signing or notarisation yet (ad hoc, like the Qt app).
 - The screenshots were captured with the window inactive, so the sidebar and accent buttons look
   dimmed.
+
+### Round 3: rolling batches + RGB alignment (2026-11-28, mirrors `main` 54f21fd)
+
+![Derotate after Save rolling, RGB edges on](img/native-derotate-rolling-dark.jpg)
+
+- **Service:**
+  - `GET /api/preview?edges=1` and `/api/derotate/result?edges=1` return the RGB-edges view
+    (`review.to_display_edges`).
+  - Derotate frame rows carry `rgb` (|B−R| px) and `rgb_tip` (R/B shifts), the same as the Qt RGB
+    column.
+  - The derotate job has `mode: rolling` (`batch_size`, `batch_step`, `animate`, `fps`). It runs
+    `run_rolling` with recipe `auto` when animating, logs "final" like the other saves, and returns
+    the folder, the animations, and the last image as the result.
+  - The Night presets list picks up `rolling-5` / `rolling-5-anim` on its own.
+  - RGB alignment itself is on by default in the core (`DerotateOptions.align_rgb`). As in the
+    Qt tab, there is no switch for it in the UI.
+- **Swift:**
+  - An RGB column (tooltip with the shifts) in the Derotate frame list.
+  - An **RGB edges** toggle in the Derotate and Measure toolbars.
+  - A **Rolling** section: batch, step, animation (none / APNG / GIF / WebP / all three), and
+    **Save rolling** as a job with progress and cancel. Below it, the animation files (double-click
+    opens one) and Reveal in Finder.
+- **Self-test:** the Derotate checks add the RGB-edges view and a rolling run with a GIF (52 checks
+  in all).
+- **Not at parity:** none known. The analysis's dispersion warnings appear in the recommendation
+  card the same way as the others. `derot align-rgb` and the rolling CLI flags are CLI-only, as on
+  `main`.
 
 ### Can the native app replace the Qt app?
 

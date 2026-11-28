@@ -10,7 +10,7 @@ Routes (all under ``/api``):
 GET    /health
 GET    /session?folder=             frames of a folder (one row per raw/_conv pair)
 GET    /frame?path=                 size, measurement, sidecar, overlay
-GET    /preview?path=&max=&moons=   8-bit PNG (moons=1 lifts faint moons)
+GET    /preview?path=&max=&moons=&edges=  8-bit PNG (moons=1 lifts moons, edges=1 RGB edges)
 POST   /outline                     {base, edits} -> overlay of an unsaved edit
 PUT    /measurement                 {path, base, edits} -> save both sidecars of the pair
 POST   /autofit                     {path, hint?} -> fitted measurement (not saved)
@@ -93,7 +93,9 @@ def make_server(
         if method == "GET" and path == "/api/frame":
             return _json(api.frame(q["path"]))
         if method == "GET" and path == "/api/preview":
-            png = api.preview_png(q["path"], int(q.get("max", 0)), _flag(q, "moons"))
+            png = api.preview_png(
+                q["path"], int(q.get("max", 0)), _flag(q, "moons"), _flag(q, "edges")
+            )
             return 200, "image/png", png
         if method == "POST" and path == "/api/outline":
             return _json(api.outline(_body_dict(body, "base"), body.get("edits")))
