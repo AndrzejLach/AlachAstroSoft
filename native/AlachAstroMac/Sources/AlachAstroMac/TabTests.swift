@@ -1,0 +1,199 @@
+import AppKit
+
+/// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
+@MainActor enum TabTests {
+    typealias Test = @MainActor (AppModel, String) async -> Void
+    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.night, night), (.derotate, derotate), (.process, process)] }
+
+    static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
+
+    static func utc(_ s: String) -> Date {
+        let f = ISO8601DateFormatter()
+        f.timeZone = TimeZone(identifier: "UTC")
+        return f.date(from: s + "Z")!
+    }
+
+    static func ephemeris(_ app: AppModel, _ folder: String) async {
+        let e = app.ephemeris
+        await e.loadDefaults()
+        e.planet = "saturn"; e.site = "geo"; e.step = "30m"; e.moons = true
+        e.start = utc("2026-11-08T20:00:00"); e.end = utc("2026-11-08T21:00:00")
+        await e.compute()
+        check(e.geometry.rows.count == 3 && e.geometry.cols.prefix(2) == ["planet", "utc"],
+              "ephemeris: 3 geometry rows (\(e.geometry.rows.count))")
+        check(!e.moonTable.rows.isEmpty, "ephemeris: moon offsets (\(e.moonTable.rows.count) rows)")
+        let utcCol = e.geometry.cols.firstIndex(of: "utc")!
+        e.sort = [ColumnComparator(column: utcCol, order: .reverse)]
+        check(e.geometry.rows.first?.cells[utcCol].string == "2026-11-08T21:00:00", "ephemeris: sort by column")
+        check(e.tsv(Set(e.geometry.rows.map(\.id))).hasPrefix("planet\tutc"), "ephemeris: copy as TSV")
+        e.step = "x"
+        await e.compute()
+        check(e.error != nil, "ephemeris: bad step reported")
+        e.step = "10m"; e.error = nil
+    }
+}
+
+extension TabTests {
+    static func night(_ app: AppModel, _ folder: String) async {
+        let n = app.night
+        await n.loadPresets()
+        check(n.presets.contains { $0.name == "recommended" }, "night: presets incl. recommended")
+        n.preset = "single-mid"
+        n.outputs = "preview"
+        n.add(folder)
+        await SelfTest.waitFor(30) { !n.groups.isEmpty }
+        check(n.groups.count == 1, "night: one stack group found (\(n.groups.first?.frames ?? "-") frames)")
+        await n.run(dryRun: true)
+        check(n.job?.finished == "done" && n.log.contains { $0.kind == "plan" }, "night: dry run lists the plan")
+        await n.run()
+        check(n.job?.finished == "done", "night: single-mid run (\(n.job?.text ?? ""))")
+        check(n.log.contains { $0.kind == "group-done" }, "night: group-done in the streamed log")
+        check(!n.nights.isEmpty, "night: reveal target known")
+        check(n.summary != nil, "night: summary contact sheet shown")
+    }
+}
+
+extension TabTests {
+    static var decisionsLog: URL {
+        let env = ProcessInfo.processInfo.environment
+        let dir = env["DEROT_SUPPORT_DIR"].map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+            // Python's Path.home() follows $HOME (the clean-env self-test sets it); NSHomeDirectory() does not
+            ?? URL(fileURLWithPath: env["HOME"] ?? NSHomeDirectory()).appendingPathComponent("Library/Application Support/AlachAstroSoft")
+        return dir.appendingPathComponent("decisions.jsonl")
+    }
+
+    static func logKinds() -> [String] {
+        guard let text = try? String(contentsOf: decisionsLog, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").compactMap {
+            (try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any])?["kind"] as? String
+        }
+    }
+
+    static func derotate(_ app: AppModel, _ folder: String) async {
+        let d = app.derotate
+        let before = logKinds().count
+        await d.open(folder)
+        check(d.frames.count > 1 && !d.system.isEmpty, "derotate: \(d.frames.count) frames, system \(d.system)")
+        await SelfTest.waitFor(10) { d.image != nil }
+        check(d.image != nil && d.limb != nil, "derotate: frame preview with outline")
+        await SelfTest.waitFor(240) { d.analysis != nil || d.analysisNote.hasPrefix("No analysis") }
+        check(d.analysis?.card != nil, "derotate: session analysis + recommendation (\(d.analysisNote))")
+        check((d.analysis?.points.count ?? 0) > 0, "derotate: chart points")
+        await d.applyRecommended(save: true)
+        check(d.refFraction >= 0 && d.refFraction <= 1 && d.status.hasPrefix("Recommendation applied"), "derotate: Apply")
+        let tag = d.frames.last!.tag
+        let was = d.frames.last!.selected
+        await d.toggle(tag)
+        check(d.frames.last!.selected != was, "derotate: tick toggles a frame")
+        await d.toggle(tag)
+        await d.autoSelect()
+        d.windowMin = 6
+        await d.run("preview")
+        check(!d.resultKinds.isEmpty && d.image != nil, "derotate: preview job (\(d.status.prefix(40)))")
+        await d.run("save")
+        check(d.canRate, "derotate: save image enables rating")
+        await d.rate(4)
+        check(d.status.contains("4/5"), "derotate: rating saved")
+        try? await Task.sleep(for: .seconds(1.5))  // the window log is debounced
+        let kinds = logKinds().dropFirst(before)
+        check(kinds.contains("toggle") && kinds.contains("final") && kinds.contains("rating") && kinds.contains("window"),
+              "derotate: decisions logged (\(kinds.joined(separator: ",")))")
+        d.edges = true
+        try? await Task.sleep(for: .milliseconds(300))
+        await SelfTest.waitFor(10) { d.image != nil }
+        check(d.image != nil && d.error == nil, "derotate: RGB edges view")
+        d.edges = false
+        d.batchSize = 3; d.batchStep = 2; d.animate = "gif"
+        await d.run("rolling")
+        check(d.job?.finished == "done" || d.status.contains("rolling images"), "derotate: save rolling (\(d.status.prefix(60)))")
+        check(d.animations.count == 1 && d.animations[0].hasSuffix(".gif") && FileManager.default.fileExists(atPath: d.animations[0]),
+              "derotate: rolling animation written")
+    }
+}
+
+extension TabTests {
+    static func process(_ app: AppModel, _ folder: String) async {
+        let p = app.process
+        await p.loadMeta()
+        check((p.meta?.steps.count ?? 0) == 9 && p.meta?.steps.last?.title == "Highlight moons", "process: 9 steps incl. Highlight moons")
+        let allRows = (p.meta?.steps ?? []).flatMap(rows)
+        let labelsDistinct = (p.meta?.steps ?? []).allSatisfy { st in Set(rows(st).map(\.label)).count == rows(st).count }
+        check(Set(allRows.map(\.id)).count == allRows.count && labelsDistinct,
+              "process: \(allRows.count) distinct slider rows")
+        let derotated = folder + "/derotated"
+        await p.openFolder(FileManager.default.fileExists(atPath: derotated) ? derotated : folder)
+        await SelfTest.waitFor(60) { p.result != nil && !p.rendering }
+        check(p.result != nil && !p.files.isEmpty, "process: open folder renders (\(p.files.count) images)")
+        check(p.status.hasPrefix("Auto: S/N") || p.status.hasSuffix("ready"), "process: Auto all on open (\(p.status))")
+        let k = ProcKey(step: "levels", field: "gamma", index: nil, part: 0)
+        let d = p.defaultValue(k)
+        let before = p.result
+        p.edit(k, 1.6, dragging: true)
+        check(p.recipe["levels"]?["auto"]?.bool == false, "process: an edit makes the step manual")
+        await SelfTest.waitFor(30) { p.result !== before && !p.rendering }
+        p.scheduleRender(dragging: false)
+        try? await Task.sleep(for: .milliseconds(400))
+        await SelfTest.waitFor(30) { !p.rendering && p.status.hasSuffix("ready") }
+        check(p.result !== before && p.status.hasSuffix("ready"), "process: live preview (scaled while dragging, full on release)")
+        p.reset(k)
+        check(p.value(k) == d, "process: reset to the auto default")
+        p.setAuto("levels", true)
+        try? await Task.sleep(for: .milliseconds(100))
+        await SelfTest.waitFor(30) { !p.autoing && !p.rendering }
+        check(p.recipe["levels"]?["auto"]?.bool == true, "process: Auto on one step")
+        p.showOriginal = true
+        await SelfTest.waitFor(10) { p.original != nil }
+        check(p.original != nil, "process: show original")
+        p.showOriginal = false
+        await p.useBuiltin("gentle")
+        check(p.recipe["deconv"]?["enabled"]?.bool == false, "process: built-in recipe")
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("derot-selftest-recipe.json").path
+        _ = try? await app.service.postData("api/process/recipe/save", ["file": .string(tmp), "recipe": p.recipe])
+        await p.useBuiltin("auto")
+        await p.loadRecipe(tmp)
+        check(p.recipe["deconv"]?["enabled"]?.bool == false && p.recipe["name"]?.string == "derot-selftest-recipe", "process: save + load recipe")
+        await p.saveImage()
+        check(p.status.hasPrefix("Saved "), "process: save image (\(p.status))")
+        await p.applyToFolder()
+        check(p.status.hasPrefix("Processed "), "process: apply to folder job (\(p.status))")
+    }
+}
+
+/// Puts a tab into a representative state for screenshots.
+@MainActor enum TabDemo {
+    static func prepare(_ tab: AppTab, app: AppModel, env: [String: String]) async {
+        switch tab {
+        case .ephemeris:
+            let e = app.ephemeris
+            await e.loadDefaults()
+            e.planet = "saturn"; e.step = "10m"
+            e.start = TabTests.utc("2026-11-08T20:30:00"); e.end = TabTests.utc("2026-11-08T22:30:00")
+            await e.compute()
+        case .night:
+            let n = app.night
+            await n.loadPresets()
+            n.preset = env["DEROT_SNAPSHOT_PRESET"] ?? "single-mid"
+            if let f = app.measure.folder { n.add(URL(fileURLWithPath: f).deletingLastPathComponent().path) }
+            await SelfTest.waitFor(20) { !n.groups.isEmpty }
+            if env["DEROT_SNAPSHOT_RUN"] == "1" { await n.run() }
+        case .derotate:
+            let d = app.derotate
+            if let f = app.measure.folder, d.folder != f { await d.open(f) }
+            await SelfTest.waitFor(120) { d.analysis != nil }
+            if env["DEROT_SNAPSHOT_RUN"] == "1" { await d.applyRecommended(save: false); await d.run("preview") }
+            if env["DEROT_SNAPSHOT_ROLLING"] == "1" {
+                d.batchSize = 5; d.batchStep = 2; d.animate = "gif"
+                await d.run("rolling")
+                d.edges = env["DEROT_SNAPSHOT_EDGES"] == "1"
+            }
+        case .process:
+            let p = app.process
+            await p.loadMeta()
+            if let f = app.measure.folder {
+                let d = f + "/derotated"
+                await p.openFolder(FileManager.default.fileExists(atPath: d) ? d : f)
+            }
+        default: break
+        }
+    }
+}

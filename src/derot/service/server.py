@@ -10,7 +10,7 @@ Routes (all under ``/api``):
 GET    /health
 GET    /session?folder=             frames of a folder (one row per raw/_conv pair)
 GET    /frame?path=                 size, measurement, sidecar, overlay
-GET    /preview?path=&max=&moons=   8-bit PNG (moons=1 lifts faint moons)
+GET    /preview?path=&max=&moons=&edges=  8-bit PNG (moons=1 lifts moons, edges=1 RGB edges)
 POST   /outline                     {base, edits} -> overlay of an unsaved edit
 PUT    /measurement                 {path, base, edits} -> save both sidecars of the pair
 POST   /autofit                     {path, hint?} -> fitted measurement (not saved)
@@ -30,7 +30,7 @@ import sys
 import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, urlparse
 
 from derot.service import api
@@ -53,6 +53,14 @@ def _body_dict(body: dict[str, Any], key: str) -> dict[str, Any]:
 
 def _flag(q: dict[str, str], key: str) -> bool:
     return q.get(key, "0").lower() in ("1", "true", "yes")
+
+
+def extension_routes() -> list[Callable[[str, str, dict[str, str], dict[str, Any]], Any]]:
+    """Per-tab route tables. Each returns ``None`` (not mine), a dict (JSON), PNG bytes or a
+    full ``(status, content type, body)`` reply."""
+    from derot.service import derotate_api, ephem_api, night_api, process_api
+
+    return [ephem_api.routes, night_api.routes, derotate_api.routes, process_api.routes]
 
 
 class TokenServer(ThreadingHTTPServer):
@@ -85,7 +93,9 @@ def make_server(
         if method == "GET" and path == "/api/frame":
             return _json(api.frame(q["path"]))
         if method == "GET" and path == "/api/preview":
-            png = api.preview_png(q["path"], int(q.get("max", 0)), _flag(q, "moons"))
+            png = api.preview_png(
+                q["path"], int(q.get("max", 0)), _flag(q, "moons"), _flag(q, "edges")
+            )
             return 200, "image/png", png
         if method == "POST" and path == "/api/outline":
             return _json(api.outline(_body_dict(body, "base"), body.get("edits")))
@@ -103,6 +113,15 @@ def make_server(
             return _json(manager.get(mt.group(1)).info())
         if mt and method == "DELETE":
             return _json(manager.cancel(mt.group(1)).info())
+        for ext in extension_routes():
+            out = ext(method, path, q, body)
+            if out is None:
+                continue
+            if isinstance(out, dict):
+                return _json(out)
+            if isinstance(out, (bytes, bytearray)):
+                return 200, "image/png", bytes(out)
+            return cast(Reply, out)
         return None
 
     class Handler(BaseHTTPRequestHandler):

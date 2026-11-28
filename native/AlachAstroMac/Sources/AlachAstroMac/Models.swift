@@ -115,11 +115,15 @@ struct FrameDetail: Sendable {
 }
 
 struct JobEvent: Decodable, Sendable {
+    enum CodingKeys: String, CodingKey { case seq, kind, text, fraction, result }
     let seq: Int
     let kind: String
     let text: String?
     let fraction: Double?
     let result: JobResult?
+    /// The undecoded event / result (each tab reads its own fields).
+    var raw: JSONValue? = nil
+    var rawResult: JSONValue? = nil
     var terminal: Bool { ["done", "error", "cancelled"].contains(kind) }
 }
 
@@ -129,6 +133,27 @@ struct JobResult: Decodable, Sendable {
     let failed: [String: String]?
     let pxPerArcsec: Double?
     let orientation: String?
+}
+
+extension JSONValue {
+    subscript(_ key: String) -> JSONValue? { if case .object(let o) = self { o[key] } else { nil } }
+    var string: String? { if case .string(let s) = self { s } else { nil } }
+    var double: Double? { if case .number(let n) = self { n } else { nil } }
+    var int: Int? { double.map { Int($0) } }
+    var bool: Bool? { if case .bool(let b) = self { b } else { nil } }
+    var array: [JSONValue] { if case .array(let a) = self { a } else { [] } }
+    var object: [String: JSONValue] { if case .object(let o) = self { o } else { [:] } }
+    /// Display text the way Python's str() shows table values.
+    var display: String {
+        switch self {
+        case .null: ""
+        case .bool(let b): b ? "True" : "False"
+        case .number(let n): n == n.rounded() && abs(n) < 1e15 ? String(Int(n)) : String(n)
+        case .string(let s): s
+        case .array(let a): a.map(\.display).joined(separator: ", ")
+        case .object: "…"
+        }
+    }
 }
 
 struct JobInfo: Decodable, Sendable { let id: String; let kind: String; let state: String }

@@ -3,14 +3,16 @@ import SwiftUI
 /// A running (or just finished) service job, followed over SSE.
 @MainActor @Observable
 final class JobState {
-    let id: String
+    var id: String
     let title: String
     var text = "Starting…"
     var fraction: Double?
     var finished: String?   // terminal kind
     var result: JobResult?
+    var raw: JSONValue?     // the terminal event's result, undecoded
 
-    init(id: String, title: String) { self.id = id; self.title = title }
+    init(id: String = "", title: String) { self.id = id; self.title = title }
+    var running: Bool { finished == nil }
 }
 
 /// Glass progress capsule with a cancel button.

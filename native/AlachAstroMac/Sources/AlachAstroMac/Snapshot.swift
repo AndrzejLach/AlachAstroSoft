@@ -3,13 +3,14 @@ import ScreenCaptureKit
 
 /// Dev aid for docs screenshots:
 ///   DEROT_SNAPSHOT=out.png [DEROT_SNAPSHOT_SIZE=1320x820] [DEROT_SNAPSHOT_DARK=1|0] [DEROT_SNAPSHOT_DELAY=8]
-///   [DEROT_SNAPSHOT_ROW=n] (select frame n) [DEROT_SNAPSHOT_EDIT=1] (nudge the outline: unsaved state)
+///   [DEROT_SNAPSHOT_TAB=night|measure|derotate|process|ephemeris] [DEROT_SNAPSHOT_ROW=n] (select frame n) [DEROT_SNAPSHOT_EDIT=1] (nudge the outline: unsaved state)
 ///   [DEROT_SNAPSHOT_JOB=1] (start Auto-measure all: progress HUD; writes sidecars)
 /// Captures this app's own window with ScreenCaptureKit (`SCShareableContent.currentProcess`,
 /// which needs no Screen Recording permission), so Liquid Glass renders exactly as on screen,
 /// then quits. `cacheDisplay` cannot be used: it does not render glass/backdrop layers.
 @MainActor enum Snapshot {
-    static func schedule(to path: String, store: MeasureStore) {
+    static func schedule(to path: String, app: AppModel) {
+        let store = app.measure
         let env = ProcessInfo.processInfo.environment
         if env["DEROT_SNAPSHOT_DARK"] == "1" { NSApp.appearance = NSAppearance(named: .darkAqua) }
         if env["DEROT_SNAPSHOT_DARK"] == "0" { NSApp.appearance = NSAppearance(named: .aqua) }
@@ -19,6 +20,10 @@ import ScreenCaptureKit
             if dims.count == 2 {
                 w.setFrame(NSRect(x: 80, y: 80, width: dims[0], height: dims[1]), display: true)
             }
+        }
+        if let t = env["DEROT_SNAPSHOT_TAB"], let tab = AppTab.allCases.first(where: { $0.title.lowercased() == t }) {
+            app.select(tab)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Task { await TabDemo.prepare(tab, app: app, env: env) } }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
             if let n = Int(env["DEROT_SNAPSHOT_ROW"] ?? ""), n < store.frames.count {

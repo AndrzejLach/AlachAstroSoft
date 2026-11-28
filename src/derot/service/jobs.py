@@ -126,7 +126,37 @@ def _measure(job: Job) -> dict[str, Any]:
     }
 
 
-RUNNERS: dict[str, Runner] = {"measure": _measure}
+def _night(job: Job) -> dict[str, Any]:
+    from derot.service.night_api import run_job
+
+    return run_job(job)
+
+
+def _derotate(job: Job) -> dict[str, Any]:
+    from derot.service.derotate_api import run_job
+
+    return run_job(job)
+
+
+def _analyse(job: Job) -> dict[str, Any]:
+    from derot.service.derotate_api import analyse_job
+
+    return analyse_job(job)
+
+
+def _process_folder(job: Job) -> dict[str, Any]:
+    from derot.service.process_api import folder_job
+
+    return folder_job(job)
+
+
+RUNNERS: dict[str, Runner] = {
+    "process-folder": _process_folder,
+    "measure": _measure,
+    "night": _night,
+    "derotate": _derotate,
+    "analyse": _analyse,
+}
 
 
 class JobManager:

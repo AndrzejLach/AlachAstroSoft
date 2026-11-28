@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from derot.core.batch import presets as presets_mod
-from derot.core.batch.night import Group, discover, process_night
+from derot.core.batch.night import Group, discover, run_plan
 from derot.ui.worker import start_job
 
 
@@ -33,17 +33,6 @@ def _stack_count(g: Group) -> str:
     """Frames, with how many are raw + conv pairs (the measured twin is the sharpened one)."""
     n_pairs = sum(pr.paired for pr in g.stack_pairs())
     return f"{len(g.files)}" + (f" ({n_pairs} raw + conv)" if n_pairs else "")
-
-
-def run_plan(plan: list[tuple[Path, Any, list[Group]]], cancel: threading.Event, emit: Any) -> None:
-    for folder, preset, groups in plan:
-        if cancel.is_set():
-            break
-        emit({"kind": "night", "folder": str(folder)})
-        try:
-            process_night([folder], preset, emit=emit, cancel=cancel, groups=groups)
-        except Exception as exc:  # report and carry on with the next night
-            emit({"kind": "error", "group": folder.name, "text": str(exc)})
 
 
 class NightWidget(QWidget):

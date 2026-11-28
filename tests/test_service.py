@@ -304,3 +304,353 @@ def test_http_job_stream_and_cancel(server: Any) -> None:
     assert "event: cancelled" in tail and "event: progress" not in tail
     assert _code(lambda: _req(server, "/api/jobs/abc123")) == 404
     assert _code(lambda: _req(server, "/api/jobs", "POST", {"kind": "nope"})) == 400
+
+
+# --- ephemeris --------------------------------------------------------------------------------
+
+
+def test_ephem_table_matches_core_and_csv(server: Any) -> None:
+    from derot.core.ephem.table import ephemeris_rows, parse_step, time_range
+    from derot.service import ephem_api
+
+    d = json.load(_req(server, "/api/ephem/defaults"))
+    assert "saturn" in d["planets"] and d["step"] == "10m"
+    q = urllib.parse.urlencode(
+        {"planet": "saturn", "start": "2026-11-08T20:00:00", "end": "2026-11-08T21:00:00",
+         "step": "30m", "site": "geo", "moons": 1}
+    )  # fmt: skip
+    t = json.load(_req(server, f"/api/ephem?{q}"))
+    g = t["geometry"]
+    assert len(g["rows"]) == 3 and g["columns"][:2] == ["planet", "utc"]
+    times = list(
+        time_range(Time("2026-11-08T20:00:00"), Time("2026-11-08T21:00:00"), parse_step("30m"))
+    )
+    rows, mrows = ephemeris_rows(Planet.SATURN, times, None, with_moons=True)
+    assert g["rows"][1] == [rows[1][c] for c in g["columns"]]
+    assert len(t["moons"]["rows"]) == len(mrows) > 0
+    csv_text = _req(server, f"/api/ephem?{q}&format=csv&table=moons").read().decode()
+    assert (
+        csv_text.splitlines()[0].startswith("utc,moon")
+        and len(csv_text.splitlines()) == len(mrows) + 1
+    )
+    assert ephem_api.to_csv({"columns": ["a"], "rows": [[1]]}) == "a\n1\n"
+    for bad in ({"step": "x"}, {"site": "1"}, {"planet": "pluto"}, {"start": "nope"}):
+        qq = urllib.parse.urlencode({**dict(urllib.parse.parse_qsl(q)), **bad})
+        assert _code(lambda qq=qq: _req(server, f"/api/ephem?{qq}")) == 400
+    huge = urllib.parse.urlencode(
+        {**dict(urllib.parse.parse_qsl(q)), "step": "1s", "end": "2026-11-08T23:00:00"}
+    )
+    assert _code(lambda: _req(server, f"/api/ephem?{huge}")) == 400  # over the 5000-row limit
+
+
+# --- night ------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def night(tmp_path: Path) -> Path:
+    """A night folder with one session of five synthetic Jupiter stacks (+ a too-short one)."""
+    pl = Planet.JUPITER
+    sess = tmp_path / "night" / "jup"
+    short = tmp_path / "night" / "short"
+    sess.mkdir(parents=True)
+    short.mkdir()
+    for k, minute in enumerate((40, 42, 44, 46, 48)):
+        t = Time(f"2026-11-08T20:{minute}:00", scale="utc")
+        g = planet_geometry(pl, t)
+        truth = Measurement(
+            pl, t, "x", 240.0 + k, 236.0, 120.0, 4.0, True, g.apparent_flattening, g.pole_pa_deg
+        )
+        img = render(truth, SynthOptions(width=480, height=480, bands=6))
+        tifffile.imwrite(sess / f"2026-11-08-20{minute}_0-Jupiter.tif", img, photometric="rgb")
+        if k < 2:
+            tifffile.imwrite(short / f"2026-11-08-21{minute}_0-Jupiter.tif", img, photometric="rgb")
+    (sess / "derot.toml").write_text("mirrored = true\n")
+    return tmp_path / "night"
+
+
+def test_night_presets_plan_and_errors(server: Any, night: Path) -> None:
+    p = json.load(_req(server, "/api/night/presets"))
+    names = [x["name"] for x in p["presets"]]
+    assert {"recommended", "series-20m", "measure-only"} <= set(names)
+    plan = json.load(
+        _req(server, "/api/night/plan", "POST", {"folders": [str(night)], "preset": "single-mid"})
+    )
+    assert len(plan["groups"]) == 1
+    g = plan["groups"][0]
+    assert g["planet"] == "Jupiter" and g["frames"] == "5" and g["folder"] == "night/jup"
+    assert any("skipped" in n for n in plan["notes"])  # the 2-frame session
+    assert plan["presets"][str(night)] == "single-mid"
+    bad = {"folders": [str(night)], "preset": "single-mid", "outputs": ["x"]}
+    assert json.load(_req(server, "/api/night/plan", "POST", bad))["notes"]  # reported, not 500
+    assert _code(lambda: _req(server, "/api/night/plan", "POST", {"folders": ["rel"]})) == 404
+    summary = night / "s.png"
+    summary.write_bytes(api.preview_png(str(night / "jup" / "2026-11-08-2040_0-Jupiter.tif"), 64))
+    q = urllib.parse.urlencode({"path": str(summary)})
+    assert _req(server, f"/api/image?{q}").read()[:4] == b"\x89PNG"
+    q = urllib.parse.urlencode({"path": str(night / "jup" / "derot.toml")})
+    assert _code(lambda: _req(server, f"/api/image?{q}")) == 404
+
+
+def test_night_job_dry_run_and_measure_only(night: Path) -> None:
+    jm = JobManager()
+    dry = jm.start("night", {"folders": [str(night)], "preset": "single-mid", "dry_run": True})
+    last = _wait(dry)
+    assert (
+        last["kind"] == "done" and last["result"]["dry_run"] and len(last["result"]["groups"]) == 1
+    )
+    assert not list(night.rglob("*.derot.json"))  # dry run writes nothing
+    job = jm.start("night", {"folders": [str(night)], "preset": "measure-only"})
+    last = _wait(job, 300)
+    assert last["kind"] == "done", last
+    assert last["result"]["groups_done"] == 1 and last["result"]["nights"] == [str(night)]
+    kinds = {e.get("event", {}).get("kind") for e in job.events if e["kind"] == "progress"}
+    assert {"night", "group-done"} <= kinds
+    assert job.events[-2]["fraction"] == 1.0
+    assert len(list((night / "jup").glob("*.derot.json"))) == 5
+
+
+# --- derotate ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def measured(night: Path) -> Path:
+    sess = night / "jup"
+    assert _wait(JobManager().start("measure", {"folder": str(sess)}), 300)["kind"] == "done"
+    return sess
+
+
+def _log(support: Path) -> list[dict[str, Any]]:
+    f = support / "decisions.jsonl"
+    return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+
+
+def test_derotate_session_select_analyse_apply_and_log(
+    measured: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from derot.service import derotate_api as da
+
+    support = tmp_path / "support"
+    monkeypatch.setenv("DEROT_SUPPORT_DIR", str(support))
+    st = da.open_folder(str(measured))
+    assert len(st["frames"]) == 5 and st["default_system"] == "II"
+    assert [s["name"] for s in st["systems"]][:3] == ["I", "II", "III"]
+    f0 = st["frames"][0]
+    assert f0["time"] == "20:40:00" and f0["badge"] == "raw only" and 0 <= f0["score"] <= 100
+    # a tick before any recommendation: saved, not logged
+    st = da.select({"folder": str(measured), "tag": f0["tag"], "included": False})
+    assert not st["frames"][0]["selected"] and "exclude" in (measured / "derot.toml").read_text()
+    assert _log(support) == []
+    st = da.select({"folder": str(measured), "auto": True})
+    assert st["frames"][0]["selected"]
+    st = da.select({"folder": str(measured), "min_sharpness": 0.0})
+    assert st["min_sharpness"] == 0.0
+    with pytest.raises(api.ApiError):
+        da.select({"folder": str(measured), "tag": "9999_9", "included": True})
+    with pytest.raises(api.ApiError):
+        da.apply_recommended(str(measured), True)  # no analysis yet
+    assert da.label(str(measured), 0.5)["label"].startswith("2026-11-08  20:44:00")
+
+    job = JobManager().start("analyse", {"folder": str(measured)})
+    last = _wait(job, 300)
+    assert last["kind"] == "done", last
+    a = last["result"]
+    assert len(a["points"]) == 5 and a["card"]["total"] == 5
+    assert 0 <= a["card"]["reference_fraction"] <= 1
+    st = da.apply_recommended(str(measured), save=False)  # Edit: not saved
+    assert st["window_min"] == 2 * a["card"]["window_half_min"] and st["rec_applied"]
+    st = da.apply_recommended(str(measured), save=True)
+    # now ticks, slider and window edits are logged like the Qt tab
+    da.select(
+        {"folder": str(measured), "tag": f0["tag"], "included": False,
+         "ref_fraction": 0.5, "window_min": 6.0}
+    )  # fmt: skip
+    assert da.log_change({"folder": str(measured), "kind": "reference", "ref_fraction": 0.25,
+                          "window_min": 6.0})["logged"]  # fmt: skip
+    da.log_change(
+        {"folder": str(measured), "kind": "window", "ref_fraction": 0.25, "window_min": 8}
+    )
+    log = _log(support)
+    assert [r["kind"] for r in log] == ["toggle", "reference", "window"]
+    assert log[0]["detail"] == {"tag": f0["tag"], "included": False}
+    assert log[1]["final"]["reference_utc"].startswith("2026-11-08T20:42:00")
+    assert log[2]["final"]["window_min"] == 8 and "recommendation" in log[2]
+    with pytest.raises(api.ApiError):
+        da.log_change({"folder": str(measured), "kind": "final"})
+
+
+def test_derotate_jobs_preview_save_series_rate(
+    measured: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: Any
+) -> None:
+    from derot.service import derotate_api as da
+
+    support = tmp_path / "support"
+    monkeypatch.setenv("DEROT_SUPPORT_DIR", str(support))
+    body = {"folder": str(measured)}
+    json.load(_req(server, "/api/derotate/open", "POST", body))
+    jm = server.jobs
+    prm = {"folder": str(measured), "ref_fraction": 0.5, "window_min": 6, "system": "II",
+           "view": "corrected", "outputs": "both"}  # fmt: skip
+    last = _wait(jm.start("derotate", {**prm, "mode": "preview"}), 300)
+    assert last["kind"] == "done", last
+    r = last["result"]
+    assert r["kinds"] == ["raw"] and r["show_first"] == "raw" and "frames" in r["status"]
+    assert not (measured / "derotated").exists()  # preview writes nothing
+    q = urllib.parse.urlencode({"folder": str(measured), "kind": "raw", "moons": 1})
+    assert _req(server, f"/api/derotate/result?{q}").read()[:4] == b"\x89PNG"
+    last = _wait(jm.start("derotate", {**prm, "mode": "save"}), 300)
+    assert last["kind"] == "done", last
+    saved = [Path(p) for p in last["result"]["paths"]]
+    assert saved and all(p.exists() for p in saved)
+    assert _log(support) == []  # no recommendation: "final" is not logged (as in Qt)
+    out = json.load(_req(server, "/api/derotate/rate", "POST", {**body, "rating": 4}))
+    assert "4/5" in out["status"]
+    rating = _log(support)[-1]
+    assert rating["kind"] == "rating" and rating["rating"] == 4
+    assert rating["detail"]["images"] == [p.name for p in saved]
+    last = _wait(
+        jm.start("derotate", {**prm, "mode": "series", "window_min": 4, "every_min": 2}), 300
+    )
+    assert last["kind"] == "done" and len(last["result"]["paths"]) >= 2, last
+    assert _code(lambda: _req(server, "/api/derotate/rate", "POST", {**body, "rating": 9})) == 400
+    assert _wait(jm.start("derotate", {**prm, "system": "X"}))["kind"] == "error"
+    assert _wait(jm.start("derotate", {**prm, "outputs": "x"}))["kind"] == "error"
+    q = urllib.parse.urlencode({"folder": "/nope"})
+    assert _code(lambda: _req(server, f"/api/derotate/state?{q}")) == 409
+    da.SESSIONS.clear()
+
+
+# --- process ----------------------------------------------------------------------------------
+
+
+def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Path) -> None:
+    import cv2
+    import numpy as np
+
+    from derot.core.postprocess.controls import CONTROLS
+    from derot.core.postprocess.recipe import Recipe, apply
+    from derot.service import process_api as pa
+
+    m = json.load(_req(server, "/api/process/meta"))
+    assert [s["key"] for s in m["steps"]] == list(CONTROLS) and "moons" in [
+        s["key"] for s in m["steps"]
+    ]
+    assert m["steps"][0]["controls"][0]["parts"] == 2 and "auto" in m["builtins"]
+    assert {"planet", "none", "file"} <= {p["value"] for p in m["palettes"]}
+    f = session / CONV
+    info = json.load(_req(server, "/api/process/open", "POST", {"path": str(f)}))
+    assert info["measured"] and info["planet"] == "saturn" and info["width"] == 320
+    files = json.load(
+        _req(server, f"/api/process/files?{urllib.parse.urlencode({'folder': str(session)})}")
+    )
+    assert len(files["files"]) == 3
+    gentle = json.load(_req(server, "/api/process/builtin?name=gentle"))["recipe"]
+    assert gentle["deconv"]["enabled"] is False
+    assert _code(lambda: _req(server, "/api/process/builtin?name=nope")) == 400
+    out = json.load(_req(server, "/api/process/auto", "POST", {"path": str(f), "recipe": gentle}))
+    assert out["status"].startswith("Auto: S/N") and out["recipe"]["deconv"]["enabled"] is False
+    r = out["recipe"]
+    assert all(r[s]["auto"] for s in CONTROLS)  # Auto all switches every step to auto
+    # keep_manual: a manual step keeps its numbers
+    r2 = json.loads(json.dumps(r))
+    r2["levels"]["auto"], r2["levels"]["gamma"] = False, 1.7
+    body = {"path": str(f), "recipe": r2, "keep_manual": True}
+    kept = json.load(_req(server, "/api/process/auto", "POST", body))["recipe"]
+    assert kept["levels"]["gamma"] == 1.7 and not kept["levels"]["auto"]
+    # full-size render == the core applied to the same (manual) numbers
+    png = _req(server, "/api/process/render", "POST", {"path": str(f), "recipe": r}).read()
+    got = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)[..., ::-1]
+    s = pa.SESSIONS[str(f)]
+    want = (
+        np.clip(apply(Recipe.from_dict(r).manual(), s.img, s.meas, s.planet), 0, 1) * 255
+    ).astype(np.uint8)
+    assert got.shape == want.shape and np.abs(got.astype(int) - want).max() <= 1
+    small = _req(
+        server, "/api/process/render", "POST", {"path": str(f), "recipe": r, "scale": 0.5}
+    ).read()
+    assert cv2.imdecode(np.frombuffer(small, np.uint8), cv2.IMREAD_COLOR).shape[:2] == (120, 160)
+    q = urllib.parse.urlencode({"path": str(f)})
+    assert _req(server, f"/api/process/original?{q}").read()[:4] == b"\x89PNG"
+    saved = json.load(_req(server, "/api/process/save", "POST", {"path": str(f), "recipe": r}))
+    target = Path(saved["target"])
+    assert target.exists() and target.with_suffix(".png").exists()
+    assert target.with_name(target.name + ".process.json").exists()
+    rf = tmp_path / "mine.json"
+    json.load(_req(server, "/api/process/recipe/save", "POST", {"file": str(rf), "recipe": kept}))
+    loaded = json.load(_req(server, "/api/process/recipe/load", "POST", {"file": str(rf)}))[
+        "recipe"
+    ]
+    assert loaded["name"] == "mine" and loaded["levels"]["gamma"] == 1.7
+    assert (
+        _code(
+            lambda: _req(
+                server, "/api/process/render", "POST", {"path": str(session / RAW), "recipe": r}
+            )
+        )
+        == 409
+    )
+    assert (
+        _code(
+            lambda: _req(
+                server, "/api/process/render", "POST", {"path": str(f), "recipe": r, "scale": 2}
+            )
+        )
+        == 400
+    )
+    assert (
+        _code(lambda: _req(server, "/api/process/recipe/load", "POST", {"file": "/nope.json"}))
+        == 404
+    )
+
+
+def test_process_folder_job(session: Path) -> None:
+    from derot.core.postprocess.recipe import builtin
+
+    job = JobManager().start(
+        "process-folder", {"folder": str(session), "recipe": builtin("gentle").to_dict()}
+    )
+    last = _wait(job, 300)
+    assert last["kind"] == "done", last
+    assert len(last["result"]["done"]) == 3 and len(list(session.glob("*_proc.tif"))) == 3
+    assert any("fraction" in e for e in job.events)
+
+
+# --- rolling batches + RGB alignment ------------------------------------------------------------
+
+
+def test_derotate_rgb_column_edges_and_rolling(
+    measured: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: Any
+) -> None:
+    from derot.service import derotate_api as da
+
+    monkeypatch.setenv("DEROT_SUPPORT_DIR", str(tmp_path / "support"))
+    st = json.load(_req(server, "/api/derotate/open", "POST", {"folder": str(measured)}))
+    f0 = st["frames"][0]
+    assert "rgb" in f0 and "rgb_tip" in f0
+    assert da.rgb_info([[0.5, 0.0], [-0.5, 0.0]]) == {
+        "rgb": 1.0,
+        "rgb_tip": "red +0.50, +0.00 px · blue -0.50, +0.00 px "
+        "(vs green; aligned before derotation)",
+    }
+    assert da.rgb_info(None) == {"rgb": None, "rgb_tip": None}
+    q = urllib.parse.urlencode({"path": f0["path"], "edges": 1})
+    assert _req(server, f"/api/preview?{q}").read()[:4] == b"\x89PNG"
+    prm = {"folder": str(measured), "mode": "rolling", "batch_size": 3, "batch_step": 1,
+           "animate": ["gif"], "fps": 4, "outputs": "both", "window_min": 20}  # fmt: skip
+    last = _wait(server.jobs.start("derotate", prm), 600)
+    assert last["kind"] == "done", last
+    r = last["result"]
+    assert len(r["paths"]) == 3 and r["folder"].endswith("rolling-N3")  # 5 frames, batches of 3
+    assert len(r["animations"]) == 1 and Path(r["animations"][0]).suffix == ".gif"
+    assert Path(r["animations"][0]).exists() and r["processed"] == 3
+    assert "rolling images (batch 3, step 1)" in r["status"] and r["kinds"] == ["raw"]
+    q = urllib.parse.urlencode({"folder": str(measured), "kind": "raw", "edges": 1})
+    assert _req(server, f"/api/derotate/result?{q}").read()[:4] == b"\x89PNG"
+    bad = {**prm, "animate": ["mp4"]}
+    assert _wait(server.jobs.start("derotate", bad))["kind"] == "error"
+    assert _wait(server.jobs.start("derotate", {**prm, "batch_size": 1}))["kind"] == "error"
+    da.SESSIONS.clear()
+
+
+def test_night_presets_include_rolling(server: Any) -> None:
+    names = [p["name"] for p in json.load(_req(server, "/api/night/presets"))["presets"]]
+    assert {"rolling-5", "rolling-5-anim"} <= set(names)

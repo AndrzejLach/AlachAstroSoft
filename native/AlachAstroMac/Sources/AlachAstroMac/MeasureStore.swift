@@ -35,6 +35,7 @@ final class MeasureStore {
 
     var showRaw = false { didSet { if showRaw != oldValue { Task { await reloadPreview() } } } }
     var showMoons = false { didSet { if showMoons != oldValue { Task { await reloadPreview() } } } }
+    var showEdges = false { didSet { if showEdges != oldValue { Task { await reloadPreview() } } } }
     var showOutline = true
     var job: JobState?
     var busy = false
@@ -114,10 +115,10 @@ final class MeasureStore {
 
     func reloadPreview() async {
         guard let p = previewPath else { return }
-        let key = p + (showMoons ? "#moons" : "")
+        let key = p + (showEdges ? "#edges" : showMoons ? "#moons" : "")
         if let img = previewCache[key] { image = img; return }
         do {
-            let data = try await service.preview(p, moons: showMoons)
+            let data = try await service.preview(p, moons: showMoons, edges: showEdges)
             guard previewPath == p else { return }
             let img = NSImage(data: data)
             if previewCache.count > 40 { previewCache.removeAll() }

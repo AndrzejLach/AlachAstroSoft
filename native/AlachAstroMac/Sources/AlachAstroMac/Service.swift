@@ -17,8 +17,19 @@ actor DerotService {
     private var process: Process?
     private let stdinPipe = Pipe()
 
+    private var starting: Task<Void, Error>?
+
+    /// Start (or attach to) the service once; concurrent callers share the same launch
+    /// (the actor is re-entrant across the handshake await).
     func start() async throws {
         if base != nil { return }
+        if let t = starting { return try await t.value }
+        let t = Task { try await launch() }
+        starting = t
+        do { try await t.value } catch { starting = nil; throw error }
+    }
+
+    private func launch() async throws {
         let env = ProcessInfo.processInfo.environment
         if let u = env["DEROT_SERVICE_URL"], let url = URL(string: u) {
             base = url
@@ -102,6 +113,7 @@ actor DerotService {
         return d
     }
 
+    private struct RawEvent: Decodable { let result: JSONValue? }
     private struct PayloadDTO: Decodable { let measurement: MeasurementInfo?; let overlay: Overlay? }
     private struct SidecarDTO: Decodable { let sidecar: JSONValue? }
 
@@ -110,6 +122,42 @@ actor DerotService {
         let p = try snake.decode(PayloadDTO.self, from: data)
         let s = try JSONDecoder().decode(SidecarDTO.self, from: data)
         return Payload(measurement: p.measurement, overlay: p.overlay, sidecar: s.sidecar)
+    }
+
+    // MARK: generic helpers (for the other tabs)
+
+    func getJSON<T: Decodable>(_ path: String, _ query: [String: String] = [:], snake: Bool = true) async throws -> T {
+        let data = try await send("GET", path, query: query)
+        return try (snake ? Self.snake : JSONDecoder()).decode(T.self, from: data)
+    }
+
+    func postJSON<T: Decodable>(_ path: String, _ body: [String: JSONValue], method: String = "POST",
+                                snake: Bool = true) async throws -> T {
+        let data = try await send(method, path, body: .object(body))
+        return try (snake ? Self.snake : JSONDecoder()).decode(T.self, from: data)
+    }
+
+    func getData(_ path: String, _ query: [String: String] = [:]) async throws -> Data {
+        try await send("GET", path, query: query)
+    }
+
+    func postData(_ path: String, _ body: [String: JSONValue]) async throws -> Data {
+        try await send("POST", path, body: .object(body))
+    }
+
+    /// Start a job and follow it to the end, updating `state` from its events.
+    func runJob(_ kind: String, params: [String: JSONValue], into state: JobState,
+                onEvent: (@MainActor (JobEvent) -> Void)? = nil) async throws {
+        let info = try await startJob(kind, params: params)
+        await MainActor.run { state.id = info.id }
+        for try await ev in try await events(info.id) {
+            await MainActor.run {
+                if let t = ev.text { state.text = t }
+                if let f = ev.fraction { state.fraction = f }
+                if ev.terminal { state.finished = ev.kind; state.raw = ev.rawResult }
+                onEvent?(ev)
+            }
+        }
     }
 
     // MARK: API
@@ -126,8 +174,8 @@ actor DerotService {
                            payload: try Self.payload(data))
     }
 
-    func preview(_ path: String, moons: Bool) async throws -> Data {
-        try await send("GET", "api/preview", query: ["path": path, "moons": moons ? "1" : "0"])
+    func preview(_ path: String, moons: Bool, edges: Bool = false) async throws -> Data {
+        try await send("GET", "api/preview", query: ["path": path, "moons": moons ? "1" : "0", "edges": edges ? "1" : "0"])
     }
 
     func outline(base: JSONValue, edits: Outline) async throws -> Payload {
@@ -166,7 +214,10 @@ actor DerotService {
             let task = Task {
                 do {
                     for try await line in bytes.lines where line.hasPrefix("data: ") {
-                        let ev = try decoder.decode(JobEvent.self, from: Data(line.dropFirst(6).utf8))
+                        let data = Data(line.dropFirst(6).utf8)
+                        var ev = try decoder.decode(JobEvent.self, from: data)
+                        ev.rawResult = (try? JSONDecoder().decode(RawEvent.self, from: data))?.result
+                        ev.raw = try? JSONDecoder().decode(JSONValue.self, from: data)
                         cont.yield(ev)
                         if ev.terminal { break }
                     }

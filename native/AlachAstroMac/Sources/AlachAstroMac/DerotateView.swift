@@ -1,0 +1,662 @@
+import AppKit
+import Charts
+import SwiftUI
+
+// MARK: - models (derot.service.derotate_api)
+
+struct DerotFrame: Decodable, Identifiable, Hashable, Sendable {
+    let tag: String; let time: String; let path: String; let name: String
+    let selected: Bool; let why: String; let score: Int; let fit: Double?
+    let badge: String; let raw: String?; let conv: String?; let weight: Double
+    let rgb: Double?; let rgbTip: String?
+    var id: String { tag }
+}
+struct DerotSystem: Decodable, Hashable, Sendable { let name: String; let label: String }
+struct DerotState: Decodable, Sendable {
+    let folder: String; let frames: [DerotFrame]; let systems: [DerotSystem]
+    let defaultSystem: String?; let spanMin: Double; let minSharpness: Double
+    let missing: Int; let inUse: Int; let recApplied: Bool; let status: String
+    let referenceFraction: Double?; let windowMin: Double?
+}
+struct ChartPoint: Decodable, Identifiable, Sendable {
+    let tag: String; let min: Double; let score: Double; let alt: Double?
+    let `in`: Bool; let label: String; let measured: Bool
+    var id: String { tag }
+}
+struct RecCard: Decodable, Sendable {
+    let referenceUtc: String; let referenceLabel: String; let referenceFraction: Double?
+    let referenceMin: Double; let windowHalfMin: Double; let included: Int; let total: Int
+    let fitMode: String; let moons: Bool; let rings: Bool
+    let reasons: [String]; let leftOut: [String]; let warnings: [String]
+}
+struct SessionAnalysisDTO: Decodable, Sendable {
+    let points: [ChartPoint]; let frac0Min: Double; let spanMin: Double; let card: RecCard?
+}
+
+// MARK: - store
+
+@MainActor @Observable
+final class DerotateStore {
+    let service: DerotService
+    let camera = StageCamera()
+
+    var folder: String?
+    var frames: [DerotFrame] = []
+    var systems: [DerotSystem] = []
+    var system = ""
+    var view = "corrected"
+    var outputs = "both"
+    var refFraction = 0.5 { didSet { if refFraction != oldValue { Task { await updateLabel() } } } }
+    var refLabel = "—"
+    var windowMin = 20.0 { didSet { if windowMin != oldValue { scheduleWindowLog() } } }
+    var everyMin = 2.0
+    var minSharpness = 0.5
+    var status = "Open a folder measured with the Measure tab or `derot measure`."
+    var error: String?
+
+    var analysis: SessionAnalysisDTO?
+    var analysing = false
+    var analysisNote = "Open a session to see its analysis"
+    var canRate = false
+    var rating = 0
+
+    // stage
+    var image: NSImage?
+    var imageSize = CGSize.zero
+    var limb: [[Double]]?
+    var fitRect: CGRect?
+    var shownFrame: String?
+    var resultKinds: [String] = []
+    var showRaw = false { didSet { if showRaw != oldValue { Task { await reloadStage() } } } }
+    var moons = false { didSet { if moons != oldValue { Task { await reloadStage() } } } }
+    var edges = false { didSet { if edges != oldValue { Task { await reloadStage() } } } }
+    // rolling batches
+    var batchSize = 5
+    var batchStep = 1
+    var animate = "none"   // none | apng | gif | webp | all
+    var animations: [String] = []
+    var rollingFolder: String?
+    var job: JobState?
+    private var windowLogTask: Task<Void, Never>?
+    private var suppressLogs = false
+
+    init(service: DerotService) { self.service = service }
+
+    var running: Bool { job?.running ?? false }
+    var inUse: Int { frames.filter(\.selected).count }
+    var hasBoth: Bool { resultKinds.contains("raw") && resultKinds.contains("preview") }
+
+    private var base: [String: JSONValue] { ["folder": .string(folder ?? "")] }
+    private var choice: [String: JSONValue] {
+        base.merging(["ref_fraction": .number(refFraction), "window_min": .number(windowMin)]) { $1 }
+    }
+
+    private func apply(_ s: DerotState, keepStatus: Bool = false) {
+        frames = s.frames
+        systems = s.systems
+        if system.isEmpty || !systems.contains(where: { $0.name == system }) { system = s.defaultSystem ?? systems.last?.name ?? "" }
+        minSharpness = s.minSharpness
+        if !keepStatus { status = s.status }
+    }
+
+    // MARK: folder & selection
+
+    func open(_ path: String) async {
+        do {
+            let s: DerotState = try await service.postJSON("api/derotate/open", ["folder": .string(path)])
+            folder = path
+            suppressLogs = true
+            refFraction = 0.5
+            suppressLogs = false
+            apply(s)
+            analysis = nil
+            canRate = false
+            rating = 0
+            image = nil; limb = nil; resultKinds = []
+            await updateLabel()
+            if let first = frames.first { await previewFrame(first) }
+            if !frames.isEmpty { Task { await analyse() } }
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func toggle(_ tag: String) async {
+        guard let f = frames.first(where: { $0.tag == tag }) else {
+            status = "\(tag) is not measured, so it cannot be used yet."
+            return
+        }
+        await select(choice.merging(["tag": .string(tag), "included": .bool(!f.selected)]) { $1 })
+    }
+
+    func autoSelect() async { await select(base.merging(["auto": .bool(true)]) { $1 }) }
+
+    func setMinSharpness(_ v: Double) async { await select(base.merging(["min_sharpness": .number(v)]) { $1 }) }
+
+    private func select(_ body: [String: JSONValue]) async {
+        do {
+            let s: DerotState = try await service.postJSON("api/derotate/select", body)
+            apply(s)
+            if analysis != nil { await refreshAnalysis() }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    // MARK: reference / window (logged like the Qt tab)
+
+    func updateLabel() async {
+        guard folder != nil, !frames.isEmpty else { refLabel = "—"; return }
+        struct L: Decodable { let label: String }
+        if let l: L = try? await service.getJSON("api/derotate/label", ["folder": folder!, "ref_fraction": String(refFraction)]) {
+            refLabel = l.label
+        }
+    }
+
+    /// Slider released: "reference".
+    func referenceReleased() { log("reference") }
+
+    /// The Qt spin box logs on editingFinished; here: 1 s after the last change.
+    private func scheduleWindowLog() {
+        guard !suppressLogs else { return }
+        windowLogTask?.cancel()
+        windowLogTask = Task {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { log("window") }
+        }
+    }
+
+    private func log(_ kind: String) {
+        guard folder != nil else { return }
+        let body = choice.merging(["kind": .string(kind)]) { $1 }
+        Task { _ = try? await service.postData("api/derotate/log", body) }
+    }
+
+    // MARK: analysis + recommendation
+
+    func analyse() async {
+        guard folder != nil, !analysing else { return }
+        analysing = true
+        analysisNote = "Analysing the session…"
+        defer { analysing = false }
+        let j = JobState(title: "Analysing the session")
+        do {
+            try await service.runJob("analyse", params: base, into: j)
+            if j.finished == "done", let raw = j.raw {
+                analysis = try decode(raw)
+            } else {
+                analysisNote = "No analysis: \(j.text)"
+            }
+        } catch { analysisNote = "No analysis: \(error.localizedDescription)" }
+    }
+
+    private func refreshAnalysis() async {
+        if let a: SessionAnalysisDTO = try? await service.getJSON("api/derotate/analysis", ["folder": folder ?? ""]) {
+            analysis = a
+        }
+    }
+
+    private func decode<T: Decodable>(_ v: JSONValue) throws -> T {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return try d.decode(T.self, from: JSONEncoder().encode(v))
+    }
+
+    func applyRecommended(save: Bool) async {
+        do {
+            let s: DerotState = try await service.postJSON("api/derotate/apply", base.merging(["save": .bool(save)]) { $1 })
+            suppressLogs = true
+            if let f = s.referenceFraction { refFraction = f }
+            if let w = s.windowMin { windowMin = w }
+            suppressLogs = false
+            apply(s)
+            await refreshAnalysis()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func derotateRecommended() async {
+        await applyRecommended(save: true)
+        await run("save")
+    }
+
+    func rate(_ n: Int) async {
+        struct R: Decodable { let status: String }
+        if let r: R = try? await service.postJSON("api/derotate/rate", choice.merging(["rating": .number(Double(n))]) { $1 }) {
+            status = r.status
+        }
+    }
+
+    /// Chart minutes of the current reference (for the shaded window).
+    var refMinutes: Double? { analysis.map { $0.frac0Min + refFraction * $0.spanMin } }
+
+    // MARK: stage
+
+    func previewFrame(_ f: DerotFrame) async {
+        shownFrame = f.tag
+        resultKinds = []
+        do {
+            async let d = service.frame(f.path)
+            async let png = service.preview(f.path, moons: moons, edges: edges)
+            let (det, data) = try await (d, png)
+            guard shownFrame == f.tag else { return }
+            image = NSImage(data: data)
+            imageSize = CGSize(width: det.width, height: det.height)
+            limb = det.payload.overlay?.limb
+            if let m = det.payload.measurement {
+                let r = m.eqRadiusPx * (m.target == "saturn" ? 2.5 : 1.3)
+                fitRect = CGRect(x: m.centerX - r, y: m.centerY - r, width: 2 * r, height: 2 * r)
+            }
+            camera.imageSize = imageSize
+            if camera.scale == 1 { camera.fit(fitRect) }
+            status = "Frame \(f.time) UT · \(URL(fileURLWithPath: f.path).lastPathComponent) · score \(f.score)" + (f.why.isEmpty ? "" : " · \(f.why)")
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func reloadStage() async {
+        if !resultKinds.isEmpty { await loadResult() }
+        else if let t = shownFrame, let f = frames.first(where: { $0.tag == t }) { await previewFrame(f) }
+    }
+
+    private func loadResult() async {
+        let kind = (showRaw || !resultKinds.contains("preview")) ? "raw" : "preview"
+        if let data = try? await service.getData("api/derotate/result", ["folder": folder ?? "", "kind": kind, "moons": moons ? "1" : "0", "edges": edges ? "1" : "0"]) {
+            image = NSImage(data: data)
+        }
+    }
+
+    // MARK: actions (jobs)
+
+    func run(_ mode: String) async {
+        guard folder != nil, !running else { return }
+        let titles = ["preview": "Preview", "save": "Save image", "series": "Save series", "rolling": "Save rolling"]
+        let formats: [JSONValue] = (animate == "all" ? ["apng", "gif", "webp"] : animate == "none" ? [] : [animate]).map { .string($0) }
+        let j = JobState(title: titles[mode] ?? mode)
+        job = j
+        do {
+            try await service.runJob("derotate", params: choice.merging([
+                "mode": .string(mode), "every_min": .number(everyMin), "system": .string(system),
+                "view": .string(view), "outputs": .string(outputs),
+                "batch_size": .number(Double(batchSize)), "batch_step": .number(Double(batchStep)),
+                "animate": .array(formats)]) { $1 }, into: j)
+            if j.finished == "done", let r = j.raw {
+                status = r["status"]?.string ?? "Done"
+                let kinds = r["kinds"]?.array.compactMap(\.string) ?? []
+                if !kinds.isEmpty {
+                    resultKinds = kinds
+                    shownFrame = nil
+                    limb = nil
+                    showRaw = !kinds.contains("preview")
+                    if let w = r["width"]?.double, let h = r["height"]?.double { imageSize = CGSize(width: w, height: h); camera.imageSize = imageSize }
+                    if let pr = r["planet_rect"], let cx = pr["cx"]?.double, let cy = pr["cy"]?.double, let rr = pr["r"]?.double {
+                        fitRect = CGRect(x: cx - rr, y: cy - rr, width: 2 * rr, height: 2 * rr)
+                    }
+                    await loadResult()
+                    camera.fit(fitRect)
+                }
+                if mode == "rolling" {
+                    animations = r["animations"]?.array.compactMap(\.string) ?? []
+                    rollingFolder = r["folder"]?.string
+                }
+                if mode != "preview" {
+                    canRate = !(r["paths"]?.array.isEmpty ?? true)
+                    rating = 0
+                }
+            } else if j.finished == "error" {
+                status = "Failed: \(j.text)"
+            }
+            try? await Task.sleep(for: .seconds(2))
+            if job === j { job = nil }
+        } catch { self.error = error.localizedDescription; job = nil }
+    }
+
+    func cancel() {
+        guard let j = job, j.running, !j.id.isEmpty else { return }
+        Task { try? await service.cancelJob(j.id) }
+    }
+
+    func revealRolling() {
+        let urls = animations.isEmpty ? rollingFolder.map { [URL(fileURLWithPath: $0)] } ?? [] : animations.map { URL(fileURLWithPath: $0) }
+        if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+    }
+}
+
+// MARK: - view
+
+struct DerotateView: View {
+    @Environment(DerotateStore.self) private var store
+    @Environment(AppModel.self) private var app
+    @State private var showPanel = true
+
+    var body: some View {
+        @Bindable var store = store
+        NavigationSplitView {
+            DerotateSidebar()
+                .navigationSplitViewColumnWidth(min: 330, ideal: 380)
+        } detail: {
+            VStack(spacing: 0) {
+                ImageStage(image: store.image, pixelSize: store.imageSize, camera: store.camera, fitRect: store.fitRect) { cam in
+                    if let limb = store.limb {
+                        LimbLayer(points: limb, camera: cam)
+                    }
+                }
+                .overlay(alignment: .topTrailing) { ZoomControls(camera: store.camera, fitRect: store.fitRect).padding(14) }
+                .overlay(alignment: .bottom) {
+                    if let j = store.job { JobProgressView(job: j) { store.cancel() }.padding(.bottom, 18) }
+                }
+                .overlay(alignment: .top) { if let e = store.error { ErrorBanner(text: e) { store.error = nil } } }
+                .overlay(alignment: .topLeading) {
+                    if !store.resultKinds.isEmpty {
+                        Text(store.showRaw || !store.resultKinds.contains("preview") ? "Result · raw" : "Result · preview")
+                            .font(Theme.brand(12, .medium))
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .glassEffect(.regular, in: .capsule)
+                            .padding(14)
+                    }
+                }
+                if showPanel {
+                    SessionPanel()
+                        .frame(height: 250)
+                }
+            }
+        }
+        .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Derotate")
+        .navigationSubtitle(store.folder == nil ? "Derotate" : "\(store.inUse) of \(store.frames.count) frames in use")
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { if let f = chooseFolder(prompt: "Open") { Task { await store.open(f) } } } label: {
+                    Label("Open measured folder", systemImage: "folder")
+                }
+            }
+            ToolbarItem(placement: .principal) { TabPicker() }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Toggle(isOn: $store.showRaw) { Label("Show raw", systemImage: "square.on.square") }
+                    .disabled(!store.hasBoth)
+                    .help("Compare the preview (sharpened inputs) with the raw result")
+                Toggle(isOn: $store.edges) { Label("RGB edges", systemImage: "camera.filters") }
+                    .help("Each colour channel's edges in its own colour: white = aligned, fringes = shift")
+                Toggle(isOn: $store.moons) { Label("Moons", systemImage: "moon.stars") }
+                    .help("Brighten faint moons in the view; the planet is left as is")
+                Toggle(isOn: $showPanel) { Label("Session analysis", systemImage: "chart.xyaxis.line") }
+            }
+            ToolbarSpacer(.fixed)
+            ToolbarItem(placement: .primaryAction) {
+                Button { Task { await store.run("preview") } } label: { Label("Preview", systemImage: "eye") }
+                    .buttonStyle(.glassProminent).tint(Theme.astro)
+                    .disabled(store.frames.isEmpty || store.running)
+                    .keyboardShortcut(.return, modifiers: .command)
+            }
+        }
+        .task {
+            if store.folder == nil, let f = app.measure.folder { await store.open(f) }
+        }
+    }
+}
+
+struct LimbLayer: View {
+    let points: [[Double]]
+    let camera: StageCamera
+
+    var body: some View {
+        let t = camera.xform
+        let pts = points
+        Canvas { ctx, _ in
+            var p = Path()
+            p.addLines(pts.map { t.toView($0[0], $0[1]) })
+            p.closeSubpath()
+            ctx.stroke(p, with: .color(Theme.astroOnPlate), lineWidth: 1.2)
+        }
+    }
+}
+
+struct DerotateSidebar: View {
+    @Environment(DerotateStore.self) private var store
+    @State private var selectedRow: String?
+
+    var body: some View {
+        @Bindable var store = store
+        Form {
+            Section("Reference") {
+                Slider(value: $store.refFraction, in: 0...1, step: 0.001) { editing in
+                    if !editing { store.referenceReleased() }
+                }
+                .tint(Theme.astro)
+                .disabled(store.frames.isEmpty)
+                Text(store.refLabel).font(Theme.brand(13, .medium).monospacedDigit())
+                LabeledContent("Window") {
+                    HStack {
+                        TextField("Window", value: $store.windowMin, format: .number.precision(.fractionLength(0...1)))
+                            .labelsHidden().frame(width: 60).multilineTextAlignment(.trailing)
+                        Stepper("", value: $store.windowMin, in: 0.5...240, step: 1).labelsHidden()
+                        Text("min").foregroundStyle(.secondary)
+                    }
+                }
+                LabeledContent("Series step") {
+                    HStack {
+                        TextField("Series step", value: $store.everyMin, format: .number.precision(.fractionLength(0...1)))
+                            .labelsHidden().frame(width: 60).multilineTextAlignment(.trailing)
+                        Stepper("", value: $store.everyMin, in: 0.5...60, step: 0.5).labelsHidden()
+                        Text("min").foregroundStyle(.secondary)
+                    }
+                }
+                Picker("System", selection: $store.system) {
+                    ForEach(store.systems, id: \.name) { Text($0.label).tag($0.name) }
+                }
+                Picker("View", selection: $store.view) {
+                    Text("Corrected (unmirrored, axis up)").tag("corrected")
+                    Text("As captured").tag("captured")
+                }
+                Picker("Outputs", selection: $store.outputs) {
+                    Text("Raw + preview").tag("both")
+                    Text("Raw only (main)").tag("raw")
+                    Text("Preview only (_conv)").tag("preview")
+                }
+                .help("Raw: derotated unsharpened stacks, for your final processing.\nPreview: the same derotation of the sharpened _conv stacks, to judge it right away.")
+                HStack {
+                    Button("Preview") { Task { await store.run("preview") } }
+                    Button("Save image") { Task { await store.run("save") } }
+                    Button("Save series") { Task { await store.run("series") } }
+                }
+                .buttonStyle(.glass)
+                .disabled(store.frames.isEmpty || store.running)
+                Text(store.status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            Section("Rolling") {
+                Stepper("Batch \(store.batchSize) frames", value: $store.batchSize, in: 2...60)
+                    .help("Rolling: each image from N consecutive frames (1-N, 2-N+1, ...)")
+                Stepper("Step \(store.batchStep)", value: $store.batchStep, in: 1...30)
+                Picker("Animation", selection: $store.animate) {
+                    Text("No animation").tag("none")
+                    Text("APNG").tag("apng")
+                    Text("GIF").tag("gif")
+                    Text("WebP").tag("webp")
+                    Text("APNG + GIF + WebP").tag("all")
+                }
+                .help("Animations are made from processed images (recipe auto)")
+                Button { Task { await store.run("rolling") } } label: {
+                    Label("Save rolling", systemImage: "film.stack").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .disabled(store.frames.isEmpty || store.running)
+                .help("Derotate every batch of consecutive selected frames, for an animation")
+                if store.rollingFolder != nil {
+                    ForEach(store.animations, id: \.self) { a in
+                        Label(URL(fileURLWithPath: a).lastPathComponent, systemImage: "play.rectangle")
+                            .font(.callout)
+                            .onTapGesture(count: 2) { NSWorkspace.shared.open(URL(fileURLWithPath: a)) }
+                            .help("Double-click to open")
+                    }
+                    Button("Reveal in Finder", systemImage: "folder") { store.revealRolling() }
+                }
+            }
+            Section {
+                ForEach(store.frames) { f in
+                    HStack(spacing: 8) {
+                        Toggle("", isOn: Binding(get: { f.selected }, set: { _ in Task { await store.toggle(f.tag) } }))
+                            .labelsHidden().toggleStyle(.checkbox)
+                            .help(f.why.isEmpty ? "used" : f.why)
+                        Text(f.time).font(.body.monospacedDigit())
+                        Spacer()
+                        Text("\(f.score)").monospacedDigit().foregroundStyle(f.selected ? .primary : .secondary)
+                            .frame(width: 34, alignment: .trailing).help("Score")
+                        Text(f.fit.map { String(format: "%.2f", $0) } ?? "—").monospacedDigit().foregroundStyle(.secondary)
+                            .frame(width: 38, alignment: .trailing).help("Fit quality")
+                        Text(f.rgb.map { String(format: "%.1f", $0) } ?? "—").monospacedDigit().foregroundStyle(.secondary)
+                            .frame(width: 30, alignment: .trailing).help(f.rgbTip ?? "RGB shift |B−R| (px)")
+                        Text(f.badge).font(.caption2).foregroundStyle(.secondary).frame(width: 58, alignment: .trailing)
+                            .help([f.raw.map { "raw: " + URL(fileURLWithPath: $0).lastPathComponent }, f.conv.map { "conv: " + URL(fileURLWithPath: $0).lastPathComponent }].compactMap { $0 }.joined(separator: "\n"))
+                    }
+                    .contentShape(Rectangle())
+                    .padding(.vertical, 1)
+                    .background(selectedRow == f.tag ? Theme.astro.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .onTapGesture { selectedRow = f.tag; Task { await store.previewFrame(f) } }
+                    .help(f.name + (f.why.isEmpty ? "" : " — \(f.why)") + "\nClick to preview")
+                }
+                HStack {
+                    Button("Auto select") { Task { await store.autoSelect() } }
+                        .help("Forget your ticks: leave out flagged and soft frames automatically")
+                    Spacer()
+                    Text("min score").foregroundStyle(.secondary)
+                    TextField("min", value: Binding(get: { store.minSharpness }, set: { v in Task { await store.setMinSharpness(min(max(v, 0), 1)) } }),
+                              format: .number.precision(.fractionLength(2)))
+                        .labelsHidden().frame(width: 48).multilineTextAlignment(.trailing)
+                    Stepper("", value: Binding(get: { store.minSharpness }, set: { v in Task { await store.setMinSharpness(min(max(v, 0), 1)) } }), in: 0...1, step: 0.05)
+                        .labelsHidden()
+                }
+                .disabled(store.frames.isEmpty)
+            } header: {
+                HStack {
+                    Text("Frames")
+                    Spacer()
+                    Text("Score  Fit  RGB  Stacks").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// Score chart (stacks in/out, window, reference, altitude) + recommendation card.
+struct SessionPanel: View {
+    @Environment(DerotateStore.self) private var store
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SessionChartView()
+                .padding(12)
+                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+            RecommendationCard()
+                .frame(width: 380)
+        }
+        .padding(12)
+    }
+}
+
+struct SessionChartView: View {
+    @Environment(DerotateStore.self) private var store
+
+    var body: some View {
+        if let a = store.analysis, !a.points.isEmpty {
+            let alts = a.points.compactMap(\.alt)
+            let altMax = max(alts.max() ?? 90, 1)
+            Chart {
+                if let ref = store.refMinutes {
+                    let half = store.windowMin / 2
+                    RectangleMark(xStart: .value("from", ref - half), xEnd: .value("to", ref + half), yStart: .value("lo", 0), yEnd: .value("hi", 105))
+                        .foregroundStyle(Theme.astro.opacity(0.12))
+                    RuleMark(x: .value("Reference", ref))
+                        .foregroundStyle(Theme.astro)
+                        .lineStyle(StrokeStyle(lineWidth: 1.5))
+                }
+                if let rec = a.card {
+                    RuleMark(x: .value("Recommended", rec.referenceMin))
+                        .foregroundStyle(Theme.run.opacity(0.9))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        .annotation(position: .top, alignment: .leading) {
+                            Text("rec \(rec.referenceLabel)").font(.caption2).foregroundStyle(Theme.run)
+                        }
+                }
+                ForEach(a.points.filter { $0.alt != nil }) { p in
+                    LineMark(x: .value("min", p.min), y: .value("Altitude", p.alt! / altMax * 100), series: .value("s", "alt"))
+                        .foregroundStyle(.secondary.opacity(0.6))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                }
+                ForEach(a.points) { p in
+                    PointMark(x: .value("min", p.min), y: .value("Score", p.score))
+                        .symbol(p.in ? .circle : .circle)
+                        .symbolSize(p.in ? 60 : 40)
+                        .foregroundStyle(p.in ? Theme.astro : Color.secondary.opacity(0.5))
+                        .opacity(p.measured ? 1 : 0.4)
+                }
+            }
+            .chartYScale(domain: 0...105)
+            .chartYAxis {
+                AxisMarks(position: .leading, values: [0, 25, 50, 75, 100]) { v in
+                    AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0)") }
+                }
+                AxisMarks(position: .trailing, values: [0, 50, 100]) { v in
+                    AxisValueLabel { Text(String(format: "%.0f°", Double(v.as(Int.self) ?? 0) / 100 * altMax)).foregroundStyle(.secondary) }
+                }
+            }
+            .chartXAxisLabel("minutes")
+            .chartYAxisLabel("score", position: .leading)
+            .chartYAxisLabel("altitude", position: .trailing)
+            .chartOverlay { proxy in
+                GeometryReader { geo in
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .onTapGesture { loc in
+                            guard let plot = proxy.plotFrame else { return }
+                            let x = loc.x - geo[plot].origin.x
+                            guard let m: Double = proxy.value(atX: x) else { return }
+                            if let p = a.points.min(by: { abs($0.min - m) < abs($1.min - m) }) {
+                                Task { await store.toggle(p.tag) }
+                            }
+                        }
+                }
+            }
+            .help("Click a stack to put it in or out")
+        } else {
+            ContentUnavailableView(store.analysisNote, systemImage: "chart.dots.scatter")
+        }
+    }
+}
+
+struct RecommendationCard: View {
+    @Environment(DerotateStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Recommended preset").font(Theme.brand(14, .semibold))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let c = store.analysis?.card {
+                        Text(LocalizedStringKey("**\(c.referenceLabel) UT** · window ±\(c.windowHalfMin.formatted()) min · \(c.included) of \(c.total) stacks · limb fit \(c.fitMode)"
+                             + (c.moons ? " · moons on" : "") + (c.rings ? " · rings on" : "")))
+                            .font(.callout)
+                        ForEach(c.reasons + c.leftOut, id: \.self) { r in Text("• " + r).font(.caption) }
+                        ForEach(c.warnings, id: \.self) { w in Text("• " + w).font(.caption).foregroundStyle(Theme.run) }
+                    } else {
+                        Text(store.analysing ? "Analysing the session…" : "Recommended preset: open a session.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack {
+                Button("Apply") { Task { await store.applyRecommended(save: true) } }
+                    .help("Use the recommended stacks, weights, reference and window")
+                Button("Edit") { Task { await store.applyRecommended(save: false) } }
+                    .help("Load the recommendation into the controls to adjust it")
+                Button("Derotate now") { Task { await store.derotateRecommended() } }
+                    .buttonStyle(.glassProminent).tint(Theme.astro)
+            }
+            .buttonStyle(.glass)
+            .disabled(store.analysis?.card == nil || store.frames.isEmpty || store.running)
+            Picker("Rate result", selection: Binding(get: { store.rating }, set: { n in store.rating = n; if n > 0 { Task { await store.rate(n) } } })) {
+                Text("Rate result…").tag(0)
+                Text("1 poor").tag(1); Text("2").tag(2); Text("3").tag(3); Text("4").tag(4); Text("5 excellent").tag(5)
+            }
+            .labelsHidden()
+            .disabled(!store.canRate)
+        }
+        .padding(14)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
+    }
+}

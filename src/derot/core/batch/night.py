@@ -481,3 +481,20 @@ def _contact_sheet(report: NightReport, path: Path, tile: int = 240, cols: int =
         row += [np.zeros_like(tiles[0])] * (cols - len(row))
         rows.append(np.hstack(row))
     cv2.imwrite(str(path), np.vstack(rows))
+
+
+def run_plan(
+    plan: list[tuple[Path, Preset, list[Group]]],
+    cancel: threading.Event,
+    emit: Callable[[Event], None],
+) -> None:
+    """Process several nights in turn (each with its resolved preset and discovered groups);
+    an error in one night is reported and the next one still runs."""
+    for folder, preset, groups in plan:
+        if cancel.is_set():
+            break
+        emit({"kind": "night", "folder": str(folder)})
+        try:
+            process_night([folder], preset, emit=emit, cancel=cancel, groups=groups)
+        except Exception as exc:  # report and carry on with the next night
+            emit({"kind": "error", "group": folder.name, "text": str(exc)})

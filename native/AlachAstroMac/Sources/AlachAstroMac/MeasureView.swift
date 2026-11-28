@@ -24,24 +24,15 @@ struct MeasureView: View {
                 Button { store.chooseFolder() } label: { Label("Open Session", systemImage: "folder") }
                     .help("Open a night's folder (⌘O)")
             }
-            ToolbarItem(placement: .principal) {
-                Picker("Tab", selection: .constant(1)) {
-                    Text("Night").tag(0).selectionDisabled()
-                    Text("Measure").tag(1)
-                    Text("Derotate").tag(2).selectionDisabled()
-                    Text("Process").tag(3).selectionDisabled()
-                    Text("Ephemeris").tag(4).selectionDisabled()
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .help("Only Measure is ported so far; the other tabs are still in the Qt app")
-            }
+            ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
                 Toggle(isOn: $store.showRaw) { Label("Raw", systemImage: "square.on.square") }
                     .disabled(!(store.current?.paired ?? false))
                     .help("Show the raw stack of the pair (the outline is the same)")
                 Toggle(isOn: $store.showMoons) { Label("Moons", systemImage: "moon.stars") }
                     .help("Brighten faint moons in the view; the planet is left as is")
+                Toggle(isOn: $store.showEdges) { Label("RGB edges", systemImage: "camera.filters") }
+                    .help("Each colour channel's edges in its own colour: white = aligned, fringes = shift")
                 Toggle(isOn: $store.showOutline) { Label("Outline", systemImage: "circle.dashed") }
                     .help("Show the outline frame")
             }

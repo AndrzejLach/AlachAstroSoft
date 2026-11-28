@@ -1,0 +1,190 @@
+import AppKit
+import SwiftUI
+
+struct EphemTable: Decodable, Sendable { let columns: [String]; let rows: [[JSONValue]] }
+struct EphemResponse: Decodable, Sendable { let geometry: EphemTable; let moons: EphemTable; let note: String }
+struct EphemDefaults: Decodable, Sendable { let planets: [String]; let planet: String; let step: String; let site: String; let note: String }
+
+struct EphemRow: Identifiable, Sendable { let id: Int; let cells: [JSONValue] }
+
+/// Sorts rows by one column: numbers numerically, text alphabetically, blanks last.
+struct ColumnComparator: SortComparator, Hashable {
+    var column: Int
+    var order: SortOrder = .forward
+    func compare(_ a: EphemRow, _ b: EphemRow) -> ComparisonResult {
+        let x = a.cells[column], y = b.cells[column]
+        let r: ComparisonResult
+        switch (x.double, y.double) {
+        case let (p?, q?): r = p < q ? .orderedAscending : (p > q ? .orderedDescending : .orderedSame)
+        case (_?, nil): r = .orderedAscending
+        case (nil, _?): r = .orderedDescending
+        default: r = x.display.localizedStandardCompare(y.display)
+        }
+        return order == .forward ? r : (r == .orderedAscending ? .orderedDescending : r == .orderedDescending ? .orderedAscending : .orderedSame)
+    }
+}
+
+@MainActor @Observable
+final class EphemerisStore {
+    let service: DerotService
+    var planets: [String] = ["mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"]
+    var planet = "saturn"
+    var start = Date()
+    var end = Date().addingTimeInterval(3600)
+    var step = "10m"
+    var site = "geo"
+    var moons = true
+    var note = "De/Ds planetocentric · P from true-of-date north · times UT"
+    var which = 0  // 0 geometry, 1 moons
+    var geometry: (cols: [String], rows: [EphemRow]) = ([], [])
+    var moonTable: (cols: [String], rows: [EphemRow]) = ([], [])
+    var sort: [ColumnComparator] = [] { didSet { resort() } }
+    var busy = false
+    var error: String?
+    private var loadedDefaults = false
+
+    init(service: DerotService) { self.service = service }
+
+    var current: (cols: [String], rows: [EphemRow]) { which == 0 ? geometry : moonTable }
+
+    func loadDefaults() async {
+        guard !loadedDefaults else { return }
+        loadedDefaults = true
+        if let d: EphemDefaults = try? await service.getJSON("api/ephem/defaults", snake: false) {
+            planets = d.planets; planet = d.planet; step = d.step; site = d.site; note = d.note
+        }
+    }
+
+    static func iso(_ d: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime, .withDashSeparatorInDate]
+        f.timeZone = TimeZone(identifier: "UTC")
+        return f.string(from: d)
+    }
+
+    var query: [String: String] {
+        ["planet": planet, "start": Self.iso(start), "end": Self.iso(end), "step": step,
+         "site": site, "moons": moons ? "1" : "0"]
+    }
+
+    func compute() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let r: EphemResponse = try await service.getJSON("api/ephem", query, snake: false)
+            geometry = (r.geometry.columns, r.geometry.rows.enumerated().map { EphemRow(id: $0.offset, cells: $0.element) })
+            moonTable = (r.moons.columns, r.moons.rows.enumerated().map { EphemRow(id: $0.offset, cells: $0.element) })
+            note = r.note
+            sort = []
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func resort() {
+        guard let first = sort.first else { return }
+        if which == 0 { geometry.rows.sort(using: first) } else { moonTable.rows.sort(using: first) }
+    }
+
+    func exportCSV() async {
+        guard !current.rows.isEmpty, let path = chooseSave(name: "ephemeris.csv", types: ["csv"]) else { return }
+        do {
+            var q = query
+            q["format"] = "csv"
+            q["table"] = which == 0 ? "geometry" : "moons"
+            let data = try await service.getData("api/ephem", q)
+            try data.write(to: URL(fileURLWithPath: path))
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func tsv(_ ids: Set<Int>) -> String {
+        let c = current
+        let rows = c.rows.filter { ids.contains($0.id) }
+        return ([c.cols.joined(separator: "\t")] + rows.map { $0.cells.map(\.display).joined(separator: "\t") })
+            .joined(separator: "\n")
+    }
+}
+
+struct EphemerisView: View {
+    @Environment(EphemerisStore.self) private var store
+    @State private var selection = Set<Int>()
+
+    var body: some View {
+        @Bindable var store = store
+        NavigationSplitView {
+            Form {
+                Section("Target") {
+                    Picker("Planet", selection: $store.planet) {
+                        ForEach(store.planets, id: \.self) { Text($0.capitalized).tag($0) }
+                    }
+                }
+                Section("Time (UT)") {
+                    DatePicker("From", selection: $store.start, displayedComponents: [.date, .hourAndMinute])
+                    DatePicker("To", selection: $store.end, displayedComponents: [.date, .hourAndMinute])
+                    TextField("Step", text: $store.step, prompt: Text("10m"))
+                        .help("30s, 10m, 1h, 1d")
+                }
+                .environment(\.timeZone, TimeZone(identifier: "UTC")!)
+                Section("Observer") {
+                    TextField("Site", text: $store.site, prompt: Text("geo"))
+                        .help("lat,lon[,elevation_m] (east longitude +), or 'geo' for geocentre")
+                    Toggle("Moons", isOn: $store.moons).tint(Theme.astro)
+                }
+                Section {
+                    Button { Task { await store.compute() } } label: {
+                        Label(store.busy ? "Computing…" : "Compute", systemImage: "function").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent).tint(Theme.astro)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(store.busy)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationSplitViewColumnWidth(min: 260, ideal: 300)
+        } detail: {
+            VStack(spacing: 0) {
+                let c = store.current
+                Table(c.rows, selection: $selection, sortOrder: $store.sort) {
+                    TableColumnForEach(Array(c.cols.enumerated()), id: \.offset) { i, name in
+                        TableColumn(name, sortUsing: ColumnComparator(column: i)) { (row: EphemRow) in
+                            Text(row.cells[i].display)
+                                .monospacedDigit()
+                                .frame(maxWidth: .infinity, alignment: row.cells[i].double != nil ? .trailing : .leading)
+                        }
+                        .width(min: 60, ideal: name == "utc" ? 150 : 80)
+                    }
+                }
+                .id("\(store.which)-\(c.cols.count)")
+                .onCopyCommand { [NSItemProvider(object: store.tsv(selection) as NSString)] }
+                .overlay {
+                    if c.rows.isEmpty {
+                        ContentUnavailableView("No ephemeris yet", systemImage: "globe.americas",
+                                               description: Text(store.error ?? "Pick a planet and a time range, then Compute (⌘↩)."))
+                    }
+                }
+                Text(store.note).font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+            }
+            .overlay(alignment: .top) {
+                if let e = store.error, !store.current.rows.isEmpty { ErrorBanner(text: e) { store.error = nil } }
+            }
+        }
+        .navigationTitle("Ephemeris")
+        .navigationSubtitle("\(store.planet.capitalized) · \(store.current.rows.count) rows")
+        .toolbar {
+            ToolbarItem(placement: .principal) { TabPicker() }
+            ToolbarItem(placement: .primaryAction) {
+                Picker("Table", selection: $store.which) {
+                    Text("Geometry").tag(0)
+                    Text("Moons").tag(1)
+                }
+                .pickerStyle(.segmented)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { Task { await store.exportCSV() } } label: { Label("Export CSV", systemImage: "square.and.arrow.up") }
+                    .disabled(store.current.rows.isEmpty)
+                    .help("Export the shown table as CSV")
+            }
+        }
+        .task { await store.loadDefaults() }
+    }
+}
