@@ -18,6 +18,10 @@ more accurate on a sharpened stack, whose limb is crisper. So the stacks come in
 1. **AutoStakkert!3**: save both the unsharpened and the sharpened stack, with the same crop.
    AS!3 writes `<name>.tif` (raw) and `<name>_conv.tif` (sharpened). Another suffix works too:
    `--conv-suffix _ws`, or `[pairing] suffix = "_ws"` in the night's `derot.toml`.
+   The raw stacks may sit next to the `_conv` ones or in a sibling folder named the same apart
+   from a raw/conv word (`saturnRaw/` next to `saturnConv/`). For any other place, set
+   `[pairing] raw_dir = "../somewhere"` in the `_conv` folder's `derot.toml`. Open the `_conv`
+   folder: outputs and settings stay there.
 2. **Measure**: Measure tab → *Auto-measure all*, or `derot measure <folder>`. Each pair is
    fitted on the `_conv` image, and both files get a sidecar. The raw one records
    `"measured_on": "<name>_conv.tif"`. The capture time comes from the raw file.
