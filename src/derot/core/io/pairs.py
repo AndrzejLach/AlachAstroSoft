@@ -123,7 +123,8 @@ def pair_stacks(files: list[Path], suffix: str = DEFAULT_SUFFIX) -> PairingResul
         raw = next((r for r in cands if r not in used), None)
         if raw is None:
             out.pairs.append(StackPair(None, c, image_dims(c)))
-            out.notes.append(f"{c.name}: sharpened stack without its raw twin")
+            if raws:  # only worth a note when this folder has raw stacks at all
+                out.notes.append(f"{c.name}: sharpened stack without its raw twin")
             continue
         dc, dr = image_dims(c), image_dims(raw)
         if dc is None or dr is None or dc != dr:

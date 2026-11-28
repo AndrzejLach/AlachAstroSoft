@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 from astropy.time import Time
 from PySide6.QtCore import QRectF, Qt, QThread
+from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QFrame,
+    QGraphicsPathItem,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -39,7 +41,8 @@ from derot.core.derotate.session import (
 )
 from derot.core.ephem.rotation import default_systems
 from derot.core.io.images import read_image
-from derot.core.measure.review import to_display
+from derot.core.measure.review import to_display, to_display_moons
+from derot.ui.theme import current_tokens
 from derot.ui.worker import start_job
 from derot.ui.zoomview import ZoomView, zoom_bar
 
@@ -84,6 +87,10 @@ class DerotateWidget(QWidget):
         self.show_raw.setEnabled(False)
         self.show_raw.toggled.connect(self._show_result)
         self._result: Derotated | None = None
+        self.moons = QCheckBox("Moons")
+        self.moons.setToolTip("Brighten faint moons in the view; the planet is left as is")
+        self.moons.toggled.connect(lambda _on: self._reshow())
+        self._shown: tuple[Any, Any, bool] | None = None
         preview = QPushButton("Preview")
         preview.setDefault(True)
         preview.clicked.connect(self.preview)
@@ -115,6 +122,8 @@ class DerotateWidget(QWidget):
         self.frames.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.frames.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.frames.itemChanged.connect(self._frame_toggled)
+        self.frames.currentCellChanged.connect(lambda r, _c, _pr, _pc: self.preview_frame(r))
+        self.frames.setToolTip("Click a frame to preview it")
         auto_sel = QPushButton("Auto select")
         auto_sel.setToolTip("Forget your ticks: leave out flagged and soft frames automatically")
         auto_sel.clicked.connect(self.auto_select)
@@ -138,9 +147,16 @@ class DerotateWidget(QWidget):
         side.setFixedWidth(380)
 
         self.viewer = ZoomView()
+        self._outline = QGraphicsPathItem()
+        pen = QPen(QColor(current_tokens().astro), 1.0)
+        pen.setCosmetic(True)
+        self._outline.setPen(pen)
+        self._outline.setZValue(1)
+        self.viewer.scene_.addItem(self._outline)
         right = QVBoxLayout()
         bar = QHBoxLayout()
         bar.addWidget(zoom_bar(self.viewer), 1)
+        bar.addWidget(self.moons)
         bar.addWidget(self.show_raw)
         right.addLayout(bar)
         right.addWidget(self.viewer, 1)
@@ -211,6 +227,20 @@ class DerotateWidget(QWidget):
         n = sum(mi.selected for mi in self.images)
         if self.images:
             self.status.setText(f"{n} of {len(self.images)} frames in use.")
+
+    def preview_frame(self, row: int) -> None:
+        """Show one source frame (the sharpened twin if there is one) with its outline."""
+        if self._filling or not 0 <= row < len(self.images):
+            return
+        mi = self.images[row]
+        self._result = None
+        self.show_raw.setEnabled(False)
+        self.show_array(self._load(mi.measured_path), mi.meas, outline=True)
+        self.status.setText(
+            f"Frame {mi.meas.time.utc.isot[11:19]} UT · {mi.measured_path.name}"
+            f" · sharpness {mi.meas.fit.get('sharpness', 0):.0%}"
+            + (f" · {mi.why}" if mi.why else "")
+        )
 
     def _frame_toggled(self, item: QTableWidgetItem) -> None:
         if self._filling or item.column() != 0 or self.folder is None:
@@ -365,8 +395,11 @@ class DerotateWidget(QWidget):
         res = d.results.get(kind) or next(iter(d.results.values()))
         self.show_array(res.image, res.measurement)
 
-    def show_array(self, img: Any, meas: Any = None) -> None:
-        disp = to_display(np.asarray(img))[..., ::-1].copy()
+    def show_array(self, img: Any, meas: Any = None, outline: bool = False) -> None:
+        self._shown = (img, meas, outline)
+        arr = np.asarray(img)
+        disp = to_display_moons(arr, meas) if self.moons.isChecked() else to_display(arr)
+        disp = disp[..., ::-1].copy()
         rect = None
         if meas is not None:  # zoom to the planet (and Saturn's rings)
             r = meas.eq_radius_px * (2.5 if meas.target.value == "saturn" else 1.3)
@@ -374,3 +407,15 @@ class DerotateWidget(QWidget):
             ra = meas.ephemeris.get("eq_diameter_arcsec")
             self.viewer.arcsec_per_px = (ra / 2 / meas.eq_radius_px) if ra else None
         self.viewer.set_array(disp, rect, keep_view=True)
+        path = QPainterPath()
+        if outline and meas is not None:
+            pts = meas.limb_polygon(360) + 0.5
+            path.moveTo(float(pts[0, 0]), float(pts[0, 1]))
+            for x, y in pts[1:]:
+                path.lineTo(float(x), float(y))
+            path.closeSubpath()
+        self._outline.setPath(path)
+
+    def _reshow(self) -> None:
+        if self._shown is not None:
+            self.show_array(*self._shown)

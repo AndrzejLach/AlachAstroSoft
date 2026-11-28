@@ -1,7 +1,8 @@
 """Post-processing recipe: ordered steps, each manual or automatic, applied non-destructively.
 
 Order: RGB alignment -> denoise -> deconvolution -> wavelets -> deringing -> levels ->
-local contrast ("HDR") -> colour (white balance, saturation/hue, reference palette).
+local contrast ("HDR") -> colour (white balance, saturation/hue, reference palette) ->
+moons (asinh lift of everything off the planet; off by default).
 ``resolve()`` fills every step marked auto from the image (noise per wavelet layer, seeing blur
 from the limb profile, channel shifts, sky/planet levels, planet type) and returns a fully
 numeric recipe, which is what gets saved next to the output so a result can be reproduced.
@@ -93,6 +94,14 @@ class Color:
 
 
 @dataclass
+class Moons:
+    enabled: bool = False
+    auto: bool = True
+    strength: float = 0.5  # asinh lift of everything off the planet (0..1)
+    protect_px: float = 6.0  # untouched band around the limb (and rings)
+
+
+@dataclass
 class Recipe:
     name: str = "auto"
     align: Align = field(default_factory=Align)
@@ -103,6 +112,7 @@ class Recipe:
     levels: Levels = field(default_factory=Levels)
     local_contrast: LocalContrast = field(default_factory=LocalContrast)
     color: Color = field(default_factory=Color)
+    moons: Moons = field(default_factory=Moons)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -243,6 +253,9 @@ def resolve(
         r.color.gains = [round(g, 4) for g in ops.gray_world_gains(img, globe)]
         r.color.saturation = 1.15
         r.color.palette_strength = 0.85
+    if r.moons.enabled and r.moons.auto:
+        r.moons.protect_px = round(max(4.0, 0.10 * radius), 1)
+        r.moons.strength = ops.auto_moon_strength(img, m, r.moons.protect_px)
     if r.levels.enabled and r.levels.auto:
         black = float(np.percentile(lum[sky], 50)) if sky.sum() > 100 else 0.0
         white = float(np.percentile(lum[mask > 0.5], 99.7)) if (mask > 0.5).any() else 1.0
@@ -294,6 +307,8 @@ def apply(
         pal = _palette(c.palette, pl)
         if pal:
             out = match_palette(out, globe, pal, c.palette_strength)
+    if recipe.moons.enabled:  # last: lifts moons without touching the planet
+        out = ops.highlight_moons(out, m, recipe.moons.strength, recipe.moons.protect_px)
     return np.clip(out, 0, 1).astype(np.float32)
 
 

@@ -39,6 +39,17 @@ def to_display(data: NDArray[Any]) -> NDArray[np.uint8]:
     return out
 
 
+def to_display_moons(data: NDArray[Any], m: Any) -> NDArray[np.uint8]:
+    """to_display with the moons lifted (asinh, off the planet only) - for viewing."""
+    from derot.core.postprocess import ops
+
+    img, _ = ops.to_float(data)
+    guard = max(4.0, 0.10 * float(m.eq_radius_px)) if m is not None else 8.0
+    strength = max(ops.auto_moon_strength(img, m, guard), 0.65)
+    lifted = ops.highlight_moons(img, m, strength, guard)
+    return to_display(lifted)
+
+
 def _poly(
     img: NDArray[np.uint8],
     pts: NDArray[np.float64],

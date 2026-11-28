@@ -343,3 +343,127 @@ def saturation_hue(img: F32, saturation: float = 1.0, hue_deg: float = 0.0) -> F
         a, b = a * math.cos(t) - b * math.sin(t), a * math.sin(t) + b * math.cos(t)
     lab[..., 1], lab[..., 2] = a * saturation, b * saturation
     return np.clip(cv2.cvtColor(lab, cv2.COLOR_Lab2RGB), 0, 1).astype(np.float32)
+
+
+# --- moons ---------------------------------------------------------------------------------------
+
+
+def outside_weight(img: F32, m: Measurement | None, protect_px: float) -> F32:
+    """1 in the sky, 0 on the planet (and Saturn's rings) and in a protected band around it,
+    so lifting faint things never brightens the planet's glow."""
+    inside = planet_mask(img, m, rings=True) > 0.5
+    r = max(1, round(protect_px))
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    grown = cv2.dilate(inside.astype(np.uint8), k).astype(np.float32)
+    soft = cv2.GaussianBlur(grown, (0, 0), max(1.0, r / 2))
+    return np.asarray(1.0 - np.clip(soft, 0, 1), dtype=np.float32)
+
+
+def stretch_k(strength: float) -> float:
+    """strength 0..1 -> asinh softening factor 1..1000."""
+    return float(10 ** (3.0 * np.clip(strength, 0.0, 1.0)))
+
+
+def _local_peaks(lum: NDArray[np.float64], size_px: float) -> tuple[Any, Any]:
+    """Split brightness into a smooth local background (grey opening: removes anything smaller
+    than ``size_px``, such as moons) and the small bright things on top of it."""
+    r = max(2, round(size_px / 2))
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    base = cv2.morphologyEx(lum.astype(np.float32), cv2.MORPH_OPEN, k)
+    base = cv2.GaussianBlur(base, (0, 0), max(1.0, r / 3)).astype(np.float64)
+    base = np.minimum(base, lum)
+    return base, lum - base
+
+
+def moon_size_px(m: Measurement | None) -> float:
+    """Feature size that counts as 'small' (a bit larger than the biggest moon disc)."""
+    if m is None:
+        return 21.0
+    return float(np.clip(0.12 * m.eq_radius_px, 9.0, 41.0))
+
+
+def _peak_floor(
+    peaks: NDArray[np.float64], base: NDArray[np.float64], sky: Any
+) -> tuple[NDArray[np.float64], float, NDArray[np.float64]]:
+    """Smoothed peaks (noise is single pixels, a moon is several), their median in the sky and
+    a LOCAL noise map: the planet's halo is noisier than the far sky. The map is a median of
+    absolute deviations over a window that a moon is too small to dominate."""
+    ps = cv2.GaussianBlur(peaks.astype(np.float32), (0, 0), 1.0).astype(np.float64)
+    vals = ps[sky]
+    med = float(np.median(vals)) if vals.size else 0.0
+    dev = np.abs(ps - med).astype(np.float32)
+    h, w = dev.shape
+    f = 4
+    small = cv2.resize(dev, (max(1, w // f), max(1, h // f)), interpolation=cv2.INTER_AREA)
+    mad = ndimage.median_filter(small, size=9)
+    mad = cv2.resize(mad, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float64)
+    floor_noise = float(1.4826 * np.median(dev[sky])) if vals.size else 0.0
+    noise = np.maximum(1.4826 * mad, floor_noise)
+    return ps, med, noise
+
+
+def highlight_moons(
+    img: F32, m: Measurement | None, strength: float = 0.5, protect_px: float = 6.0
+) -> F32:
+    """Lift small faint objects off the planet (moons) with an asinh stretch of what stands
+    above their local background - the planet's seeing halo is local background, so it is not
+    brightened, and only features several pixels wide and clearly above the halo's noise are
+    lifted. The planet, its rings and a band around the limb stay exactly as they are; colour
+    ratios are kept."""
+    if strength <= 0:
+        return img
+    w = outside_weight(img, m, protect_px)
+    if float(w.max()) <= 0:
+        return img
+    lum = luminance(img).astype(np.float64)
+    base, peaks = _local_peaks(lum, moon_size_px(m))
+    ps, med, noise = _peak_floor(peaks, base, w > 0.99)
+    floor_map = med + 4.0 * np.maximum(noise, 1e-5)
+    sel = np.clip((ps - floor_map) / floor_map, 0.0, 1.0)
+    sel = sel * sel * (3 - 2 * sel)
+    floor = float(np.median(floor_map[w > 0.99])) if (w > 0.99).any() else med
+    span = max(1.0 - floor, 1e-6)
+    x = np.clip((peaks - floor) / span, 0.0, 1.0)
+    k = stretch_k(strength)
+    lifted = np.maximum(floor + span * np.arcsinh(k * x) / np.arcsinh(k), peaks)
+    new_lum = np.clip(base + peaks + sel * (lifted - peaks), 0, 1)
+    gain = np.where(lum > 1e-6, new_lum / np.maximum(lum, 1e-6), 1.0)
+    gain = 1.0 + w * (gain - 1.0)
+    out = img * (gain[..., None] if img.ndim == 3 else gain)
+    return np.asarray(np.clip(out, 0, 1), dtype=np.float32)
+
+
+def auto_moon_strength(img: F32, m: Measurement | None, protect_px: float) -> float:
+    """Strength that lifts the brightest small object off the planet to about half the planet's
+    typical brightness (0 when nothing stands out of the noise)."""
+    w = outside_weight(img, m, protect_px)
+    sky = w > 0.99
+    if sky.sum() < 100:
+        return 0.0
+    lum = luminance(img).astype(np.float64)
+    base, peaks = _local_peaks(lum, moon_size_px(m))
+    ps, med, noise_map = _peak_floor(peaks, base, sky)
+    snr_map = np.where(sky, (ps - med) / np.maximum(noise_map, 1e-5), 0.0)
+    if float(snr_map.max()) < 8:
+        return 0.0
+    top = float(np.max(np.where(snr_map >= 8, ps, med))) - med
+    noise = float(np.median(noise_map[sky]))
+    globe = planet_mask(img, m, rings=False) > 0.5
+    planet = float(np.median(lum[globe])) if globe.any() else float(lum.max())
+    if planet <= 0:
+        return 0.0
+    floor = 5.0 * noise
+    span = max(1.0 - med - floor, 1e-6)
+    x = max((top - floor) / span, 1e-6)
+    target = min(0.5 * planet / span, 0.95)
+    if x >= target:
+        return 0.0
+    lo, hi = 0.0, 1.0
+    for _ in range(30):  # stretched(x) grows with strength: bisect
+        mid = (lo + hi) / 2
+        k = stretch_k(mid)
+        if np.arcsinh(k * x) / np.arcsinh(k) < target:
+            lo = mid
+        else:
+            hi = mid
+    return round(hi, 3)

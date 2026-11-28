@@ -190,8 +190,12 @@ def test_process_tab_auto_and_manual_edit(app: QApplication, tmp_path) -> None:
     assert w.result is not None and w.result.shape == (200, 200, 3)
     first = w.result.copy()
     # a manual change switches that step off Auto and re-renders
-    w.spins[("levels", "gamma", None, 0)].setValue(1.6)
+    sp = w.spins[("levels", "gamma", None, 0)]
+    default = sp.default
+    sp.setValue(1.6)
     assert w.recipe.levels.auto is False and w.recipe.levels.gamma == pytest.approx(1.6)
+    assert sp.slider.value() == round((1.6 - 0.3) / 0.05)  # slider follows the value
+    assert sp.reset_btn.isEnabled() and default != pytest.approx(1.6)
     _time.sleep(0.3)
     wait()
     assert w.result.mean() > first.mean()
@@ -216,10 +220,21 @@ def test_pairs_in_measure_and_derotate_tabs(app: QApplication, tmp_path) -> None
     assert m.raw_toggle.isEnabled()
     m.raw_toggle.setChecked(True)  # the same frame over the raw twin
     assert m.view.m is not None
+    # outline controls edit the frame; reset brings back the fitted one
+    x0 = m.view.m.center_x
+    m.outline["center_x"].setValue(x0 + 3.0)
+    assert m.view.m.center_x == pytest.approx(x0 + 3.0) and m.view.m.method == "manual"
+    assert m.outline["center_x"].reset_btn.isEnabled()
+    m.reset_outline()
+    assert m.view.m.center_x == pytest.approx(x0)
+    m.moons_toggle.setChecked(True)
+    assert m.view.moons and m.view.m is not None
 
     w = DerotateWidget()
     w.open_folder(str(tmp_path))
     assert len(w.images) == 4 and w.frames.item(0, 4).text() == "raw + conv"
+    w.frames.setCurrentCell(2, 1)  # clicking a frame previews it with its outline
+    assert "Frame" in w.status.text() and not w._outline.path().isEmpty()
     w.preview()
     for _ in range(600):
         app.processEvents()

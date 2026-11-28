@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
+    QFormLayout,
     QFrame,
     QGraphicsPathItem,
     QHBoxLayout,
@@ -40,9 +42,10 @@ from derot.core.io.pairs import StackPair, conv_suffix, pair_stacks
 from derot.core.measure.batch import measure_session
 from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, sidecar_path
 from derot.core.measure.pairing import pair_jobs, raw_measurement, transfer_to_raw
-from derot.core.measure.review import to_display
+from derot.core.measure.review import to_display, to_display_moons
 from derot.core.measure.session import SessionSettings
 from derot.ui.theme import Tokens, current_tokens
+from derot.ui.widgets import SliderSpin
 from derot.ui.worker import start_job
 from derot.ui.zoomview import ZoomView, zoom_bar
 
@@ -94,9 +97,10 @@ class OverlayView(ZoomView):
         self.m: Measurement | None = None
         self.px_per_arcsec: float | None = None
         self._drag: QPointF | None = None
+        self.moons = False  # lift faint moons in the display (planet untouched)
 
     def show_image(self, data: Any, m: Measurement | None, scale: float | None) -> None:
-        disp = to_display(data)[..., ::-1].copy()  # BGR -> RGB
+        disp = (to_display_moons(data, m) if self.moons else to_display(data))[..., ::-1].copy()
         self.m, self.px_per_arcsec = m, scale
         self.arcsec_per_px = (1.0 / scale) if scale else None
         self.set_array(disp, self._planet_rect(), keep_view=True)
@@ -274,6 +278,10 @@ class MeasureWidget(QWidget):
         vbar = QHBoxLayout()
         vbar.addWidget(zoom_bar(self.view), 1)
         vbar.addWidget(self.raw_toggle)
+        self.moons_toggle = QCheckBox("Moons")
+        self.moons_toggle.setToolTip("Brighten faint moons in the view; the planet is left as is")
+        self.moons_toggle.toggled.connect(self._moons_toggled)
+        vbar.addWidget(self.moons_toggle)
         view_box.addLayout(vbar)
         view_box.addWidget(self.view, 1)
         self.view.changed.connect(self.update_info)
@@ -282,6 +290,35 @@ class MeasureWidget(QWidget):
         self.info = QLabel()
         self.info.setTextFormat(Qt.TextFormat.RichText)
         self.info.setAlignment(Qt.AlignmentFlag.AlignTop)
+        # outline controls: exact values, sliders, reset back to the fitted frame
+        self.outline: dict[str, SliderSpin] = {
+            "center_x": SliderSpin(0, 100, 0.05, 2),
+            "center_y": SliderSpin(0, 100, 0.05, 2),
+            "eq_radius_px": SliderSpin(1, 100, 0.05, 2),
+            "rotation_deg": SliderSpin(-180, 180, 0.1, 1),
+        }
+        labels = {
+            "center_x": "Centre x",
+            "center_y": "Centre y",
+            "eq_radius_px": "Radius",
+            "rotation_deg": "North (°)",
+        }
+        outline_form = QFormLayout()
+        outline_form.setContentsMargins(0, 0, 0, 0)
+        for key, ss in self.outline.items():
+            ss.valueChanged.connect(lambda v, k=key: self._outline_edited(k, v))
+            outline_form.addRow(labels[key], ss)
+        self.mirror_box = QCheckBox("Mirrored (E-W)")
+        self.mirror_box.toggled.connect(self._mirror_edited)
+        reset_all = QPushButton("Reset outline")
+        reset_all.setToolTip("Back to the measurement this frame had when you opened it")
+        reset_all.clicked.connect(self.reset_outline)
+        outline_form.addRow(self.mirror_box)
+        outline_form.addRow(reset_all)
+        outline_box = QWidget()
+        outline_box.setLayout(outline_form)
+        self._outline_filling = False
+        self._fitted: Measurement | None = None
         auto_one = QPushButton("Auto-fit this frame")
         auto_one.clicked.connect(self.autofit_current)
         accept = QPushButton("Accept && next")
@@ -291,6 +328,8 @@ class MeasureWidget(QWidget):
         help_l.setWordWrap(True)
         right = QVBoxLayout()
         right.addWidget(self.info)
+        right.addWidget(QLabel("Outline"))
+        right.addWidget(outline_box)
         right.addWidget(auto_one)
         right.addWidget(accept)
         right.addStretch()
@@ -298,7 +337,7 @@ class MeasureWidget(QWidget):
         panel = QFrame()
         panel.setObjectName("panel")
         panel.setLayout(right)
-        panel.setFixedWidth(260)
+        panel.setFixedWidth(340)
 
         lay = QHBoxLayout(self)
         lay.addWidget(lw)
@@ -355,7 +394,7 @@ class MeasureWidget(QWidget):
             elif m.method == "manual":
                 badge, col = "manual", self.t.ink
             else:
-                badge, col = f"{m.quality:.2f}" if m.quality is not None else m.method, self.t.astro
+                badge, col = f"{m.quality:.2f}" if m.quality is not None else m.method, self.t.ink
             pr = self.pairs.get(f)
             tail = "   [raw + conv]" if pr is not None and pr.paired else ""
             item = QListWidgetItem(f"{badge:>6}   {f.name}{tail}")
@@ -376,10 +415,71 @@ class MeasureWidget(QWidget):
         self.raw_toggle.setEnabled(paired)
         shown = pr.raw if (paired and pr is not None and self.raw_toggle.isChecked()) else f
         assert shown is not None
-        self.view.show_image(read_image(shown).data, self.meas.get(f), self.scale)
+        data = read_image(shown).data
+        m = self.meas.get(f)
+        self._fitted = copy.deepcopy(m) if m is not None else None
+        self.view.show_image(data, m, self.scale)
+        self._outline_ranges(data.shape[1], data.shape[0])
+        self.update_info()
+
+    def _moons_toggled(self, on: bool) -> None:
+        self.view.moons = on
+        cur = self.view.m
+        self.show_row(self.list.currentRow())
+        if cur is not None:  # keep unsaved edits of the outline
+            self.view.m = cur
+            self.view.redraw()
+            self.update_info()
+
+    # -- outline controls ----------------------------------------------------------------
+    def _outline_ranges(self, w: int, h: int) -> None:
+        m = self.view.m
+        r = m.eq_radius_px if m is not None else min(w, h) / 4
+        self.outline["center_x"].setRange(-0.5 * w, 1.5 * w)
+        self.outline["center_y"].setRange(-0.5 * h, 1.5 * h)
+        self.outline["eq_radius_px"].setRange(max(1.0, 0.5 * r), 1.6 * r + 10)
+        for key, ss in self.outline.items():
+            ss.setDefault(getattr(self._fitted, key) if self._fitted is not None else ss.value())
+        self._sync_outline()
+
+    def _sync_outline(self) -> None:
+        m = self.view.m
+        self._outline_filling = True
+        for key, ss in self.outline.items():
+            ss.setEnabled(m is not None)
+            if m is not None:
+                ss.setValue(float(getattr(m, key)))
+        self.mirror_box.setEnabled(m is not None)
+        self.mirror_box.setChecked(bool(m and m.mirrored))
+        self._outline_filling = False
+
+    def _outline_edited(self, key: str, v: float) -> None:
+        m = self.view.m
+        if self._outline_filling or m is None:
+            return
+        setattr(m, key, float(v))
+        self.view._edited()
+
+    def _mirror_edited(self, on: bool) -> None:
+        m = self.view.m
+        if self._outline_filling or m is None or m.mirrored == on:
+            return
+        m.mirrored = on
+        self.view._edited()
+
+    def reset_outline(self) -> None:
+        if self._fitted is None:
+            return
+        m = copy.deepcopy(self._fitted)
+        self.view.m = m
+        row = self.list.currentRow()
+        if 0 <= row < len(self.files):
+            self.meas[self.files[row]] = m
+        self.view.redraw()
         self.update_info()
 
     def update_info(self) -> None:
+        self._sync_outline()
         m = self.view.m
         if m is None:
             self.info.setText("<b>Not measured</b>")
@@ -457,6 +557,9 @@ class MeasureWidget(QWidget):
         m.image = f.name
         self.meas[f] = m
         self.view.m = m
+        self._fitted = copy.deepcopy(m)
+        for key, ss in self.outline.items():
+            ss.setDefault(float(getattr(m, key)))
         self.view.redraw()
         self.update_info()
 

@@ -10,7 +10,6 @@ from PySide6.QtCore import QRectF, QThread, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -37,6 +36,7 @@ from derot.core.postprocess.run import (
     process_file,
     process_files,
 )
+from derot.ui.widgets import SliderSpin
 from derot.ui.worker import start_job
 from derot.ui.zoomview import ZoomView, zoom_bar
 
@@ -76,6 +76,10 @@ CONTROLS: dict[str, list[tuple[str, int | None, str, float, float, float, int]]]
         ("hue_deg", None, "Hue (°)", -30, 30, 0.5, 1),
         ("palette_strength", None, "Palette strength", 0, 1, 0.05, 2),
     ],
+    "moons": [
+        ("strength", None, "Lift", 0, 1, 0.01, 2),
+        ("protect_px", None, "Limb guard (px)", 1, 60, 0.5, 1),
+    ],
 }
 TITLES = {
     "align": "RGB alignment",
@@ -86,6 +90,7 @@ TITLES = {
     "levels": "Levels",
     "local_contrast": "Local contrast (HDR)",
     "color": "Colour",
+    "moons": "Highlight moons",
 }
 
 
@@ -125,7 +130,7 @@ class ProcessWidget(QWidget):
         steps = QVBoxLayout()
         self.groups: dict[str, QGroupBox] = {}
         self.autos: dict[str, QCheckBox] = {}
-        self.spins: dict[tuple[str, str, int | None, int], QDoubleSpinBox] = {}
+        self.spins: dict[tuple[str, str, int | None, int], SliderSpin] = {}
         for step, ctrls in CONTROLS.items():
             box = QGroupBox(TITLES[step])
             box.setCheckable(True)
@@ -137,16 +142,14 @@ class ProcessWidget(QWidget):
             self.autos[step] = auto
             for fld, idx, label, lo, hi, stp, dec in ctrls:
                 parts = 2 if step == "align" else 1
-                row = QHBoxLayout()
+                col = QVBoxLayout()
+                col.setSpacing(2)
                 for k in range(parts):
-                    sp = QDoubleSpinBox()
-                    sp.setRange(lo, hi)
-                    sp.setSingleStep(stp)
-                    sp.setDecimals(dec)
+                    sp = SliderSpin(lo, hi, stp, dec)
                     sp.valueChanged.connect(lambda v, key=(step, fld, idx, k): self._edited(key, v))
                     self.spins[(step, fld, idx, k)] = sp
-                    row.addWidget(sp)
-                form.addRow(label, row)
+                    col.addWidget(sp)
+                form.addRow(label, col)
             if step == "color":
                 self.palette_box = QComboBox()
                 self.palette_box.addItem("Planet's own", "planet")
@@ -201,7 +204,7 @@ class ProcessWidget(QWidget):
         side = QFrame()
         side.setObjectName("panel")
         side.setLayout(left)
-        side.setFixedWidth(400)
+        side.setFixedWidth(460)
 
         self.viewer = ZoomView()
         self.original = QPushButton("Show original")
@@ -217,6 +220,7 @@ class ProcessWidget(QWidget):
         lay.addWidget(side)
         lay.addLayout(right, 1)
         self._load_controls()
+        self._capture_defaults()
 
     # -- files --------------------------------------------------------------------------
     def open_image(self, path: str | None = None) -> None:
@@ -275,6 +279,10 @@ class ProcessWidget(QWidget):
             sp.setValue(float(v))
         self._updating = False
 
+    def _capture_defaults(self) -> None:
+        for sp in self.spins.values():
+            sp.setDefault(sp.value())
+
     def _edited(self, key: tuple[str, str, int | None, int], v: float) -> None:
         if self._updating:
             return
@@ -320,6 +328,8 @@ class ProcessWidget(QWidget):
     def use_builtin(self, name: str) -> None:
         self.recipe = builtin(name)
         self.auto_all()
+        if self.img is None:
+            self._capture_defaults()
 
     def auto_all(self, keep_manual: bool = False) -> None:
         """Fill every auto step from the image (manual steps keep their numbers)."""
@@ -335,6 +345,8 @@ class ProcessWidget(QWidget):
         for s, a in autos.items():
             getattr(self.recipe, s).auto = a
         self._load_controls()
+        if not keep_manual:  # these are the defaults the reset buttons return to
+            self._capture_defaults()
         self.status.setText(
             f"Auto: S/N {facts['snr']:.0f}, seeing {facts['seeing_sigma_px']:.1f} px"
             f"{', ' + str(facts['planet']) if facts['planet'] else ''}"

@@ -93,15 +93,17 @@ def stylesheet(t: Tokens) -> str:
     QPushButton:default {{ background: {t.astro}; color: {t.on_astro}; }}
     QPushButton:disabled {{ color: {t.muted}; }}
     QPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus,
-    QDateTimeEdit:focus, QListWidget:focus, QTableWidget:focus {{ outline: none;
-                    border: 2px solid {t.sel}; }}
+    QDateTimeEdit:focus {{ outline: none; border: 2px solid {t.sel}; }}
     QLineEdit, QComboBox, QDateTimeEdit, QDoubleSpinBox {{ background: {t.panel};
                     border: 1px solid {t.line}; border-radius: 4px; padding: 4px 6px; }}
     QListWidget, QTableWidget {{ background: {t.bg}; border: 1px solid {t.line};
-                    gridline-color: {t.line}; alternate-background-color: {t.panel}; }}
+                    gridline-color: {t.line}; alternate-background-color: {t.panel};
+                    outline: 0; }}
+    QListWidget:focus, QTableWidget:focus {{ border: 1px solid {t.line}; }}
     QListWidget::item {{ padding: 4px 6px; }}
-    QListWidget::item:selected, QTableWidget::item:selected {{ background: {t.chip_on};
-                    color: {t.chip_on_fg}; }}
+    QListWidget::item:selected, QTableWidget::item:selected {{ background: {t.chip};
+                    color: {t.ink}; }}
+    QListWidget::item:focus, QTableWidget::item:focus {{ outline: 0; border: 0; }}
     QHeaderView::section {{ background: {t.panel}; color: {t.muted}; border: 0;
                     border-bottom: 1px solid {t.line}; padding: 4px 6px; font-weight: 500; }}
     QCheckBox {{ background: transparent; }}

@@ -203,3 +203,36 @@ def test_frame_selection_rules_and_storage(tmp_path: Path) -> None:
     assert FrameSelection.load(tmp_path).exclude == ["2002_0"]
     chosen = choose_frames(imgs, t0 + 180 / 86400, count=10)
     assert [mi.tag for mi in chosen] == ["2000_0", "2006_0"]
+
+
+def test_moon_highlight_lifts_moons_not_the_planet_or_its_halo() -> None:
+    n, r = 240, 50.0
+    rng = np.random.default_rng(1)
+    ys, xs = np.mgrid[0:n, 0:n].astype(np.float32)
+    d = np.hypot(xs - 120, ys - 120)
+    planet = np.where(d < r, 0.7, 0.0).astype(np.float32)
+    planet = cv2.GaussianBlur(planet, (0, 0), 6.0)  # a wide seeing halo around the limb
+    moon = 0.02 * np.exp(-((xs - 205) ** 2 + (ys - 120) ** 2) / (2 * 1.5**2))
+    lum = planet + moon + 0.01 + rng.normal(0, 0.001, (n, n)).astype(np.float32)
+    img = np.repeat(np.clip(lum, 0, 1)[..., None], 3, axis=2).astype(np.float32)
+    m = Measurement(
+        Planet.JUPITER,
+        Time("2026-11-08T20:00:00", scale="utc"),
+        "x",
+        120,
+        120,
+        r,
+        0.0,
+        False,
+        0.0,
+        0.0,
+    )
+    guard = 0.10 * r
+    s = ops.auto_moon_strength(img, m, guard)
+    assert s > 0
+    out = ops.highlight_moons(img, m, s, guard)
+    assert out[120, 205, 0] > 2.0 * img[120, 205, 0]  # the moon stands out
+    disc = d < r
+    assert np.abs(out[disc] - img[disc]).max() < 1e-6  # the planet is untouched
+    halo = (d > r + guard + 4) & (d < r + 25) & (np.hypot(xs - 205, ys - 120) > 10)
+    assert np.abs(out[halo] - img[halo]).mean() < 0.002  # the halo is not brightened
