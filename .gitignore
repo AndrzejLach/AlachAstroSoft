@@ -1,0 +1,24 @@
+# Python / tooling
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Generated output
+out/
+
+# Large data: only notes.md and small WinJUPOS measurement files are committed
+testdata/**/raw/
+testdata/**/*.ser
+testdata/**/*.avi
+testdata/**/*.tif
+testdata/**/*.tiff
+testdata/**/*.png
+testdata/**/*.fits
+testdata/**/*.fit
+
+.DS_Store

@@ -1,0 +1,73 @@
+"""`derot` command-line interface."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from derot.core.io.images import IMAGE_SUFFIXES, read_image
+from derot.core.io.ser import SerReader
+from derot.core.io.timestamps import capture_time
+
+app = typer.Typer(help="Planetary ephemerides, measurement and derotation.", no_args_is_help=True)
+
+MEDIA_SUFFIXES = IMAGE_SUFFIXES | {".ser"}
+
+
+@app.callback()
+def _main() -> None:
+    """Planetary ephemerides, measurement and derotation."""
+
+
+def _media_files(paths: list[Path], recursive: bool) -> list[Path]:
+    out: list[Path] = []
+    for p in paths:
+        if p.is_dir():
+            it = p.rglob("*") if recursive else p.iterdir()
+            out.extend(sorted(f for f in it if f.suffix.lower() in MEDIA_SUFFIXES and f.is_file()))
+        else:
+            out.append(p)
+    return out
+
+
+@app.command()
+def info(
+    paths: Annotated[list[Path], typer.Argument(help="Files or folders", exists=True)],
+    recursive: Annotated[bool, typer.Option("--recursive", "-r", help="Scan sub-folders")] = False,
+) -> None:
+    """Show type, size, bit depth, frame count and UTC time for each image or video."""
+    files = _media_files(paths, recursive)
+    if not files:
+        typer.echo("No supported files found.")
+        raise typer.Exit(1)
+    typer.echo(
+        f"{'file':<58} {'size':>9} {'bits':>4} {'layout':<10} {'frames':>7}  {'UTC':<23} source"
+    )
+    errors = 0
+    for f in files:
+        try:
+            if f.suffix.lower() == ".ser":
+                with SerReader(f) as ser:
+                    meta = ser.meta
+            else:
+                meta = read_image(f).meta
+            ts = capture_time(f)
+        except Exception as exc:  # report and keep going: this is a bulk command
+            typer.echo(f"{f.name:<58} ERROR: {exc}", err=True)
+            errors += 1
+            continue
+        flag = " (uncertain)" if ts.uncertain else ""
+        detail = f" [{ts.detail}]" if ts.detail else ""
+        typer.echo(
+            f"{f.name[:58]:<58} {meta.width:>4}x{meta.height:<4} {meta.bit_depth:>4} "
+            f"{meta.layout.value:<10} {meta.frame_count:>7}  {ts.iso[:23]:<23} "
+            f"{ts.source.value}{detail}{flag}"
+        )
+    if errors:
+        raise typer.Exit(2)
+
+
+if __name__ == "__main__":
+    app()

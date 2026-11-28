@@ -1,0 +1,143 @@
+# Planetary Derot — a modern WinJUPOS replacement for macOS
+
+## Goal
+A native macOS tool (Apple Silicon) for planetary imagers that covers the WinJUPOS features
+the owner actually uses, with a modern UI and first-class **bulk processing**.
+
+Why: WinJUPOS is Windows-only (runs on Mac only through an emulator), has a dated, unfriendly
+UI and no batch operations.
+
+## Scope (MVP)
+1. **Ephemerides** for all planets (Mercury–Neptune).
+2. **Image measurement**: fit the outline frame (limb ellipse) to a planet image.
+3. **Image derotation**: combine images taken at different times into one, with
+   position, moon and Saturn ring correction.
+4. **Video measurement**: measure SER/AVI captures.
+5. **Video derotation**: write derotated SER output for stacking in AutoStakkert!3,
+   with position, moon and ring correction.
+6. **Bulk**: every operation works on a whole folder or night session, via both the UI and the CLI.
+
+### Out of scope for now (keep the architecture open for them)
+Drift charts, projection maps, observation planning, measurement CSV databases beyond simple export.
+
+## Ground rules
+- **Never copy or decompile WinJUPOS.** It is closed-source. Implement everything from
+  published sources (IAU WGCCRE rotation models, JPL ephemerides, Explanatory Supplement to
+  the Astronomical Almanac, peer-reviewed papers). Use WinJUPOS **only** as a reference to
+  compare outputs against.
+- Accuracy first, then speed, then UI polish.
+- All astronomy formulas get a unit test against JPL Horizons values.
+- Never modify files in `testdata/`. Write outputs to `out/` (git-ignored).
+- Raw data can be multi-GB: stream SER frames and never load a whole video into memory.
+
+## Tech stack
+- Python 3.12+, managed with `uv`. `pyproject.toml` is the single source of truth.
+- Core: `numpy`, `opencv-python`, `scipy`, `numba` (hot loops), `astropy` (FITS, time, units),
+  `skyfield` + JPL `de440s.bsp` (planet positions). Satellite kernels (e.g. `jup365`, `sat441`)
+  via `spiceypy` or Skyfield's SPK support.
+- UI: `PySide6` (Qt 6) desktop app.
+- CLI: `typer`.
+- Tests: `pytest`. Lint/format: `ruff`. Types: `mypy` (strict on `core/`).
+- Packaging (Phase 5): `.app` bundle via `briefcase` or `pyinstaller`. Optional signing and
+  notarization with an Apple Developer account.
+
+## Project layout
+```
+src/derot/
+  core/
+    ephem/        # positions, CM longitudes, pole angle, De/Ds, phase, rings, moons
+    io/           # SER, AVI, FITS, TIFF, PNG readers/writers; timestamp parsing
+    measure/      # limb detection, ellipse fitting, measurement model
+    derotate/     # planetographic projection, reprojection, stacking, moon/ring handling
+    video/        # frame tracking, per-frame measurement, derotated SER writer
+    batch/        # job queue, folder scanning, presets
+  cli/            # typer app: `derot ephem|measure|derotate|video ...`
+  ui/             # PySide6 app
+tests/
+testdata/         # owner-supplied samples + WinJUPOS reference outputs (read-only)
+out/              # generated output (git-ignored)
+```
+
+## Domain notes
+- **Time**: everything internally in UTC as `astropy.time.Time`; light-time correction is applied
+  (planet seen as it was at t − Δ/c). Timestamp sources, in priority order: SER per-frame
+  timestamps → FITS `DATE-OBS` → FireCapture/SharpCap file-name patterns → file mtime (flag as
+  uncertain).
+- **Central meridian systems**: Jupiter System I, II, III; Saturn System III (also support I);
+  Mars, Mercury, Venus, Uranus and Neptune via IAU WGCCRE (Archinal et al. 2018). Jupiter System II
+  drifts relative to real features (e.g. the Great Red Spot), so the longitude reference
+  must be configurable.
+- **Geometry per epoch**: apparent diameter (equatorial and polar), flattening, pole position angle P,
+  De (sub-Earth latitude), Ds (sub-Solar latitude), phase angle, illuminated fraction, Saturn ring
+  tilt B and ring ellipse axes, moon offsets (in arcsec and in planet radii).
+- **Measurement model** (sidecar JSON next to each image/video, e.g. `foo.png.derot.json`):
+  target, UTC time and its source, centre x/y, equatorial radius in px, image rotation angle (sky north
+  vs image up, including mirror flip), fit method (auto/manual), fit quality score, software version.
+- **Limb detection**: gradient/edge detection → robust ellipse fit (RANSAC) with flattening fixed
+  from ephemerides and phase-aware (ignore the terminator side). Must fall back gracefully to a
+  manual frame in the UI.
+- **Derotation**: map pixels → planetographic lat/lon (orthographic, with phase), shift longitude
+  to the reference epoch, re-project, then weighted stack (weights from quality score and
+  distance from limb). Feather the limb and handle limb darkening so no seams appear.
+- **Moons**: mask moons and their shadows in the sources and re-insert them at their reference-epoch
+  positions from the best-quality source.
+- **Saturn rings**: derotate the globe only. Take the rings from the reference-epoch image (their
+  appearance barely changes over minutes) and composite them with correct ring/globe occlusion.
+- **Video**: per-frame centroid tracking + measurement carried over from a reference frame
+  (refined per N frames). Output is a derotated SER that AS!3 can stack.
+
+## Phases and acceptance criteria
+| # | Phase | Done when |
+|---|-------|-----------|
+| 0 | Groundwork: repo, tooling, readers for SER/FITS/TIFF/PNG, timestamp parsing | All files in `testdata/` load; parsed UTC times match the owner's notes |
+| 1 | Ephemerides + `derot ephem` CLI + ephemeris table in the UI | CM longitudes within 0.1° and P, De, Ds within 0.01° of JPL Horizons over 1990–2040 for all planets; moon offsets within 0.1″ |
+| 2 | Image measurement (auto + manual) + batch auto-measure | Centre within 1 px and radius within 0.5% of the WinJUPOS measurements in `testdata/`; ≥90% of good-seeing images need no manual correction |
+| 3 | Image derotation + moons + rings | Visual parity or better against WinJUPOS outputs; no limb seams or ghost moons; documented side-by-side comparisons in `docs/validation/` |
+| 4 | Video measurement + derotation | AS!3 stacks the output; stack sharpness ≥ the WinJUPOS-derotated equivalent on the test captures |
+| 5 | Bulk queue, presets, progress UI, packaging | One command or click processes a full night's folder; `.app` launches on a clean Mac |
+
+Work one phase at a time. At the end of each phase: update this file's "Status" section,
+add a short validation note in `docs/validation/phase-N.md`, and commit.
+
+## Test data conventions
+```
+testdata/
+  <target>/<YYYY-MM-DD>/
+    raw/              # SER/AVI captures and/or single images
+    winjupos/         # .ims measurement files and derotated outputs from WinJUPOS
+    notes.md          # telescope, camera, focal length, orientation/flip, observer location, UT notes
+```
+Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are committed.
+
+## Commands (fill in as they are created)
+- Setup: `uv sync`
+- Tests: `uv run pytest`
+- Lint/format: `uv run ruff check . && uv run ruff format .`
+- CLI: `uv run derot --help`
+  - `uv run derot info <files|folders> [-r]` — size, bit depth, frames, UTC time and its source
+- UI: `uv run derot-ui`
+
+## Working agreements for Claude
+- Before each phase, propose a short design (modules, data types, tests) and wait for an OK.
+- Write the tests before or with the code. Never mark a phase done with failing tests.
+- When an output disagrees with WinJUPOS, investigate which one is right (check Horizons and the
+  formulas) before changing anything. WinJUPOS is a reference, not the truth.
+- Keep the owner in the loop with images: save comparison PNGs to `out/compare/` for visual review.
+- Small, focused commits with clear messages.
+
+## Status
+- [x] Phase 0 — Groundwork (2026-11-28; SER reader validated on synthetic files only — real ASICap SER still needed, see docs/validation/phase-0.md)
+- [ ] Phase 1 — Ephemerides
+- [ ] Phase 2 — Image measurement
+- [ ] Phase 3 — Image derotation
+- [ ] Phase 4 — Video measurement & derotation
+- [ ] Phase 5 — Bulk & packaging
+
+## Decisions log
+- 2026-11-28: Python + PySide6 + typer chosen for speed of development and mature scientific libraries.
+  Native macOS on Apple Silicon is the primary target.
+- 2026-11-28: Pixel convention: 0-based, origin at the centre of the top-left pixel (same as WinJUPOS XML).
+- 2026-11-28: WinJUPOS binary `.ims` read for validation only; field map derived from data files
+  against XML exports (docs/formats/winjupos-ims.md). Never written.
+- 2026-11-28: Large test files live outside the repo and are symlinked into `testdata/` (git-ignored);
+  only notes.md and the small .ims/.ims.xml files are committed.

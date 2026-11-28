@@ -1,0 +1,45 @@
+[project]
+name = "derot"
+version = "0.1.0"
+description = "Planetary ephemerides, measurement and derotation for macOS — a modern WinJUPOS alternative"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+    "astropy>=6.1",
+    "tifffile>=2024.8",
+    "opencv-python-headless>=4.10",
+    "typer>=0.12",
+]
+
+[project.scripts]
+derot = "derot.cli.main:app"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/derot"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "NPY", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/derot"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "derot.core.*"
+strict = true

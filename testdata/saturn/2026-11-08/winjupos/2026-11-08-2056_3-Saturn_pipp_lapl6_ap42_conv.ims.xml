@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<WinJUPOS Version="12.4.1">
+  <ImageMeasurementSettings Version="1">
+    <FileName>C:\users\crossover\Documents\Astrophotgraphy\2026\11-08\raw\saturnPiPPConv\2026-11-08-2056_3-Saturn_pipp_lapl6_ap42_conv.png</FileName>
+    <Body>Saturn</Body>
+    <JulianDateUT>2461353.37245</JulianDateUT>
+    <ObservingPlace>Earth</ObservingPlace>
+    <GeoLongDeg>15.00000</GeoLongDeg>
+    <GeoLatDeg>50.00000</GeoLatDeg>
+    <Observer>Saturn_pipp_lapl6_ap42_conv</Observer>
+    <ImageInfo></ImageInfo>
+    <ColorChannel>Color</ColorChannel>
+    <CenterXPixel>239.5</CenterXPixel>
+    <CenterYPixel>239.5</CenterYPixel>
+    <EquatorialRadiusPixel>61.6</EquatorialRadiusPixel>
+    <RotationAngleDeg>0.000</RotationAngleDeg>
+    <DistanceRatioXToYOfSensorElements>1.000000</DistanceRatioXToYOfSensorElements>
+    <MirroredInvertedImage>False</MirroredInvertedImage>
+    <InverseLongitudes>False</InverseLongitudes>
+    <CM1Deg>256.64</CM1Deg>
+    <CM2Deg>125.39</CM2Deg>
+    <CM3Deg>109.69</CM3Deg>
+    <q>0.9020375495</q>
+    <DeclinationOfEarthOnPlanetDeg>-6.39</DeclinationOfEarthOnPlanetDeg>
+    <DerotationNumberOfUsedImages>15</DerotationNumberOfUsedImages>
+    <DerotationTimeSpanInMinutes>32.60</DerotationTimeSpanInMinutes>
+  </ImageMeasurementSettings>
+</WinJUPOS>
