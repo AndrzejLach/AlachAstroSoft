@@ -228,3 +228,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-28: Native app packaging: the derot service is a separate PyInstaller build (packaging/derot_service.spec,
   no Qt) embedded at Contents/Resources/derot-service; its entry must call multiprocessing.freeze_support()
   (parallel limb fits re-launch the binary). The Qt AlachAstroSoft.app stays until every tab is native.
+- 2026-11-28: Architecture confirmed by the owner after weighing alternatives: SwiftUI (Liquid Glass, macOS 26)
+  front end + Python core behind the local `derot serve` service. Not React/Tauri (would trade Liquid Glass
+  for cross-platform reach) and no core rewrite (Rust was the only credible alternative). If Phase 4 video
+  is too slow, measure first, then move only hot loops (Numba, then Rust via PyO3) with the Python results as
+  the reference. Revisit only if a browser/iPad version or wide distribution becomes a goal.
