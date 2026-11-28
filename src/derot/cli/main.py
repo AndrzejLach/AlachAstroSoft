@@ -22,6 +22,7 @@ def _register() -> None:
     from derot.cli.measure import import_winjupos_cmd, measure
     from derot.cli.night import night_cmd, presets_app
     from derot.cli.process import process_cmd
+    from derot.cli.serve import serve_cmd
 
     app.command()(ephem)
     app.command()(measure)
@@ -29,6 +30,7 @@ def _register() -> None:
     app.command("derotate")(derotate_cmd)
     app.command("night")(night_cmd)
     app.command("process")(process_cmd)
+    app.command("serve")(serve_cmd)
     app.add_typer(presets_app, name="presets")
     app.add_typer(kernels_app, name="kernels")
 
