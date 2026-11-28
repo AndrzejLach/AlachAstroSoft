@@ -140,7 +140,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [x] Phase 1 — Ephemerides (2026-11-28; all planets match Horizons far inside tolerance, see docs/validation/phase-1.md)
 - [x] Phase 2 — Image measurement (2026-11-28; 302 frames / 9 nights, see docs/validation/phase-2.md)
 - [x] Phase 3 — Image derotation (2026-11-28; parity or better vs WinJUPOS, no seams/ghosts, see docs/validation/phase-3.md)
-- [ ] Phase 4 — Video measurement & derotation
+- [ ] Phase 4 — Video measurement & derotation — ON HOLD (owner, 2026-11-28): do Phase 5 first, then come back; needs a real ASICap SER capture
 - [ ] Phase 5 — Bulk & packaging
 
 ## Decisions log
@@ -170,3 +170,5 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-28: Derotation: exact orthographic body-fixed reprojection, limb-darkening correction
   (mu_out/mu_src)^k with k fitted per output, off-disc scene from sky-aligned stack with moon
   areas from the reference frame only. Default systems: Jupiter II, Saturn III.
+- 2026-11-28: Phase 4 (video) put on hold by the owner; Phase 5 next. Keep the batch queue open for
+  video jobs so Phase 4 slots in later.
