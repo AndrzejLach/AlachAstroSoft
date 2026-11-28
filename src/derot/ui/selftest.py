@@ -74,6 +74,15 @@ def run(screenshot: Path | None = None) -> int:
                 pals = sorted(builtin_palettes())
                 ok = proc.exists() and "jupiter" in pals
                 print(f"postprocess: {proc.name}, palettes {pals}")
+            if ok:  # session analysis + the rules file shipped in the bundle
+                from derot.core.recommend.recommender import recommend_folder
+
+                an, rec = recommend_folder(stacks)
+                ok = len(an.stacks) == 6 and len(rec.included) >= 2 and bool(rec.reasons)
+                print(
+                    f"recommend: {len(rec.included)}/{len(an.stacks)} stacks, "
+                    f"reference {rec.reference_utc[11:19]}, window ±{rec.window_half_min:g} min"
+                )
         if screenshot is not None:
             from PySide6.QtWidgets import QApplication
 
