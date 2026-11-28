@@ -13,10 +13,10 @@ from derot.core.io.images import IMAGE_SUFFIXES, read_image
 from derot.core.measure.batch import make_jobs, measure_session
 from derot.core.measure.model import save_sidecar, sidecar_path
 from derot.core.measure.review import contact_sheet
-from derot.core.measure.session import SessionSettings, import_winjupos
+from derot.core.measure.session import SessionSettings, import_winjupos, is_winjupos_derotated
 
 
-def _images(paths: list[Path], recursive: bool) -> list[Path]:
+def _images(paths: list[Path], recursive: bool, include_derotated: bool = False) -> list[Path]:
     out: list[Path] = []
     for p in paths:
         if p.is_dir():
@@ -30,6 +30,15 @@ def _images(paths: list[Path], recursive: bool) -> list[Path]:
             )
         else:
             out.append(p)
+    if not include_derotated:
+        skipped = [p for p in out if is_winjupos_derotated(p)]
+        if skipped:
+            typer.echo(
+                f"skipping {len(skipped)} WinJUPOS derotated outputs "
+                "(--include-derotated to measure them)",
+                err=True,
+            )
+        out = [p for p in out if p not in skipped]
     return out
 
 
@@ -51,9 +60,12 @@ def measure(
         bool, typer.Option(help="Write an overlay contact sheet to out/compare")
     ] = False,
     recursive: Annotated[bool, typer.Option("--recursive", "-r")] = False,
+    include_derotated: Annotated[
+        bool, typer.Option(help="Also measure WinJUPOS derotated outputs")
+    ] = False,
 ) -> None:
     """Fit the planet's outline in every image and write <image>.derot.json sidecars."""
-    files = _images(paths, recursive)
+    files = _images(paths, recursive, include_derotated)
     if not overwrite:
         skipped = [
             f for f in files if (out / sidecar_path(f).name if out else sidecar_path(f)).exists()
@@ -91,11 +103,19 @@ def measure(
             else ""
         )
     )
+    for grp in res.groups:
+        go = grp["orientation"]
+        typer.echo(
+            f"  group {grp['size']}: {grp['images']} images, orientation {go.get('source')}"
+            + (f" (mirrored={go['mirrored']})" if go.get("mirrored") is not None else "")
+        )
     typer.echo(f"{'image':<56} {'cx':>8} {'cy':>8} {'R':>7} {'rot':>6} {'q':>5}")
     flagged = 0
     for p, m in sorted(res.measurements.items()):
         save_sidecar(m, p, out)
         flag = "  review" if m.needs_review else ""
+        if m.fit.get("orientation_note"):
+            flag += f"  ({m.fit['orientation_note']})"
         flagged += m.needs_review
         typer.echo(
             f"{p.name[:56]:<56} {m.center_x:8.2f} {m.center_y:8.2f} {m.eq_radius_px:7.2f} "

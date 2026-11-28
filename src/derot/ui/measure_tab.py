@@ -310,7 +310,13 @@ class MeasureWidget(QWidget):
         if not path:
             return
         d = Path(path)
-        self.files = sorted(f for f in d.iterdir() if f.suffix.lower() in IMAGE_SUFFIXES)
+        from derot.core.measure.session import is_winjupos_derotated
+
+        self.files = sorted(
+            f
+            for f in d.iterdir()
+            if f.suffix.lower() in IMAGE_SUFFIXES and not is_winjupos_derotated(f)
+        )
         self.meas = {}
         for f in self.files:
             sc = sidecar_path(f)

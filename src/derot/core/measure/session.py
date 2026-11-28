@@ -55,6 +55,24 @@ class SessionSettings:
         return cls()
 
 
+def is_winjupos_derotated(image: Path) -> bool:
+    """True for a WinJUPOS derotation result.
+
+    An ``.ims.xml`` beside it (for this image, or the image it was sharpened from, e.g.
+    ``foo.png`` for ``foo_WS.png``) says several images were used.
+    """
+    import re
+
+    stem = image.stem
+    for xml in image.parent.glob("*.ims.xml"):
+        base = xml.name[: -len(".ims.xml")]
+        if stem == base or stem.startswith(base + "_"):
+            m = re.search(r"<DerotationNumberOfUsedImages>(\d+)", xml.read_text(errors="ignore"))
+            if m and int(m.group(1)) > 1:
+                return True
+    return False
+
+
 def import_winjupos(ims_path: Path, image_path: Path, planet: Planet) -> Measurement:
     """WinJUPOS binary measurement -> Measurement (method 'winjupos').
 

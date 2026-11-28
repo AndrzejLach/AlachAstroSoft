@@ -62,3 +62,27 @@ def test_jupiter_2026_03_08_radius_and_scale() -> None:
     assert np.mean(np.array(dr) < 0.005) >= 0.9
     assert sum(m.needs_review for m in res.measurements.values()) <= 1
     assert 1 / res.px_per_arcsec == pytest.approx(0.1548, abs=0.002)
+
+
+@pytest.mark.skipif(not any((TD / "saturn/2026-11-08/winjupos").glob("*.png")),
+                    reason="WinJUPOS PNGs not linked")
+def test_winjupos_outputs_skipped_and_oriented_on_their_own() -> None:
+    from derot.core.ephem.table import guess_planet
+    from derot.core.measure.batch import make_jobs
+    from derot.core.measure.session import is_winjupos_derotated
+
+    wj = TD / "saturn/2026-11-08/winjupos"
+    pngs = sorted(wj.glob("*.png"))
+    assert pngs and all(is_winjupos_derotated(p) for p in pngs)  # incl. _WS sharpened copies
+    assert not any(is_winjupos_derotated(p) for p in (TD / "saturn/2026-11-08/raw").glob("*.tif"))
+    # measured together with the stacks: two size groups, each with its own orientation
+    tifs = sorted((TD / "saturn/2026-11-08/raw").glob("*.tif"))[:6]
+    jobs, _ = make_jobs(tifs + pngs[:4], None, guess_planet)
+    res = measure_session(jobs, SessionSettings())
+    assert len(res.groups) == 2
+    for p, m in res.measurements.items():
+        if p.suffix == ".png":  # WinJUPOS output: true sky view, axis vertical
+            assert m.mirrored is False
+            assert abs(m.axis_angle_deg) < 1.0
+        else:
+            assert m.mirrored is True

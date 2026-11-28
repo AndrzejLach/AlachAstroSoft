@@ -55,6 +55,7 @@ class SessionResult:
     failures: dict[Path, str] = field(default_factory=dict)
     px_per_arcsec: float | None = None
     orientation: dict[str, Any] = field(default_factory=dict)
+    groups: list[dict[str, Any]] = field(default_factory=list)  # one per image size, if several
 
 
 # --- moons ---------------------------------------------------------------------------------
@@ -155,6 +156,44 @@ def make_jobs(
 
 
 def measure_session(
+    jobs: list[ImageJob],
+    settings: SessionSettings | None = None,
+    fix_radius: bool = True,
+    radius_px: float | None = None,
+    progress: Callable[[str], None] | None = None,
+) -> SessionResult:
+    """Measure jobs; images of different sizes (other crops, derotated outputs, other optics)
+    are measured as separate groups, each with its own scale and orientation."""
+    groups: dict[tuple[int, ...], list[ImageJob]] = {}
+    for job in jobs:
+        if job.data is None:
+            try:
+                job.data = read_image(job.path).data
+            except (ValueError, OSError):
+                job.data = None
+        shape = tuple(job.data.shape[:2]) if job.data is not None else (0, 0)
+        groups.setdefault(shape, []).append(job)
+    if len(groups) == 1:
+        return _measure_group(jobs, settings, fix_radius, radius_px, progress)
+    out = SessionResult()
+    for shape, gjobs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+        r = _measure_group(gjobs, settings, fix_radius, radius_px, progress)
+        out.measurements.update(r.measurements)
+        out.failures.update(r.failures)
+        if out.px_per_arcsec is None:  # the largest group is the session's headline
+            out.px_per_arcsec, out.orientation = r.px_per_arcsec, r.orientation
+        out.groups.append(
+            {
+                "size": f"{shape[1]}x{shape[0]}",
+                "images": len(gjobs),
+                "px_per_arcsec": r.px_per_arcsec,
+                "orientation": r.orientation,
+            }
+        )
+    return out
+
+
+def _measure_group(
     jobs: list[ImageJob],
     settings: SessionSettings | None = None,
     fix_radius: bool = True,
@@ -285,6 +324,37 @@ def measure_session(
             "derot.toml",
             "sunlit side",
         )
+        # this image's own moons overrule the session orientation when they clearly disagree
+        # (e.g. a derotated output or a frame from another camera setup in the same folder)
+        if scale:
+            own = orientation_from_moons(m, lums[p], scale)
+            if own and (
+                own["mirrored"] != m.mirrored
+                or abs(math.remainder(own["rotation_deg"] - m.rotation_deg, 360)) > 90
+            ):
+                try:
+                    r3 = fit_limb(
+                        data,
+                        job.planet,
+                        job.time,
+                        job.time_source,
+                        site,
+                        FitOptions(
+                            mirrored=own["mirrored"],
+                            rotation_deg=own["rotation_deg"],
+                            radius_px=rpx,
+                            edge_radius_px=epx,
+                        ),
+                    )
+                    m3 = r3.measurement
+                    m3.image = p.name
+                    m3.fit.update({k: v for k, v in m.fit.items() if k not in m3.fit})
+                    m3.fit["orientation_source"] = "moons (this image)"
+                    m3.fit["orientation_note"] = "differs from the session orientation"
+                    m3.needs_review = True
+                    m = m3
+                except (FitError, ValueError):
+                    pass
         res.measurements[p] = m
     return res
 
