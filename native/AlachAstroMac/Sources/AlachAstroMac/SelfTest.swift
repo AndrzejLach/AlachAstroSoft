@@ -17,6 +17,18 @@ import AppKit
 
     static func run(_ app: AppModel) {
         let s = app.measure
+        if let only = ProcessInfo.processInfo.environment["DEROT_SELFTEST_ONLY"] {
+            Task {
+                await waitFor { s.folder != nil && !s.frames.isEmpty }
+                for (tab, test) in TabTests.all where tab.title.lowercased() == only {
+                    app.select(tab)
+                    await test(app, s.folder ?? "")
+                }
+                print(ok ? "SELFTEST OK" : "SELFTEST FAILED"); fflush(stdout)
+                NSApp.terminate(nil)
+            }
+            return
+        }
         Task {
             await waitFor { s.outline != nil && s.image != nil }
             check(s.frames.count > 1 && s.outline != nil, "session loaded: \(s.frames.count) frames")

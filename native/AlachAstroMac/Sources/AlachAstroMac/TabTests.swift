@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.night, night)] }
+    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.night, night), (.derotate, derotate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -53,6 +53,53 @@ extension TabTests {
     }
 }
 
+extension TabTests {
+    static var decisionsLog: URL {
+        let env = ProcessInfo.processInfo.environment
+        let dir = env["DEROT_SUPPORT_DIR"].map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support/AlachAstroSoft")
+        return dir.appendingPathComponent("decisions.jsonl")
+    }
+
+    static func logKinds() -> [String] {
+        guard let text = try? String(contentsOf: decisionsLog, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").compactMap {
+            (try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any])?["kind"] as? String
+        }
+    }
+
+    static func derotate(_ app: AppModel, _ folder: String) async {
+        let d = app.derotate
+        let before = logKinds().count
+        await d.open(folder)
+        check(d.frames.count > 1 && !d.system.isEmpty, "derotate: \(d.frames.count) frames, system \(d.system)")
+        await SelfTest.waitFor(10) { d.image != nil }
+        check(d.image != nil && d.limb != nil, "derotate: frame preview with outline")
+        await SelfTest.waitFor(240) { d.analysis != nil || d.analysisNote.hasPrefix("No analysis") }
+        check(d.analysis?.card != nil, "derotate: session analysis + recommendation (\(d.analysisNote))")
+        check((d.analysis?.points.count ?? 0) > 0, "derotate: chart points")
+        await d.applyRecommended(save: true)
+        check(d.refFraction >= 0 && d.refFraction <= 1 && d.status.hasPrefix("Recommendation applied"), "derotate: Apply")
+        let tag = d.frames.last!.tag
+        let was = d.frames.last!.selected
+        await d.toggle(tag)
+        check(d.frames.last!.selected != was, "derotate: tick toggles a frame")
+        await d.toggle(tag)
+        await d.autoSelect()
+        d.windowMin = 6
+        await d.run("preview")
+        check(!d.resultKinds.isEmpty && d.image != nil, "derotate: preview job (\(d.status.prefix(40)))")
+        await d.run("save")
+        check(d.canRate, "derotate: save image enables rating")
+        await d.rate(4)
+        check(d.status.contains("4/5"), "derotate: rating saved")
+        try? await Task.sleep(for: .seconds(1.5))  // the window log is debounced
+        let kinds = logKinds().dropFirst(before)
+        check(kinds.contains("toggle") && kinds.contains("final") && kinds.contains("rating") && kinds.contains("window"),
+              "derotate: decisions logged (\(kinds.joined(separator: ",")))")
+    }
+}
+
 /// Puts a tab into a representative state for screenshots.
 @MainActor enum TabDemo {
     static func prepare(_ tab: AppTab, app: AppModel, env: [String: String]) async {
@@ -70,6 +117,11 @@ extension TabTests {
             if let f = app.measure.folder { n.add(URL(fileURLWithPath: f).deletingLastPathComponent().path) }
             await SelfTest.waitFor(20) { !n.groups.isEmpty }
             if env["DEROT_SNAPSHOT_RUN"] == "1" { await n.run() }
+        case .derotate:
+            let d = app.derotate
+            if let f = app.measure.folder, d.folder != f { await d.open(f) }
+            await SelfTest.waitFor(120) { d.analysis != nil }
+            if env["DEROT_SNAPSHOT_RUN"] == "1" { await d.applyRecommended(save: false); await d.run("preview") }
         default: break
         }
     }

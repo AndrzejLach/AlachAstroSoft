@@ -407,3 +407,113 @@ def test_night_job_dry_run_and_measure_only(night: Path) -> None:
     assert {"night", "group-done"} <= kinds
     assert job.events[-2]["fraction"] == 1.0
     assert len(list((night / "jup").glob("*.derot.json"))) == 5
+
+
+# --- derotate ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def measured(night: Path) -> Path:
+    sess = night / "jup"
+    assert _wait(JobManager().start("measure", {"folder": str(sess)}), 300)["kind"] == "done"
+    return sess
+
+
+def _log(support: Path) -> list[dict[str, Any]]:
+    f = support / "decisions.jsonl"
+    return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+
+
+def test_derotate_session_select_analyse_apply_and_log(
+    measured: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from derot.service import derotate_api as da
+
+    support = tmp_path / "support"
+    monkeypatch.setenv("DEROT_SUPPORT_DIR", str(support))
+    st = da.open_folder(str(measured))
+    assert len(st["frames"]) == 5 and st["default_system"] == "II"
+    assert [s["name"] for s in st["systems"]][:3] == ["I", "II", "III"]
+    f0 = st["frames"][0]
+    assert f0["time"] == "20:40:00" and f0["badge"] == "raw only" and 0 <= f0["score"] <= 100
+    # a tick before any recommendation: saved, not logged
+    st = da.select({"folder": str(measured), "tag": f0["tag"], "included": False})
+    assert not st["frames"][0]["selected"] and "exclude" in (measured / "derot.toml").read_text()
+    assert _log(support) == []
+    st = da.select({"folder": str(measured), "auto": True})
+    assert st["frames"][0]["selected"]
+    st = da.select({"folder": str(measured), "min_sharpness": 0.0})
+    assert st["min_sharpness"] == 0.0
+    with pytest.raises(api.ApiError):
+        da.select({"folder": str(measured), "tag": "9999_9", "included": True})
+    with pytest.raises(api.ApiError):
+        da.apply_recommended(str(measured), True)  # no analysis yet
+    assert da.label(str(measured), 0.5)["label"].startswith("2026-11-08  20:44:00")
+
+    job = JobManager().start("analyse", {"folder": str(measured)})
+    last = _wait(job, 300)
+    assert last["kind"] == "done", last
+    a = last["result"]
+    assert len(a["points"]) == 5 and a["card"]["total"] == 5
+    assert 0 <= a["card"]["reference_fraction"] <= 1
+    st = da.apply_recommended(str(measured), save=False)  # Edit: not saved
+    assert st["window_min"] == 2 * a["card"]["window_half_min"] and st["rec_applied"]
+    st = da.apply_recommended(str(measured), save=True)
+    # now ticks, slider and window edits are logged like the Qt tab
+    da.select(
+        {"folder": str(measured), "tag": f0["tag"], "included": False,
+         "ref_fraction": 0.5, "window_min": 6.0}
+    )  # fmt: skip
+    assert da.log_change({"folder": str(measured), "kind": "reference", "ref_fraction": 0.25,
+                          "window_min": 6.0})["logged"]  # fmt: skip
+    da.log_change(
+        {"folder": str(measured), "kind": "window", "ref_fraction": 0.25, "window_min": 8}
+    )
+    log = _log(support)
+    assert [r["kind"] for r in log] == ["toggle", "reference", "window"]
+    assert log[0]["detail"] == {"tag": f0["tag"], "included": False}
+    assert log[1]["final"]["reference_utc"].startswith("2026-11-08T20:42:00")
+    assert log[2]["final"]["window_min"] == 8 and "recommendation" in log[2]
+    with pytest.raises(api.ApiError):
+        da.log_change({"folder": str(measured), "kind": "final"})
+
+
+def test_derotate_jobs_preview_save_series_rate(
+    measured: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: Any
+) -> None:
+    from derot.service import derotate_api as da
+
+    support = tmp_path / "support"
+    monkeypatch.setenv("DEROT_SUPPORT_DIR", str(support))
+    body = {"folder": str(measured)}
+    json.load(_req(server, "/api/derotate/open", "POST", body))
+    jm = server.jobs
+    prm = {"folder": str(measured), "ref_fraction": 0.5, "window_min": 6, "system": "II",
+           "view": "corrected", "outputs": "both"}  # fmt: skip
+    last = _wait(jm.start("derotate", {**prm, "mode": "preview"}), 300)
+    assert last["kind"] == "done", last
+    r = last["result"]
+    assert r["kinds"] == ["raw"] and r["show_first"] == "raw" and "frames" in r["status"]
+    assert not (measured / "derotated").exists()  # preview writes nothing
+    q = urllib.parse.urlencode({"folder": str(measured), "kind": "raw", "moons": 1})
+    assert _req(server, f"/api/derotate/result?{q}").read()[:4] == b"\x89PNG"
+    last = _wait(jm.start("derotate", {**prm, "mode": "save"}), 300)
+    assert last["kind"] == "done", last
+    saved = [Path(p) for p in last["result"]["paths"]]
+    assert saved and all(p.exists() for p in saved)
+    assert _log(support) == []  # no recommendation: "final" is not logged (as in Qt)
+    out = json.load(_req(server, "/api/derotate/rate", "POST", {**body, "rating": 4}))
+    assert "4/5" in out["status"]
+    rating = _log(support)[-1]
+    assert rating["kind"] == "rating" and rating["rating"] == 4
+    assert rating["detail"]["images"] == [p.name for p in saved]
+    last = _wait(
+        jm.start("derotate", {**prm, "mode": "series", "window_min": 4, "every_min": 2}), 300
+    )
+    assert last["kind"] == "done" and len(last["result"]["paths"]) >= 2, last
+    assert _code(lambda: _req(server, "/api/derotate/rate", "POST", {**body, "rating": 9})) == 400
+    assert _wait(jm.start("derotate", {**prm, "system": "X"}))["kind"] == "error"
+    assert _wait(jm.start("derotate", {**prm, "outputs": "x"}))["kind"] == "error"
+    q = urllib.parse.urlencode({"folder": "/nope"})
+    assert _code(lambda: _req(server, f"/api/derotate/state?{q}")) == 409
+    da.SESSIONS.clear()
