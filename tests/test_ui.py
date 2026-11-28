@@ -22,6 +22,19 @@ def app() -> QApplication:
     return QApplication.instance() or QApplication([])
 
 
+@pytest.fixture(autouse=True)
+def _collect_widgets_in_gui_thread():
+    """Widgets left by a test must be destroyed here, in the GUI thread - not by a garbage
+    collection that happens to run inside a worker thread of the next test."""
+    yield
+    import gc
+
+    gc.collect()
+    app = QApplication.instance()
+    if app is not None:
+        app.processEvents()
+
+
 @pytest.mark.skipif(not HAVE_KERNELS, reason="kernels missing")
 def test_ephemeris_table(app: QApplication) -> None:
     from derot.ui.app import MainWindow
@@ -56,7 +69,7 @@ def test_measure_tab_auto_measure_and_manual_edit(app: QApplication, tmp_path) -
     from derot.core.ephem.geometry import planet_geometry
     from derot.core.measure.model import Measurement, load_sidecar, sidecar_path
     from derot.core.measure.synth import SynthOptions, render
-    from derot.ui.measure_tab import MeasureWidget, _Worker
+    from derot.ui.measure_tab import MeasureWidget, measure_files
 
     pl = Planet.JUPITER
     for minute in (40, 45, 50):
@@ -74,12 +87,7 @@ def test_measure_tab_auto_measure_and_manual_edit(app: QApplication, tmp_path) -
     w = MeasureWidget()
     w.open_folder(str(tmp_path))
     assert len(w.files) == 3 and not w.meas
-    worker = _Worker(w.files)
-    results = []
-    worker.finished.connect(results.append)
-    worker.run()  # synchronously in the test
-    w._thread = type("T", (), {"quit": lambda s: None, "wait": lambda s: True})()
-    w._done(results[0])
+    w._done(measure_files(w.files))  # synchronously in the test
     assert len(w.meas) == 3 and all(sidecar_path(f).exists() for f in w.files)
     w.list.setCurrentRow(1)
     m = w.view.m
@@ -155,3 +163,37 @@ def test_night_tab_scan_and_process(app: QApplication, tmp_path) -> None:
         _time.sleep(0.02)
     assert w.bar.value() == 2 and w.reveal.isEnabled()
     assert (night / "derot-night" / "report.json").exists()
+
+
+def test_process_tab_auto_and_manual_edit(app: QApplication, tmp_path) -> None:
+    import time as _time
+
+    import tifffile
+
+    from derot.core.postprocess import ops
+    from derot.ui.process_tab import ProcessWidget
+    from tests.test_postprocess import planet_image
+
+    p = tmp_path / "x-Jupiter.tif"
+    tifffile.imwrite(p, ops.from_float(planet_image()), photometric="rgb")
+    w = ProcessWidget()
+
+    def wait() -> None:
+        for _ in range(400):
+            app.processEvents()
+            if w._thread is None and w._timer.isActive() is False:
+                return
+            _time.sleep(0.02)
+
+    w.load(p)
+    wait()
+    assert w.result is not None and w.result.shape == (200, 200, 3)
+    first = w.result.copy()
+    # a manual change switches that step off Auto and re-renders
+    w.spins[("levels", "gamma", None, 0)].setValue(1.6)
+    assert w.recipe.levels.auto is False and w.recipe.levels.gamma == pytest.approx(1.6)
+    _time.sleep(0.3)
+    wait()
+    assert w.result.mean() > first.mean()
+    w.save_image()
+    assert (tmp_path / "x-Jupiter_proc.tif").exists()

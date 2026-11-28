@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal
+from PySide6.QtCore import Qt, QThread, QUrl
 from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -26,33 +26,18 @@ from PySide6.QtWidgets import (
 
 from derot.core.batch import presets as presets_mod
 from derot.core.batch.night import Group, discover, process_night
+from derot.ui.worker import start_job
 
 
-class _NightWorker(QObject):
-    progress_event = Signal(object)
-    finished = Signal()
-
-    def __init__(self, plan: list[tuple[Path, Any, list[Group]]], cancel: threading.Event) -> None:
-        super().__init__()
-        self.plan = plan
-        self.cancel = cancel
-
-    def run(self) -> None:
-        for folder, preset, groups in self.plan:
-            if self.cancel.is_set():
-                break
-            self.progress_event.emit({"kind": "night", "folder": str(folder)})
-            try:
-                process_night(
-                    [folder],
-                    preset,
-                    emit=self.progress_event.emit,
-                    cancel=self.cancel,
-                    groups=groups,
-                )
-            except Exception as exc:  # report and carry on with the next night
-                self.progress_event.emit({"kind": "error", "group": folder.name, "text": str(exc)})
-        self.finished.emit()
+def run_plan(plan: list[tuple[Path, Any, list[Group]]], cancel: threading.Event, emit: Any) -> None:
+    for folder, preset, groups in plan:
+        if cancel.is_set():
+            break
+        emit({"kind": "night", "folder": str(folder)})
+        try:
+            process_night([folder], preset, emit=emit, cancel=cancel, groups=groups)
+        except Exception as exc:  # report and carry on with the next night
+            emit({"kind": "error", "group": folder.name, "text": str(exc)})
 
 
 class NightWidget(QWidget):
@@ -201,13 +186,13 @@ class NightWidget(QWidget):
         self.log.clear()
         self.start.setEnabled(False)
         self.stop.setEnabled(True)
-        self._thread = QThread(self)
-        self._worker = _NightWorker(self.plan, self._cancel)
-        self._worker.moveToThread(self._thread)
-        self._thread.started.connect(self._worker.run)
-        self._worker.progress_event.connect(self.on_event)
-        self._worker.finished.connect(self.on_finished)
-        self._thread.start()
+        plan, cancel = list(self.plan), self._cancel
+        self._thread = start_job(
+            self,
+            lambda job: run_plan(plan, cancel, job.report.emit),
+            self.on_finished,
+            on_event=self.on_event,
+        )
 
     def on_event(self, ev: dict[str, Any]) -> None:
         k = ev.get("kind")
@@ -234,11 +219,10 @@ class NightWidget(QWidget):
                 self.summary.setPixmap(QPixmap(str(png)))
         self.log.scrollToBottom()
 
-    def on_finished(self) -> None:
-        assert self._thread is not None
-        self._thread.quit()
-        self._thread.wait()
+    def on_finished(self, result: Any = None) -> None:
         self._thread = None
+        if isinstance(result, Exception):
+            self.log.addItem(f"ERROR: {result}")
         self.stop.setEnabled(False)
         self.start.setEnabled(True)
         self.reveal.setEnabled(self._last_night is not None)

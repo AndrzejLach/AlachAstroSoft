@@ -181,6 +181,7 @@ class MainWindow(QMainWindow):
         from derot.ui.derotate_tab import DerotateWidget
         from derot.ui.measure_tab import MeasureWidget
         from derot.ui.night_tab import NightWidget
+        from derot.ui.process_tab import ProcessWidget
 
         self.ephemeris = EphemerisWidget()
         self.measure = MeasureWidget()
@@ -190,6 +191,8 @@ class MainWindow(QMainWindow):
         tabs.addTab(self.night, "Night")
         tabs.addTab(self.measure, "Measure")
         tabs.addTab(self.derotate, "Derotate")
+        self.process = ProcessWidget()
+        tabs.addTab(self.process, "Process")
         tabs.addTab(self.ephemeris, "Ephemeris")
         self.setCentralWidget(tabs)
         self.resize(1400, 700)

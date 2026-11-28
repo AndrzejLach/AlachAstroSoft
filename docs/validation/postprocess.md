@@ -1,0 +1,51 @@
+# Frame selection, zoom and post-processing (2026-11-28)
+
+## What was added
+- **Frame selection.** Every measured frame gets a sharpness score: band-pass (DoG σ 1–3 px) RMS
+  inside 0.75 R, Saturn's ring band left out, minus sky noise, divided by disc brightness, and given
+  relative to the night's best. The stacking weight is fit quality × relative sharpness. Frames
+  below `min_sharpness` (0.5) and frames flagged for review are left out automatically. Ticks in the
+  Derotate tab, or `--exclude/--include/--min-sharpness/--all` on the CLI, override that choice.
+  The choice is stored in `derot.toml [derotate]`.
+- **Zoom.** Every preview has Fit (⌘9), 100 % (⌘0), zoom in/out (⌘+/⌘−), wheel zoom, middle-drag
+  pan and a scale badge.
+- **Post-processing** (`derot process`, the Process tab, and the `postprocess` field in night
+  presets). Steps, in this order:
+  RGB align → wavelet denoise → Richardson–Lucy deconvolution (Gaussian PSF) → à-trous wavelets
+  (6 layers) → deringing → levels → local contrast ("HDR", luminance only, inside the globe) →
+  colour (white balance, saturation/hue, NASA reference palette).
+  - Every step can be set manually or left on Auto. Auto measures noise (finest wavelet layer
+    inside the globe), seeing (limb-profile fit) and SNR, and chooses the strengths from them.
+  - Built-in recipes: `auto`, `gentle`, `saturn-belts`, `jupiter-detail`. The recipe can be saved
+    and loaded as JSON, and each output gets a `.process.json` with the exact numbers used.
+  - It works on any image: derotated or not, with or without a measurement.
+- **Reference palettes**: colour (Lab a*, b*) as a function of brightness rank, taken from NASA
+  Photojournal true-colour images: Jupiter PIA04866, Saturn PIA06193, Mars PIA04591,
+  Venus PIA23791, Uranus PIA18182. Neptune is the Uranus palette shifted toward blue, after
+  Irwin et al. 2024, because the Voyager images are colour-enhanced. Only the derived table
+  (`palettes.json`) is committed; `scripts/build_palettes.py` rebuilds it.
+
+## Validation
+- Synthetic tests (`tests/test_postprocess.py`):
+  - à-trous reconstruction is exact;
+  - Richardson–Lucy cuts the error of a σ 1.8 blur by more than 40 %;
+  - deringing removes over 80 % of the dark halo outside the limb;
+  - channel alignment recovers a known (1.3, −0.7) px shift within 0.1 px;
+  - local contrast keeps the colour ratios;
+  - palette matching lands within 4 Lab units of the reference;
+  - a blurred frame scores lower sharpness;
+  - the selection rules and their storage in derot.toml work.
+- The Process tab renders bit-identical to the scripted `apply` on the same recipe.
+- Real nights, all on the Auto recipe (left: derotated input, right: output). Top: Saturn
+  2026-11-27. Middle: Jupiter 2026-03-08. Bottom: Saturn 2026-11-08.
+
+  ![auto post-processing](img/postprocess_auto.jpg)
+
+  Colour moves from the camera's blue-green cast to natural tones, belts and the Cassini division
+  get crisper, and there is no dark ring at the limb.
+
+## Known limits
+- The PSF is Gaussian. A measured PSF (from a moon, or from the limb profile) would deconvolve
+  more precisely.
+- Auto aims for a natural look. Strong "HDR" looks need the saturn-belts or jupiter-detail recipe,
+  or manual settings.

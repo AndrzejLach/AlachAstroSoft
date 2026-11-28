@@ -125,6 +125,11 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     derotated 16-bit TIFF(s) in `<folder>/derotated/` (corrected view by default)
 - Link more owner nights into testdata: `uv run python scripts/link_testdata.py ~/Documents/Astrophotgraphy/2025/12-17`
 - Refresh Horizons fixtures (rarely): `uv run python scripts/fetch_horizons.py`
+- Post-process (colour, levels, deconvolution, wavelets, deringing, local contrast; manual or auto):
+  `uv run derot process <images|folders> [--recipe auto|gentle|saturn-belts|jupiter-detail|my.json] [--png]`
+  → `<name>_proc.tif` + `.process.json`
+- Frame selection on derotate: `--exclude 2003_4 --include ... --min-sharpness 0.5 --all` (stored in derot.toml `[derotate]`)
+- Rebuild the NASA reference palettes (rarely): `uv run python scripts/build_palettes.py`
 - UI: `uv run derot-ui`
 - Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--dry-run]`
 - Build the app: `./scripts/build_app.sh` → `dist/AlachAstroSoft.app` + zip (builds in `.venv-build`, runs `--selftest` in a clean env)
@@ -144,6 +149,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [x] Phase 3 — Image derotation (2026-11-28; parity or better vs WinJUPOS, no seams/ghosts, see docs/validation/phase-3.md)
 - [ ] Phase 4 — Video measurement & derotation — ON HOLD (owner, 2026-11-28): do Phase 5 first, then come back; needs a real ASICap SER capture
 - [x] Phase 5 — Bulk & packaging (2026-11-28; `derot night`, Night tab, presets, AlachAstroSoft.app with clean-env self-test, see docs/validation/phase-5.md)
+- [x] Extras (2026-11-28): frame selection + sharpness scores, zoom in all previews, post-processing (Process tab, `derot process`, recipes, NASA palettes), see docs/validation/postprocess.md
 
 ## Decisions log
 - 2026-11-28: Python + PySide6 + typer chosen for speed of development and mature scientific libraries.
@@ -181,3 +187,11 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-28: Orientation order: derot.toml → moons (≥2, or 1 tight match on a top-3 bright spot) →
   Saturn globe shadow on the rings → sunlit side; every frame votes and the whole session gets one
   orientation; a single frame overrides only with ≥2 matching moons.
+- 2026-11-28: Post-processing lives in core/postprocess (ops → recipe → run). Fixed step order; every
+  step manual or Auto (from noise, limb-profile seeing and SNR). Palettes are colour-by-brightness-rank
+  tables from NASA true-colour images; downloaded originals stay in out/references/, only palettes.json is committed.
+- 2026-11-28: Frame sharpness = DoG band-pass RMS / disc brightness, relative to the night's best;
+  stacking weight = fit quality × sharpness; default selection drops < 0.5 and frames flagged for review.
+- 2026-11-28: UI background work uses ui/worker.py (QThread subclass, no Qt parent, kept alive in a
+  module set, gc.collect() in the GUI thread before each job). Never moveToThread worker QObjects and
+  never name a signal `event` (it shadows QObject.event).

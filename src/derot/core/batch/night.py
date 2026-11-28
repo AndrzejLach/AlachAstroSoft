@@ -276,6 +276,12 @@ def process_night(
                             path.unlink()
                             path = path.with_suffix(".png")
                         entry["outputs"].append(str(path))
+                        if preset.postprocess:
+                            from derot.core.postprocess.run import load_recipe, process_file
+
+                            process_file(
+                                path, load_recipe(preset.postprocess), png="png" in preset.formats
+                            )
                         say(
                             kind="progress",
                             group=g.key,

@@ -13,6 +13,7 @@ if not any(p[0].endswith("de440s.bsp") for p in kernel_files):
 datas = (
     kernel_files
     + [(str(p), "derot/ui/fonts") for p in (ROOT / "src/derot/ui/fonts").iterdir()]
+    + collect_data_files("derot", includes=["**/*.json"])
     + collect_data_files("skyfield")
     + collect_data_files("astropy")
     + collect_data_files("erfa")

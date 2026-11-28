@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QThread, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QThread, Signal
 from PySide6.QtGui import (
     QColor,
     QKeyEvent,
@@ -40,6 +40,7 @@ from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, si
 from derot.core.measure.review import to_display
 from derot.core.measure.session import SessionSettings
 from derot.ui.theme import Tokens, current_tokens
+from derot.ui.worker import start_job
 from derot.ui.zoomview import ZoomView, zoom_bar
 
 HELP = (
@@ -49,19 +50,10 @@ HELP = (
 )
 
 
-class _Worker(QObject):
-    progress = Signal(str)
-    finished = Signal(object)
-
-    def __init__(self, files: list[Path]) -> None:
-        super().__init__()
-        self.files = files
-
-    def run(self) -> None:
-        settings = SessionSettings.load(self.files[0].parent)
-        jobs, _bad = make_jobs(self.files, settings.planet, guess_planet)
-        res = measure_session(jobs, settings, progress=self.progress.emit)
-        self.finished.emit(res)
+def measure_files(files: list[Path], progress: Any = None) -> Any:
+    settings = SessionSettings.load(files[0].parent)
+    jobs, _bad = make_jobs(files, settings.planet, guess_planet)
+    return measure_session(jobs, settings, progress=progress)
 
 
 class OverlayView(ZoomView):
@@ -362,20 +354,20 @@ class MeasureWidget(QWidget):
         if not self.files or self._thread is not None:
             return
         self.auto_btn.setEnabled(False)
-        self._thread = QThread(self)
-        self.worker = _Worker(self.files)
-        self.worker.moveToThread(self._thread)
-        self._thread.started.connect(self.worker.run)
-        self.worker.progress.connect(self.status.setText)
-        self.worker.finished.connect(self._done)
-        self._thread.start()
+        files = list(self.files)
+        self._thread = start_job(
+            self,
+            lambda job: measure_files(files, job.progress.emit),
+            self._done,
+            self.status.setText,
+        )
 
     def _done(self, res: Any) -> None:
-        assert self._thread is not None
-        self._thread.quit()
-        self._thread.wait()
         self._thread = None
         self.auto_btn.setEnabled(True)
+        if isinstance(res, Exception):
+            self.status.setText(f"Failed: {res}")
+            return
         self.scale = res.px_per_arcsec
         for p, m in res.measurements.items():
             self.meas[p] = m

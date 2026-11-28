@@ -1,0 +1,205 @@
+"""Post-processing, frame selection and sharpness: synthetic checks with known answers."""
+
+from __future__ import annotations
+
+import math
+import tomllib
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+from astropy.time import Time
+
+from derot.core.ephem import kernels
+from derot.core.ephem.bodies import Planet
+from derot.core.measure.model import Measurement
+from derot.core.postprocess import ops
+from derot.core.postprocess.palette import builtin_palettes, match_palette
+from derot.core.postprocess.recipe import BUILTINS, Recipe, apply, builtin, resolve
+
+try:
+    kernels.load_planetary()
+    HAVE_KERNELS = True
+except kernels.KernelMissing:
+    HAVE_KERNELS = False
+needs_kernels = pytest.mark.skipif(not HAVE_KERNELS, reason="kernels missing")
+
+
+def planet_image(n: int = 200, r: float = 60.0, seed: int = 0) -> np.ndarray:
+    """Banded colour disc on black, 0..1 float32."""
+    rng = np.random.default_rng(seed)
+    ys, xs = np.mgrid[0:n, 0:n].astype(np.float32)
+    d = np.hypot(xs - n / 2, ys - n / 2) / r
+    disc = (d < 1).astype(np.float32) * np.sqrt(np.clip(1 - d**2, 0, 1)) ** 0.4
+    bands = 0.85 + 0.15 * np.sin((ys - n / 2) / r * 9.0)
+    spots = sum(
+        np.exp(-((xs - x) ** 2 + (ys - y) ** 2) / 8.0) * 0.2
+        for x, y in rng.uniform(n / 2 - r / 2, n / 2 + r / 2, (6, 2))
+    )
+    lum = disc * (bands - spots)
+    img = np.stack([lum * 0.9, lum * 0.8, lum * 0.6], axis=-1)
+    return np.clip(img * 0.8, 0, 1).astype(np.float32)
+
+
+# --- operations -------------------------------------------------------------------------------
+
+
+def test_atrous_reconstructs_exactly() -> None:
+    a = planet_image()[..., 1]
+    layers, res = ops.atrous(a, 6)
+    assert np.allclose(sum(layers) + res, a, atol=1e-5)
+    assert np.allclose(ops.wavelet_sharpen(a, [1.0] * 6), a, atol=1e-5)  # gain 1 = unchanged
+
+
+def test_deconvolution_restores_a_blurred_image() -> None:
+    truth = planet_image()
+    blurred = np.stack([cv2.GaussianBlur(truth[..., c], (0, 0), 1.8) for c in range(3)], -1)
+    out = ops.richardson_lucy(blurred, 1.8, iterations=25)
+    err_b = np.mean((blurred - truth) ** 2)
+    err_d = np.mean((out - truth) ** 2)
+    assert err_d < 0.6 * err_b
+
+
+def test_deringing_removes_the_halo_outside_the_limb() -> None:
+    img = cv2.GaussianBlur(planet_image(), (0, 0), 1.5)
+    mask = ops.planet_mask(img)
+    sharp = ops.wavelet_sharpen(img, [1.0, 3.0, 3.0, 2.0, 1.0, 1.0])
+    ys, xs = np.mgrid[0:200, 0:200]
+    rim = (np.hypot(xs - 100, ys - 100) > 61) & (np.hypot(xs - 100, ys - 100) < 66)
+    halo_before = float(np.min(ops.luminance(sharp)[rim]))
+    fixed = ops.dering(img, sharp, mask, 1.0, 3.0)
+    halo_after = float(np.min(ops.luminance(fixed)[rim]))
+    assert halo_before < -0.01  # sharpening dug a dark ring into the sky
+    assert halo_after > halo_before + 0.8 * abs(halo_before)
+
+
+def test_channel_alignment_recovers_a_known_shift() -> None:
+    img = planet_image()
+    shifted = img.copy()
+    mat = np.float32([[1, 0, 1.3], [0, 1, -0.7]])
+    shifted[..., 0] = cv2.warpAffine(img[..., 0], mat, (200, 200), flags=cv2.INTER_CUBIC)
+    sh = ops.channel_shifts(shifted, ops.planet_mask(shifted))
+    assert sh[0] == pytest.approx((1.3, -0.7), abs=0.1)
+    fixed = ops.align_channels(shifted, sh)
+    assert (
+        np.abs(fixed[..., 0] - img[..., 0]).mean()
+        < 0.2 * np.abs(shifted[..., 0] - img[..., 0]).mean()
+    )
+
+
+def test_levels_and_local_contrast() -> None:
+    img = planet_image()
+    lv = ops.levels(img, 0.05, 0.6, gamma=1.0)
+    assert lv.max() <= 1 and lv[0, 0].max() == 0.0
+    mask = ops.globe_mask(img, None)
+    lc = ops.local_contrast(img, 1.0, 15.0, mask)
+    inside = mask > 0.9
+    assert np.std(ops.luminance(lc)[inside]) > 1.1 * np.std(ops.luminance(img)[inside])
+    # colour ratios kept (luminance-only boost)
+    r0 = img[..., 0][inside] / (img[..., 2][inside] + 1e-6)
+    r1 = lc[..., 0][inside] / (lc[..., 2][inside] + 1e-6)
+    assert np.median(np.abs(r1 - r0)) < 0.02
+
+
+def test_palette_matching_reaches_the_reference_colour() -> None:
+    pals = builtin_palettes()
+    assert {"jupiter", "saturn", "mars", "venus", "uranus", "neptune"} <= set(pals)
+    img = planet_image()
+    grey = np.repeat(ops.luminance(img)[..., None], 3, axis=2)
+    mask = ops.globe_mask(grey, None)
+    out = match_palette(grey, mask, pals["uranus"], strength=1.0)
+    lab = cv2.cvtColor(out, cv2.COLOR_RGB2Lab)
+    sel = mask > 0.9
+    target = np.median(np.array(pals["uranus"]["levels"])[:, 1:], axis=0)
+    got = np.array([np.median(lab[..., 1][sel]), np.median(lab[..., 2][sel])])
+    assert np.abs(got - target).max() < 4.0  # within a few Lab units of Uranus' cyan
+
+
+def test_recipe_round_trip_and_builtins(tmp_path: Path) -> None:
+    r = builtin("jupiter-detail")
+    p = r.save(tmp_path / "r.json")
+    back = Recipe.load(p)
+    assert back.to_dict() == r.to_dict()
+    assert set(BUILTINS) == {"auto", "gentle", "saturn-belts", "jupiter-detail"}
+    with pytest.raises(ValueError):
+        builtin("nope")
+    man = r.manual()
+    assert not any(getattr(man, s).auto for s in ("deconv", "levels", "color"))
+
+
+def test_auto_recipe_on_any_image_without_measurement() -> None:
+    img = cv2.GaussianBlur(planet_image(), (0, 0), 1.5)
+    rec, facts = resolve(Recipe(), img, None, Planet.JUPITER)
+    assert facts["snr"] > 1 and math.isfinite(rec.deconv.sigma)
+    out = apply(rec, img, None, Planet.JUPITER)
+    assert out.shape == img.shape and 0.0 <= float(out.min()) and float(out.max()) <= 1.0
+
+    def detail(a):
+        return float(np.std(ops.luminance(a) - cv2.GaussianBlur(ops.luminance(a), (0, 0), 2)))
+
+    assert detail(out) > 1.5 * detail(img)
+
+
+def test_process_cli(tmp_path: Path) -> None:
+    import tifffile
+    from typer.testing import CliRunner
+
+    from derot.cli.main import app
+
+    tifffile.imwrite(tmp_path / "x-Jupiter.tif", ops.from_float(planet_image()), photometric="rgb")
+    r = CliRunner().invoke(app, ["process", str(tmp_path), "--recipe", "gentle", "--png"])
+    assert r.exit_code == 0, r.output
+    assert (tmp_path / "x-Jupiter_proc.tif").exists() and (tmp_path / "x-Jupiter_proc.png").exists()
+    meta = (tmp_path / "x-Jupiter_proc.tif.process.json").read_text()
+    assert '"deconv"' in meta and '"facts"' in meta
+
+
+# --- frame selection & sharpness -----------------------------------------------------------------
+
+
+def _meas(t: Time) -> Measurement:
+    return Measurement(Planet.JUPITER, t, "x", 100, 100, 60, 0.0, False, 0.065, 10.0)
+
+
+@needs_kernels
+def test_sharpness_ranks_blurred_frames_lower() -> None:
+    from derot.core.measure.sharpness import sharpness
+
+    img = planet_image(seed=3)
+    m = _meas(Time("2026-11-08T20:00:00", scale="utc"))
+    sharp = sharpness(ops.from_float(img), m)
+    soft = sharpness(ops.from_float(cv2.GaussianBlur(img, (0, 0), 2.0)), m)
+    assert sharp > 1.2 * soft > 0
+
+
+def test_frame_selection_rules_and_storage(tmp_path: Path) -> None:
+    from derot.core.derotate.session import (
+        FrameSelection,
+        MeasuredImage,
+        apply_selection,
+        choose_frames,
+    )
+
+    (tmp_path / "derot.toml").write_text("mirrored = true\n[site]\nlat = 54.5\nlon = 18.5\n")
+    t0 = Time("2026-11-08T20:00:00", scale="utc")
+    imgs = []
+    for k, s in enumerate((1.0, 0.9, 0.3, 0.8)):
+        m = _meas(t0 + k * 120 / 86400)
+        m.fit["sharpness_raw"] = s
+        m.needs_review = k == 3
+        imgs.append(MeasuredImage(tmp_path / f"2026-11-08-200{2 * k}_0-Jupiter.tif", m))
+    sel = FrameSelection()
+    apply_selection(imgs, sel)
+    assert [mi.selected for mi in imgs] == [True, True, False, False]  # soft, flagged
+    sel.include = ["2006_0"]
+    sel.exclude = ["2002_0"]
+    apply_selection(imgs, sel)
+    assert [mi.selected for mi in imgs] == [True, False, False, True]
+    assert imgs[0].meas.fit["weight"] == pytest.approx(imgs[0].meas.quality or 0.7)
+    sel.save(tmp_path)
+    raw = tomllib.loads((tmp_path / "derot.toml").read_text())
+    assert raw["mirrored"] is True and raw["site"]["lat"] == 54.5  # other settings kept
+    assert FrameSelection.load(tmp_path).exclude == ["2002_0"]
+    chosen = choose_frames(imgs, t0 + 180 / 86400, count=10)
+    assert [mi.tag for mi in chosen] == ["2000_0", "2006_0"]

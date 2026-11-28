@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 from astropy.time import Time
-from PySide6.QtCore import QObject, QRectF, Qt, QThread, Signal
+from PySide6.QtCore import QRectF, Qt, QThread
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -37,22 +37,8 @@ from derot.core.derotate.session import (
 from derot.core.ephem.rotation import default_systems
 from derot.core.io.images import read_image
 from derot.core.measure.review import to_display
+from derot.ui.worker import start_job
 from derot.ui.zoomview import ZoomView, zoom_bar
-
-
-class _Job(QObject):
-    done = Signal(object)
-    progress = Signal(str)
-
-    def __init__(self, fn: Any) -> None:
-        super().__init__()
-        self.fn = fn
-
-    def run(self) -> None:
-        try:
-            self.done.emit(self.fn(self.progress.emit))
-        except Exception as exc:  # report any failure in the UI
-            self.done.emit(exc)
 
 
 class DerotateWidget(QWidget):
@@ -252,21 +238,13 @@ class DerotateWidget(QWidget):
     def _run(self, fn: Any, done: Any) -> None:
         if self._thread is not None:
             return
-        self._thread = QThread(self)
-        self._job = _Job(fn)
-        self._job.moveToThread(self._thread)
-        self._thread.started.connect(self._job.run)
-        self._job.progress.connect(self.status.setText)
         self._pending = done
-        # bound method of this (GUI-thread) widget -> queued call on the GUI thread
-        self._job.done.connect(self._finish)
-        self._thread.start()
+        self._thread = start_job(
+            self, lambda job: fn(job.progress.emit), self._finish, self.status.setText
+        )
 
     def _finish(self, result: Any) -> None:
         done = self._pending
-        assert self._thread is not None
-        self._thread.quit()
-        self._thread.wait()
         self._thread = None
         if isinstance(result, Exception):
             self.status.setText(f"Failed: {result}")

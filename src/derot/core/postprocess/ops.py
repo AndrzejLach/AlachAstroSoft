@@ -1,0 +1,345 @@
+"""Post-processing operations on planet images (float32, 0..1, H x W or H x W x 3 RGB).
+
+Everything here works on any image; when a Measurement is available the planet mask is exact
+(limb ellipse, Saturn's rings), otherwise it is found by thresholding.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+from scipy import ndimage
+
+from derot.core.ephem.bodies import Planet
+from derot.core.measure.model import Measurement
+
+F32 = NDArray[np.float32]
+
+# --- conversion & masks ------------------------------------------------------------------------
+
+
+def to_float(data: NDArray[Any]) -> tuple[F32, float]:
+    """uint8/uint16/float -> float32 0..1, plus the scale to convert back."""
+    if data.dtype == np.uint8:
+        return (data.astype(np.float32) / 255.0), 255.0
+    if data.dtype == np.uint16:
+        return (data.astype(np.float32) / 65535.0), 65535.0
+    a = data.astype(np.float32)
+    top = float(a.max()) if a.size else 1.0
+    return (a / top if top > 0 else a), top
+
+
+def from_float(img: F32, scale: float = 65535.0) -> NDArray[Any]:
+    out = np.clip(img, 0.0, 1.0) * scale
+    return out.round().astype(np.uint16 if scale > 255 else np.uint8)
+
+
+def luminance(img: F32) -> F32:
+    if img.ndim == 2:
+        return img
+    out: F32 = (0.2126 * img[..., 0] + 0.7152 * img[..., 1] + 0.0722 * img[..., 2]).astype(
+        np.float32
+    )
+    return out
+
+
+def planet_mask(
+    img: F32, m: Measurement | None = None, rings: bool = True, inner: bool = False
+) -> F32:
+    """Soft mask (0..1) of the planet (globe, plus Saturn's rings when rings=True).
+    inner=True fades to 0 just inside the limb (0.95-0.99 R), for operations that must not
+    touch the sky (sharpening)."""
+    h, w = img.shape[:2]
+    if m is not None:
+        ys, xs = np.mgrid[0:h, 0:w].astype(float)
+        px, py = m.image_to_planet(xs, ys)
+        r = np.sqrt(px**2 + (py / (1 - m.apparent_flattening)) ** 2)
+        globe = np.clip((0.99 - r) / 0.04, 0, 1) if inner else np.clip((1.02 - r) / 0.04, 0, 1)
+        out = globe
+        if rings and m.target is Planet.SATURN:
+            from derot.core.ephem.geometry import planet_geometry
+            from derot.core.ephem.rings import saturn_rings
+
+            rg = saturn_rings(planet_geometry(Planet.SATURN, m.time))
+            sb = max(abs(math.sin(math.radians(rg.b_earth_deg))), 1e-3)
+            rho = np.sqrt(px**2 + (py / sb) ** 2)
+            pad = -0.02 if inner else 0.03
+            ring = (
+                (rho > rg.edges[0].semi_major_radii - pad)
+                & (rho < rg.edges[-1].semi_major_radii + pad)
+            ).astype(np.float32)
+            if inner:
+                ring = ndimage.gaussian_filter(ring, 1.0)
+            out = np.maximum(globe, ring)
+        return np.asarray(out, dtype=np.float32)
+    lum = ndimage.gaussian_filter(luminance(img), 2.0)
+    thr = 0.5 * (float(np.median(lum)) + float(np.percentile(lum, 99.5)))
+    hard = lum > thr * 0.6
+    lab, n = ndimage.label(hard)
+    if n:
+        sizes = ndimage.sum_labels(hard, lab, range(1, n + 1))
+        hard = lab == (1 + int(np.argmax(sizes)))
+    if inner:
+        hard = ndimage.binary_erosion(hard, iterations=3)
+    soft = ndimage.gaussian_filter(hard.astype(np.float32), 2.0)
+    return np.asarray(np.clip(soft * 1.5, 0, 1), dtype=np.float32)
+
+
+def globe_mask(img: F32, m: Measurement | None) -> F32:
+    return planet_mask(img, m, rings=False)
+
+
+# --- à-trous wavelets (B3 spline), the RegiStax-style layers ------------------------------------
+
+_B3 = np.array([1, 4, 6, 4, 1], dtype=np.float32) / 16.0
+
+
+def _atrous_smooth(a: F32, level: int) -> F32:
+    step = 2**level
+    k = np.zeros(4 * step + 1, dtype=np.float32)
+    k[::step] = _B3
+    out = cv2.sepFilter2D(a, -1, k, k, borderType=cv2.BORDER_REFLECT)
+    return np.asarray(out, dtype=np.float32)
+
+
+def atrous(a: F32, levels: int = 6) -> tuple[list[F32], F32]:
+    """Decompose a 2-D image into detail layers (fine -> coarse) and a residual."""
+    layers, cur = [], a.astype(np.float32)
+    for i in range(levels):
+        sm = _atrous_smooth(cur, i)
+        layers.append((cur - sm).astype(np.float32))
+        cur = sm
+    return layers, cur
+
+
+def _per_channel(img: F32, fn: Any) -> F32:
+    if img.ndim == 2:
+        return np.asarray(fn(img), dtype=np.float32)
+    return np.stack([fn(img[..., c]) for c in range(img.shape[2])], axis=-1).astype(np.float32)
+
+
+def layer_noise(a: F32, levels: int = 6, region: NDArray[Any] | None = None) -> list[float]:
+    """Noise sigma per wavelet layer: MAD of the finest layer (inside ``region`` if given, else
+    where the image has signal - a stacked sky can be perfectly black), scaled per layer."""
+    layers, _ = atrous(a, levels)
+    sel = region if region is not None else a > (0.05 * float(np.percentile(a, 99.5)))
+    vals = np.abs(layers[0][sel]) if np.count_nonzero(sel) > 100 else np.abs(layers[0]).ravel()
+    s1 = max(float(np.median(vals)) / 0.6745, 1e-6)
+    # theoretical decay of white noise through the B3 à-trous filter bank
+    decay = [1.0, 0.27, 0.12, 0.058, 0.029, 0.015, 0.008]
+    return [s1 * decay[min(i, 6)] / decay[0] for i in range(levels)]
+
+
+def wavelet_sharpen(
+    img: F32, gains: list[float], thresholds: list[float] | None = None, mask: F32 | None = None
+) -> F32:
+    """Multiply each detail layer by its gain after soft-thresholding at k x its noise level.
+    Gains of 1 leave the image unchanged; mask (0..1) limits the effect to the planet."""
+    n = len(gains)
+    thr = thresholds or [0.0] * n
+
+    def one(a: F32) -> F32:
+        layers, res = atrous(a, n)
+        noise = layer_noise(a, n)
+        out = res.copy()
+        for i, d in enumerate(layers):
+            t = thr[i] * noise[i]
+            if t > 0:
+                d = np.sign(d) * np.maximum(np.abs(d) - t, 0.0)
+            out += gains[i] * d
+        return out.astype(np.float32)
+
+    sharp = _per_channel(img, one)
+    if mask is not None:
+        mm = mask[..., None] if img.ndim == 3 else mask
+        sharp = img + (sharp - img) * mm
+    return sharp.astype(np.float32)
+
+
+def denoise(img: F32, strength: float, levels: int = 3, mask: F32 | None = None) -> F32:
+    """Soft-threshold the finest wavelet layers at strength x their noise level."""
+    if strength <= 0:
+        return img
+    gains = [1.0] * levels
+    return wavelet_sharpen(img, gains, [strength] * levels, mask)
+
+
+# --- deconvolution --------------------------------------------------------------------------------
+
+
+def gaussian_psf(sigma: float) -> F32:
+    r = max(3, math.ceil(4 * sigma))
+    ax = np.arange(-r, r + 1, dtype=np.float32)
+    g = np.exp(-(ax[:, None] ** 2 + ax[None, :] ** 2) / (2 * sigma**2))
+    out: F32 = (g / g.sum()).astype(np.float32)
+    return out
+
+
+def richardson_lucy(
+    img: F32, sigma: float, iterations: int = 20, damping: float = 0.0, mask: F32 | None = None
+) -> F32:
+    """Richardson-Lucy deconvolution with a Gaussian PSF (sigma px). ``damping`` (0..1) blends
+    each update back toward the previous estimate where the residual is within noise, which
+    keeps noise from growing."""
+    if sigma <= 0.2 or iterations <= 0:
+        return img
+    psf = gaussian_psf(sigma)
+
+    def conv(a: F32) -> F32:
+        return np.asarray(cv2.filter2D(a, -1, psf, borderType=cv2.BORDER_REFLECT), dtype=np.float32)
+
+    def one(a: F32) -> F32:
+        obs = np.clip(a, 1e-6, None).astype(np.float32)
+        est = obs.copy()
+        for _ in range(iterations):
+            ratio = obs / np.clip(conv(est), 1e-6, None)
+            new = est * conv(ratio)
+            if damping > 0:
+                new = est + (new - est) * (1.0 - damping)
+            est = np.clip(new, 0.0, 2.0).astype(np.float32)
+        return est
+
+    out = _per_channel(img, one)
+    if mask is not None:
+        mm = mask[..., None] if img.ndim == 3 else mask
+        out = img + (out - img) * mm
+    return out.astype(np.float32)
+
+
+# --- deringing ------------------------------------------------------------------------------------
+
+
+def dering(
+    original: F32, processed: F32, mask: F32, strength: float = 1.0, width_px: float = 3.0
+) -> F32:
+    """Remove halos that sharpening creates along the limb and ring edges: near edges of the
+    planet mask the processed value is clamped to the local min/max of the original."""
+    if strength <= 0:
+        return processed
+    k = 3  # tight window: the local range of the original, so no new over/undershoot
+    lo = _per_channel(
+        original, lambda a: np.asarray(ndimage.minimum_filter(a, size=k), dtype=np.float32)
+    )
+    hi = _per_channel(
+        original, lambda a: np.asarray(ndimage.maximum_filter(a, size=k), dtype=np.float32)
+    )
+    clamped = np.clip(processed, lo, hi)
+    edge = np.abs(ndimage.gaussian_filter(mask, 1.0) - 0.5) < 0.49
+    zone = ndimage.binary_dilation(edge, iterations=math.ceil(width_px) + 1).astype(np.float32)
+    zone = ndimage.gaussian_filter(zone, width_px / 2) * strength
+    zone = np.clip(zone, 0, 1)
+    zz = zone[..., None] if processed.ndim == 3 else zone
+    return np.asarray(processed * (1 - zz) + clamped * zz, dtype=np.float32)
+
+
+# --- tone -----------------------------------------------------------------------------------------
+
+
+def levels(
+    img: F32,
+    black: float,
+    white: float,
+    gamma: float = 1.0,
+    brightness: float = 0.0,
+    contrast: float = 0.0,
+) -> F32:
+    """black/white points (0..1), gamma (>1 brightens mid-tones), brightness/contrast (-1..1)."""
+    a = (img - black) / max(white - black, 1e-6)
+    a = np.clip(a, 0.0, 1.0) ** (1.0 / max(gamma, 1e-3))
+    if contrast:
+        a = 0.5 + (a - 0.5) * (1.0 + contrast)
+    a = a + brightness
+    return np.asarray(np.clip(a, 0.0, 1.0), dtype=np.float32)
+
+
+def local_contrast(img: F32, strength: float, radius_px: float, mask: F32 | None = None) -> F32:
+    """Boost local contrast of luminance only (colour untouched), e.g. to bring out belts:
+    L' = L + strength x (L - blur(L, radius)), applied inside the mask."""
+    if strength <= 0:
+        return img
+    lum = luminance(img)
+    base = cv2.GaussianBlur(lum, (0, 0), radius_px)
+    new = lum + strength * (lum - base)
+    if mask is not None:
+        new = lum + (new - lum) * mask
+    if img.ndim == 2:
+        return np.clip(new, 0, 1).astype(np.float32)
+    ratio = (np.clip(new, 0, None) + 1e-4) / (lum + 1e-4)
+    return np.clip(img * ratio[..., None], 0, 1).astype(np.float32)
+
+
+# --- colour ---------------------------------------------------------------------------------------
+
+
+def channel_shifts(img: F32, mask: F32 | None = None) -> list[tuple[float, float]]:
+    """Sub-pixel shift (dx, dy) of R and B relative to G by phase correlation.
+
+    The channels are windowed only (Hanning); multiplying them by the same planet mask would
+    add an identical, unshifted edge to both and bias the shift toward zero. ``mask`` is used
+    only to crop a box around the planet.
+    """
+    if img.ndim != 3:
+        return []
+    sub = img
+    if mask is not None and (mask > 0.5).any():
+        ys, xs = np.nonzero(mask > 0.5)
+        pad = 12
+        y0, y1 = max(0, ys.min() - pad), min(img.shape[0], ys.max() + pad)
+        x0, x1 = max(0, xs.min() - pad), min(img.shape[1], xs.max() + pad)
+        sub = img[y0:y1, x0:x1]
+    win = cv2.createHanningWindow((sub.shape[1], sub.shape[0]), cv2.CV_32F)
+    g = np.ascontiguousarray(sub[..., 1] * win, dtype=np.float32)
+    out = []
+    for c in (0, 2):
+        (dx, dy), _ = cv2.phaseCorrelate(
+            g, np.ascontiguousarray(sub[..., c] * win, dtype=np.float32)
+        )
+        out.append((float(dx), float(dy)))
+    return out
+
+
+def align_channels(img: F32, shifts: list[tuple[float, float]]) -> F32:
+    if img.ndim != 3 or not shifts:
+        return img
+    out = img.copy()
+    for c, (dx, dy) in zip((0, 2), shifts, strict=True):
+        mat = np.array([[1, 0, -dx], [0, 1, -dy]], dtype=np.float32)
+        out[..., c] = cv2.warpAffine(
+            img[..., c],
+            mat,
+            (img.shape[1], img.shape[0]),
+            flags=cv2.INTER_CUBIC,
+            borderMode=cv2.BORDER_REFLECT,
+        )
+    return out
+
+
+def white_balance(img: F32, gains: tuple[float, float, float]) -> F32:
+    if img.ndim != 3:
+        return img
+    return np.clip(img * np.array(gains, dtype=np.float32), 0, 1).astype(np.float32)
+
+
+def gray_world_gains(img: F32, mask: F32) -> tuple[float, float, float]:
+    if img.ndim != 3:
+        return (1.0, 1.0, 1.0)
+    sel = mask > 0.5
+    means = [float(np.median(img[..., c][sel])) for c in range(3)]
+    g = means[1]
+    return tuple(g / m if m > 0 else 1.0 for m in means)  # type: ignore[return-value]
+
+
+def saturation_hue(img: F32, saturation: float = 1.0, hue_deg: float = 0.0) -> F32:
+    if img.ndim != 3 or (saturation == 1.0 and hue_deg == 0.0):
+        return img
+    lab = cv2.cvtColor(np.clip(img, 0, 1).astype(np.float32), cv2.COLOR_RGB2Lab)
+    a, b = lab[..., 1], lab[..., 2]
+    if hue_deg:
+        t = math.radians(hue_deg)
+        a, b = a * math.cos(t) - b * math.sin(t), a * math.sin(t) + b * math.cos(t)
+    lab[..., 1], lab[..., 2] = a * saturation, b * saturation
+    return np.clip(cv2.cvtColor(lab, cv2.COLOR_Lab2RGB), 0, 1).astype(np.float32)
