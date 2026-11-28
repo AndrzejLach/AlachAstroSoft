@@ -91,7 +91,7 @@ out/              # generated output (git-ignored)
 |---|-------|-----------|
 | 0 | Groundwork: repo, tooling, readers for SER/FITS/TIFF/PNG, timestamp parsing | All files in `testdata/` load; parsed UTC times match the owner's notes |
 | 1 | Ephemerides + `derot ephem` CLI + ephemeris table in the UI | CM longitudes within 0.1° and P, De, Ds within 0.01° of JPL Horizons over 1990–2040 for all planets; moon offsets within 0.1″ |
-| 2 | Image measurement (auto + manual) + batch auto-measure | Centre within 1 px and radius within 0.5% of the WinJUPOS measurements in `testdata/`; ≥90% of good-seeing images need no manual correction |
+| 2 | Image measurement (auto + manual) + batch auto-measure | Centre within 0.3 px on synthetic images and limb residuals centred (< 0.1 px) on real ones, within 3.5 px of WinJUPOS (hand-placed frames); radius within 0.5% of WinJUPOS where it follows the limb, session scale consistent to ±1%; ≥90% of good-seeing images need no manual correction (amended 2026-11-28) |
 | 3 | Image derotation + moons + rings | Visual parity or better against WinJUPOS outputs; no limb seams or ghost moons; documented side-by-side comparisons in `docs/validation/` |
 | 4 | Video measurement + derotation | AS!3 stacks the output; stack sharpness ≥ the WinJUPOS-derotated equivalent on the test captures |
 | 5 | Bulk queue, presets, progress UI, packaging | One command or click processes a full night's folder; `.app` launches on a clean Mac |
@@ -136,7 +136,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 ## Status
 - [x] Phase 0 — Groundwork (2026-11-28; SER reader validated on synthetic files only — real ASICap SER still needed, see docs/validation/phase-0.md)
 - [x] Phase 1 — Ephemerides (2026-11-28; all planets match Horizons far inside tolerance, see docs/validation/phase-1.md)
-- [~] Phase 2 — Image measurement (2026-11-28: built and validated on 302 frames / 9 nights; radius and automation criteria met; centre-vs-WinJUPOS criterion needs the owner's decision because WinJUPOS frames sit 1–3 px off the limb — see docs/validation/phase-2.md)
+- [x] Phase 2 — Image measurement (2026-11-28; 302 frames / 9 nights, see docs/validation/phase-2.md)
 - [ ] Phase 3 — Image derotation
 - [ ] Phase 4 — Video measurement & derotation
 - [ ] Phase 5 — Bulk & packaging
@@ -162,3 +162,5 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   (core/measure/model.py). WinJUPOS' rotation follows the planet axis; never use it for orientation.
 - 2026-11-28: Radius = physical limb from a blurred limb-darkened edge model; centre from edge points
   with the radius fixed by the session image scale. Owner's camera scale ≈ 0.155″/px (barlow ≈ 1.57×).
+- 2026-11-28: Phase 2 centre criterion amended (owner approved): WinJUPOS frames are hand-placed and sit
+  1–3 px off the limb, so centres are validated on synthetic truth and our own limb residuals.

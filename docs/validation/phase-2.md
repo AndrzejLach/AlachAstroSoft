@@ -4,8 +4,9 @@
 > Centre within 1 px and radius within 0.5% of the WinJUPOS measurements in `testdata/`;
 > ≥ 90% of good-seeing images need no manual correction.
 
-**Radius and automation: met. Centre vs WinJUPOS: not met as written, because the WinJUPOS
-frames themselves sit 1–3 px off the limb** (evidence below). Proposed amendment at the end.
+**Met under the amended criterion adopted on 2026-11-28** (end of this note). The original
+"centre within 1 px of WinJUPOS" could not be met because the WinJUPOS frames themselves sit
+1–3 px off the limb (evidence below).
 
 ## Test data
 302 measured stacks from 9 nights, linked with `scripts/link_testdata.py` (WinJUPOS `.ims` →
@@ -71,7 +72,7 @@ then votes across the session.
 - Review contact sheets: `out/compare/measure_*.png`
 - 86 tests pass; ruff and mypy (strict on core) clean.
 
-## Proposed amendment to the criterion
+## Amended criterion (adopted by the owner, 2026-11-28)
 Centre: within 0.3 px on synthetic images with known geometry, and our limb residuals centred
 (< 0.1 px) on real images; within 3.5 px of WinJUPOS (documented hand-placement offsets).
 Radius: within 0.5% of WinJUPOS where WinJUPOS follows the limb, and session scale consistent
