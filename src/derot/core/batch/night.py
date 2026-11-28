@@ -126,9 +126,24 @@ def discover(roots: list[Path], preset: Preset) -> tuple[list[Group], list[str]]
                 continue
             by_folder.setdefault(f.parent, []).append(f)
     buckets: dict[tuple[Path, Planet, str], list[StackPair]] = {}
-    for folder, files in by_folder.items():
+    pairings = {
+        folder: pair_stacks(files, conv_suffix(folder)) for folder, files in by_folder.items()
+    }
+    # raw stacks paired from another folder (saturnRaw/ next to saturnConv/) belong to that
+    # folder's session: they are not a session of their own
+    borrowed = {
+        pr.raw
+        for folder, pairing in pairings.items()
+        for pr in pairing.pairs
+        if pr.paired and pr.raw is not None and pr.raw.parent != folder
+    }
+    for folder, pairing in pairings.items():
         suffix = conv_suffix(folder)
-        pairing = pair_stacks(files, suffix)
+        if borrowed and any(pr.raw in borrowed and not pr.paired for pr in pairing.pairs):
+            pairing = pair_stacks([f for f in by_folder[folder] if f not in borrowed], suffix)
+            if not pairing.pairs:
+                notes.append(f"{folder.name}: raw twins of another folder's stacks")
+                continue
         notes += [f"{folder.name}: {n}" for n in pairing.notes]
         for pr in pairing.pairs:
             planet = guess_planet(pr.primary)

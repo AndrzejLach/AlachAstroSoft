@@ -107,6 +107,9 @@ def derotate_cmd(
         raise typer.Exit(1) from exc
     notes: list[str] = []
     images, missing = find_measured(paths, sidecars, conv_suffix_opt, notes)
+    # the folder you name holds the session (outputs, selection), even when the raw twins
+    # live in a sibling folder such as saturnRaw/
+    session_dir = paths[0] if paths[0].is_dir() else paths[0].parent
     for note in notes:
         typer.echo(f"pairing: {note}", err=True)
     rec = None
@@ -116,7 +119,7 @@ def derotate_cmd(
     if images and preset == "recommended":
         from derot.core.recommend.recommender import apply_recommendation, recommend_folder
 
-        _an, rec = recommend_folder(images[0].path.parent)
+        _an, rec = recommend_folder(session_dir)
         unknown = apply_recommendation(images, rec)
         if unknown:
             typer.echo(f"not in the analysis (left out): {', '.join(unknown)}", err=True)
@@ -126,7 +129,7 @@ def derotate_cmd(
         for warn in rec.warnings:
             typer.echo(f"⚠ {warn}", err=True)
     if images and rec is None:
-        folder = images[0].path.parent
+        folder = session_dir
         sel = FrameSelection.load(folder)
         changed = False
         if exclude:
@@ -167,7 +170,7 @@ def derotate_cmd(
             raise typer.Exit(1)
         opts.system = match[0]
     win = parse_step(window).sec / 60.0 if window else None
-    out_dir = out or (images[0].path.parent / "derotated")
+    out_dir = out or (session_dir / "derotated")
     if rolling is not None:
         _rolling(images, rolling, step, opts, out_dir, wanted, recipe, animate, fps)
         return

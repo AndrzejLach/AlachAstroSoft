@@ -244,3 +244,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-28: Rolling batches (owner): consecutive N selected frames, step S, epoch = middle frame time (even N:
   halfway between the two middle frames), skipped frames excluded; outputs in derotated/rolling-N<n>[-s<s>]/.
   Animations (APNG/GIF/WebP via OpenCV imwriteanimation, no new dependency) only from processed frames.
+- 2026-11-28: Raw twins may live in a sibling folder (owner's layout: raw/saturnConv + raw/saturnRaw). Auto-detected only
+  when the sibling's name matches apart from a raw/conv-style word (a looser search grabbed unrelated folders), else
+  `[pairing] raw_dir`. The session is the _conv folder: outputs, derot.toml, analysis stay there; borrowed raw folders
+  are not night groups of their own.

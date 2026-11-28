@@ -8,6 +8,7 @@ both images have identical dimensions; everything else is an orphan, reported by
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,6 +53,7 @@ class StackPair:
 class PairingResult:
     pairs: list[StackPair] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # mismatches and orphans, for the summary
+    twin_dirs: list[Path] = field(default_factory=list)  # other folders raw twins came from
 
     @property
     def orphans(self) -> list[StackPair]:
@@ -103,9 +105,67 @@ def conv_suffix(folder: Path | None, override: str | None = None) -> str:
     return DEFAULT_SUFFIX
 
 
-def pair_stacks(files: list[Path], suffix: str = DEFAULT_SUFFIX) -> PairingResult:
-    """Pair ``<name>.<ext>`` with ``<name><suffix>.<ext>`` in the same folder (any image ext,
-    same ext preferred). Files of different dimensions are not paired."""
+# folders that hold our own outputs, never raw stacks
+_NOT_TWIN_DIRS = {"derotated", "processed", "animation", "derot-night", "logs"}
+# words that tell a raw-stack folder from a sharpened-stack folder (saturnRaw / saturnConv)
+_TWIN_WORDS = re.compile(
+    r"(unsharpened|sharpened|unsharp|sharp|raw|conv|ws|stacks?|tif+s?|png|fits?)", re.I
+)
+
+
+def _folder_key(name: str) -> str:
+    return re.sub(r"[\s_\-.]+", "", _TWIN_WORDS.sub("", name)).lower()
+
+
+def _raw_dir_setting(folder: Path) -> Path | None:
+    cfg = folder / "derot.toml"
+    if not cfg.exists():
+        return None
+    try:
+        rd = tomllib.loads(cfg.read_text()).get("pairing", {}).get("raw_dir")
+    except (tomllib.TOMLDecodeError, OSError):
+        return None
+    return (folder / rd).resolve() if isinstance(rd, str) and rd else None
+
+
+def twin_dirs(folder: Path, bases: set[str]) -> list[Path]:
+    """Where the raw twins of ``folder``'s sharpened stacks may live besides ``folder``:
+    derot.toml ``[pairing] raw_dir`` (relative to the folder), else a sibling folder whose
+    name is the same apart from a raw/conv-style word (saturnRaw/ next to saturnConv/,
+    raw/ next to conv/) and that holds at least one ``<base>.<ext>``."""
+    explicit = _raw_dir_setting(folder)
+    if explicit is not None:
+        return [explicit] if explicit.is_dir() else []
+    parent = folder.parent
+    if parent == folder or not parent.is_dir():
+        return []
+    out = []
+    try:
+        siblings = sorted(d for d in parent.iterdir() if d.is_dir() and d != folder)
+    except OSError:
+        return []
+    key = _folder_key(folder.name)
+    for d in siblings:
+        if d.name.lower() in _NOT_TWIN_DIRS or d.name.startswith("."):
+            continue
+        if _folder_key(d.name) != key:
+            continue
+        try:
+            names = {f.stem.lower() for f in d.iterdir() if f.suffix.lower() in IMAGE_SUFFIXES}
+        except OSError:
+            continue
+        if names & bases:
+            out.append(d)
+    return out
+
+
+def pair_stacks(
+    files: list[Path], suffix: str = DEFAULT_SUFFIX, raw_dirs: list[Path] | None = None
+) -> PairingResult:
+    """Pair ``<name>.<ext>`` with ``<name><suffix>.<ext>`` (any image ext, same ext preferred).
+    The raw twin is looked for next to the sharpened stack first, then in ``raw_dirs`` - by
+    default the folder's ``[pairing] raw_dir`` or sibling folders holding twins (see
+    twin_dirs); pass [] to look only next to it. Files of different dimensions are not paired."""
     out = PairingResult()
     imgs = [f for f in files if f.suffix.lower() in IMAGE_SUFFIXES and not is_derived(f)]
     suf = suffix.lower()
@@ -115,15 +175,35 @@ def pair_stacks(files: list[Path], suffix: str = DEFAULT_SUFFIX) -> PairingResul
     for f in imgs:
         if f not in conv_set:
             raws.setdefault((f.parent, f.stem.lower()), []).append(f)
+    # raw twins in other folders: only those that match a sharpened stack count
+    elsewhere: dict[str, list[Path]] = {}
+    for folder in sorted({c.parent for c in convs}):
+        bases = {
+            c.stem[: -len(suffix)].lower()
+            for c in convs
+            if c.parent == folder and (folder, c.stem[: -len(suffix)].lower()) not in raws
+        }
+        if not bases:
+            continue
+        dirs = twin_dirs(folder, bases) if raw_dirs is None else raw_dirs
+        for d in dirs:
+            try:
+                found = [f for f in d.iterdir() if f.suffix.lower() in IMAGE_SUFFIXES]
+            except OSError:
+                continue
+            for f in sorted(found):
+                if f.stem.lower() in bases and not is_derived(f):
+                    elsewhere.setdefault(f.stem.lower(), []).append(f)
+    out.twin_dirs = sorted({f.parent for fs in elsewhere.values() for f in fs})
     used: set[Path] = set()
     for c in sorted(convs):
         base = c.stem[: -len(suffix)].lower()
-        cands = raws.get((c.parent, base), [])
+        cands = raws.get((c.parent, base), []) or elsewhere.get(base, [])
         cands = sorted(cands, key=lambda r: r.suffix.lower() != c.suffix.lower())
         raw = next((r for r in cands if r not in used), None)
         if raw is None:
             out.pairs.append(StackPair(None, c, image_dims(c)))
-            if raws:  # only worth a note when this folder has raw stacks at all
+            if raws or elsewhere:  # only worth a note when raw stacks exist at all
                 out.notes.append(f"{c.name}: sharpened stack without its raw twin")
             continue
         dc, dr = image_dims(c), image_dims(raw)

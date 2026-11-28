@@ -335,3 +335,74 @@ def test_night_pipeline_derotates_pairs_and_reports_orphans(tmp_path: Path) -> N
     assert any(n.endswith("_derot.tif") for n in names)
     assert any(n.endswith("_derot_preview.tif") for n in names)
     assert sidecar_path(night / "2026-11-08-2040_0-Jupiter.tif").exists()
+
+
+# --- raw twins in a sibling folder (saturnRaw/ next to saturnConv/) -------------------------------
+
+
+def test_raw_twins_found_in_a_sibling_folder(tmp_path: Path) -> None:
+    conv_dir, raw_dir, other = tmp_path / "saturnConv", tmp_path / "saturnRaw", tmp_path / "x"
+    for d in (conv_dir, raw_dir, other):
+        d.mkdir()
+    for k in range(3):
+        _tif(conv_dir / f"s{k}_conv.tif")
+        _tif(raw_dir / f"s{k}.tif")
+    _tif(other / "unrelated.tif")
+    res = pair_stacks(sorted(conv_dir.iterdir()))
+    assert [p.badge for p in res.pairs] == ["raw + conv"] * 3
+    assert all(p.raw is not None and p.raw.parent == raw_dir for p in res.pairs)
+    assert res.twin_dirs == [raw_dir] and not res.notes
+    assert all(
+        p.badge == "conv only" for p in pair_stacks(sorted(conv_dir.iterdir()), raw_dirs=[]).pairs
+    )
+
+
+def test_raw_dir_setting_wins_over_siblings(tmp_path: Path) -> None:
+    conv_dir, a, b = tmp_path / "conv", tmp_path / "rawA", tmp_path / "rawB"
+    for d in (conv_dir, a, b):
+        d.mkdir()
+    _tif(conv_dir / "s_conv.tif")
+    _tif(a / "s.tif")
+    _tif(b / "s.tif")
+    (conv_dir / "derot.toml").write_text('[pairing]\nraw_dir = "../rawB"\n')
+    res = pair_stacks([conv_dir / "s_conv.tif"])
+    assert res.pairs[0].raw == b / "s.tif"
+
+
+def test_night_discovery_does_not_double_count_borrowed_twins(tmp_path: Path) -> None:
+    from derot.core.batch.night import discover
+    from derot.core.batch.presets import BUILTIN
+
+    night = tmp_path / "night"
+    conv_dir, raw_dir = night / "saturnConv", night / "saturnRaw"
+    conv_dir.mkdir(parents=True)
+    raw_dir.mkdir()
+    for k in range(5):
+        stem = f"2026-11-08-20{30 + 2 * k}_0-Saturn_pipp"
+        _tif(conv_dir / f"{stem}_conv.tif")
+        _tif(raw_dir / f"{stem}.tif")
+    groups, notes = discover([night], BUILTIN["single-mid"])
+    assert len(groups) == 1 and groups[0].folder == conv_dir
+    assert sum(p.paired for p in groups[0].stack_pairs()) == 5
+    assert any("raw twins of another folder" in n for n in notes)
+
+
+@needs_kernels
+def test_derotate_writes_both_versions_into_the_named_folder(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from derot.cli.main import app
+
+    conv_dir, raw_dir = tmp_path / "saturnConv", tmp_path / "saturnRaw"
+    conv_dir.mkdir()
+    raw_dir.mkdir()
+    _measured_pairs(conv_dir)  # raw + conv side by side, measured on conv
+    for f in sorted(conv_dir.glob("*-Jupiter.tif")):  # move the raw stacks next door
+        f.rename(raw_dir / f.name)
+    r = CliRunner().invoke(app, ["derotate", str(conv_dir)])
+    assert r.exit_code == 0, r.output
+    out = conv_dir / "derotated"
+    assert (
+        len(list(out.glob("*_derot.tif"))) == 1 and len(list(out.glob("*_derot_preview.tif"))) == 1
+    )
+    assert not (raw_dir / "derotated").exists()
