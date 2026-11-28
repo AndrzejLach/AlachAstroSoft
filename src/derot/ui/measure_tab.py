@@ -9,21 +9,16 @@ from typing import Any
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QThread, Signal
 from PySide6.QtGui import (
     QColor,
-    QImage,
     QKeyEvent,
     QMouseEvent,
     QPainterPath,
     QPen,
-    QPixmap,
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
     QGraphicsPathItem,
-    QGraphicsPixmapItem,
-    QGraphicsScene,
-    QGraphicsView,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -45,10 +40,12 @@ from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, si
 from derot.core.measure.review import to_display
 from derot.core.measure.session import SessionSettings
 from derot.ui.theme import Tokens, current_tokens
+from derot.ui.zoomview import ZoomView, zoom_bar
 
 HELP = (
-    "Drag: move outline · Shift+wheel: radius · wheel: zoom · arrows: nudge "
-    "(Shift: 1 px) · [ ]: rotate · M: mirror · Enter: accept & next"
+    "Drag: move outline · Shift+wheel: radius · wheel: zoom · middle-drag: pan · "
+    "⌘9 fit · ⌘0 100 % · arrows: nudge (Shift: 1 px) · [ ]: rotate · M: mirror · "
+    "Enter: accept & next"
 )
 
 
@@ -67,17 +64,13 @@ class _Worker(QObject):
         self.finished.emit(res)
 
 
-class OverlayView(QGraphicsView):
+class OverlayView(ZoomView):
     changed = Signal()
     accept_next = Signal()
 
     def __init__(self, tokens: Tokens) -> None:
         super().__init__()
         self.t = tokens
-        self.scene_ = QGraphicsScene(self)
-        self.setScene(self.scene_)
-        self.pix = QGraphicsPixmapItem()
-        self.scene_.addItem(self.pix)
         self.limb = QGraphicsPathItem()
         self.guides = QGraphicsPathItem()
         self.pred = QGraphicsPathItem()
@@ -90,39 +83,28 @@ class OverlayView(QGraphicsView):
             pen.setCosmetic(True)
             item.setPen(pen)
             self.scene_.addItem(item)
-        self.setRenderHints(self.renderHints())
-        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.m: Measurement | None = None
         self.px_per_arcsec: float | None = None
         self._drag: QPointF | None = None
 
     def show_image(self, data: Any, m: Measurement | None, scale: float | None) -> None:
         disp = to_display(data)[..., ::-1].copy()  # BGR -> RGB
-        h, w = disp.shape[:2]
-        img = QImage(disp.data, w, h, 3 * w, QImage.Format.Format_RGB888)
-        self.pix.setPixmap(QPixmap.fromImage(img.copy()))
-        self.scene_.setSceneRect(QRectF(0, 0, w, h))
         self.m, self.px_per_arcsec = m, scale
-        self._user_zoom = False
-        self.frame_planet()
+        self.arcsec_per_px = (1.0 / scale) if scale else None
+        self.set_array(disp, self._planet_rect(), keep_view=True)
         self.redraw()
+
+    def _planet_rect(self) -> QRectF | None:
+        m = self.m
+        if m is None:
+            return None
+        r = m.eq_radius_px * (2.6 if m.target is Planet.SATURN else 1.35)
+        return QRectF(m.center_x - r, m.center_y - r, 2 * r, 2 * r)
 
     def frame_planet(self) -> None:
         """Zoom to the planet (and rings), or the whole image if not measured yet."""
-        m = self.m
-        if m is None:
-            self.fitInView(self.scene_.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
-            return
-        r = m.eq_radius_px * (2.6 if m.target is Planet.SATURN else 1.35)
-        self.fitInView(
-            QRectF(m.center_x - r, m.center_y - r, 2 * r, 2 * r), Qt.AspectRatioMode.KeepAspectRatio
-        )
-
-    def resizeEvent(self, e: Any) -> None:
-        super().resizeEvent(e)
-        if not getattr(self, "_user_zoom", False):
-            self.frame_planet()
+        self._fit_rect = self._planet_rect()
+        self.fit()
 
     def redraw(self) -> None:
         m = self.m
@@ -169,9 +151,7 @@ class OverlayView(QGraphicsView):
             self.m.eq_radius_px *= 1.0 + 0.002 * (1 if e.angleDelta().y() > 0 else -1)
             self._edited()
             return
-        f = 1.15 if e.angleDelta().y() > 0 else 1 / 1.15
-        self._user_zoom = True
-        self.scale(f, f)
+        super().wheelEvent(e)
 
     def mousePressEvent(self, e: QMouseEvent) -> None:
         if e.button() == Qt.MouseButton.LeftButton and self.m is not None:
@@ -275,6 +255,9 @@ class MeasureWidget(QWidget):
         lw.setMaximumWidth(360)
 
         self.view = OverlayView(self.t)
+        view_box = QVBoxLayout()
+        view_box.addWidget(zoom_bar(self.view))
+        view_box.addWidget(self.view, 1)
         self.view.changed.connect(self.update_info)
         self.view.accept_next.connect(self.accept_next)
 
@@ -301,7 +284,7 @@ class MeasureWidget(QWidget):
 
         lay = QHBoxLayout(self)
         lay.addWidget(lw)
-        lay.addWidget(self.view, 1)
+        lay.addLayout(view_box, 1)
         lay.addWidget(panel)
 
     # -- data ----------------------------------------------------------------------------

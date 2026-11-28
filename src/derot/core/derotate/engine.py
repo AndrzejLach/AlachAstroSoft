@@ -4,8 +4,8 @@ For every output pixel on the planet's disc at the reference epoch we find the b
 it shows (exact orthographic projection, longitude system S), carry it to every source image's
 epoch (fixed in S, so the planet's rotation is undone), sample the source there and take a
 weighted mean:
-  weight = quality x limb feather (cosine of emission angle in that source) x visibility
-           x (not a moon or moon shadow on the disc)
+  weight = (fit quality x sharpness) x limb feather (emission cosine in that source)
+           x visibility x (not a moon or moon shadow on the disc)
 Each source is brightness-matched to the reference frame before stacking. Everything off the
 disc - sky, moons, Saturn's rings - comes from the reference frame (the source nearest the
 reference epoch), so moons sit at their real positions and cannot ghost. The globe is blended
@@ -317,11 +317,10 @@ def derotate(
         inside = (mapx > 1) & (mapy > 1) & (mapx < fw - 2) & (mapy < fh - 2)
         mu_full = np.zeros(h * w)
         mu_full[on_idx] = mu
-        weight = (
-            (fr.meas.quality if fr.meas.quality is not None else 0.7)
-            * _smoothstep(mu_full, *opts.feather)
-            * inside
-        )
+        base_w = fr.meas.fit.get("weight")  # fit quality x relative sharpness
+        if base_w is None:
+            base_w = fr.meas.quality if fr.meas.quality is not None else 0.7
+        weight = float(base_w) * _smoothstep(mu_full, *opts.feather) * inside
         moons = _moon_mask(fr.meas, (fh, fw), opts.moon_mask_px)
         if moons.any():
             hit = _sample(moons.astype(np.float32), mapx, mapy, (h, w)).ravel() > 0.25

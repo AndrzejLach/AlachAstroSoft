@@ -9,6 +9,8 @@ import typer
 
 from derot.core.derotate.engine import DerotateOptions
 from derot.core.derotate.session import (
+    FrameSelection,
+    apply_selection,
     choose_frames,
     find_measured,
     parse_reference,
@@ -41,12 +43,45 @@ def derotate_cmd(
     out: Annotated[
         Path | None, typer.Option(help="Output folder (default: <folder>/derotated)")
     ] = None,
+    exclude: Annotated[
+        str | None, typer.Option(help="Frames to leave out, e.g. 1956_5,1958_2 (saved per night)")
+    ] = None,
+    include: Annotated[
+        str | None, typer.Option(help="Frames to force in, overriding the auto rule (saved)")
+    ] = None,
+    min_sharpness: Annotated[
+        float | None, typer.Option(help="Auto: leave out frames below this share of the best")
+    ] = None,
+    all_frames: Annotated[
+        bool, typer.Option("--all", help="Use every measured frame (no auto selection)")
+    ] = False,
     sidecars: Annotated[
         Path | None, typer.Option(help="Folder holding the .derot.json files")
     ] = None,
 ) -> None:
     """Derotate and stack measured images to a reference time (WinJUPOS-style derotation)."""
     images, missing = find_measured(paths, sidecars)
+    if images:
+        folder = images[0].path.parent
+        sel = FrameSelection.load(folder)
+        changed = False
+        if exclude:
+            sel.exclude += [x.strip() for x in exclude.split(",") if x.strip()]
+            changed = True
+        if include:
+            sel.include += [x.strip() for x in include.split(",") if x.strip()]
+            changed = True
+        if min_sharpness is not None:
+            sel.min_sharpness = min_sharpness
+            changed = True
+        if changed:
+            sel.save(folder)
+        if all_frames:
+            sel = FrameSelection(min_sharpness=0.0, drop_flagged=False)
+        apply_selection(images, sel)
+        out_of = [mi for mi in images if not mi.selected]
+        if out_of:
+            typer.echo("left out: " + ", ".join(f"{mi.tag} ({mi.why})" for mi in out_of))
     if missing:
         typer.echo(
             f"{len(missing)} images have no measurement (run `derot measure` first)", err=True

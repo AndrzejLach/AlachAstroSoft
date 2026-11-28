@@ -4,7 +4,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QDate, QDateTime, QTime, QTimeZone
+from PySide6.QtCore import QDate, QDateTime, Qt, QTime, QTimeZone
 from PySide6.QtWidgets import QApplication
 
 from derot.core.ephem import kernels
@@ -123,7 +123,13 @@ def test_derotate_tab_preview_and_save(app: QApplication, tmp_path) -> None:
 
     w.preview()
     wait()
-    assert "4 frames" in w.status.text() and not w.pix.pixmap().isNull()
+    assert "4 frames" in w.status.text() and not w.viewer.pix.pixmap().isNull()
+    assert w.frames.rowCount() == 4
+    # untick a frame: saved to derot.toml and used by the next preview
+    w.frames.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
+    assert (tmp_path / "derot.toml").exists() and not w.images[1].selected
+    w.viewer.actual()
+    assert abs(w.viewer.zoom_factor() - 1.0) < 1e-6
     w.save_one()
     wait()
     assert len(list((tmp_path / "derotated").glob("*_derot.tif"))) == 1

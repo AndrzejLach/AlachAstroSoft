@@ -24,7 +24,9 @@ from typing import Any
 from derot.core.batch.presets import Preset
 from derot.core.derotate.engine import DerotateOptions
 from derot.core.derotate.session import (
+    FrameSelection,
     MeasuredImage,
+    apply_selection,
     choose_frames,
     find_measured,
     parse_reference,
@@ -232,6 +234,8 @@ def process_night(
                 entry["px_per_arcsec"] = done[0].fit.get("session_px_per_arcsec")
             if preset.derotate and not (cancel and cancel.is_set()):
                 images, _missing = find_measured(g.files)
+                apply_selection(images, FrameSelection.load(g.folder))
+                entry["left_out"] = [f"{mi.tag}: {mi.why}" for mi in images if not mi.selected]
                 if len(images) >= 2:
                     out_dir = g.folder / "derotated"
                     opts = DerotateOptions(view=preset.view)

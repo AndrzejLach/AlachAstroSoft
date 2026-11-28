@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from astropy.time import Time, TimeDelta
@@ -22,6 +24,103 @@ from derot.core.measure.session import is_winjupos_derotated
 class MeasuredImage:
     path: Path
     meas: Measurement
+    selected: bool = True
+    why: str = ""  # reason a frame is left out (or "included by you")
+
+    @property
+    def tag(self) -> str:
+        """Short frame name: the HHMM_T time code if present, else the file stem."""
+        m = re.search(r"\d{4}-\d{2}-\d{2}-(\d{4}[_.]?\d)", self.path.name)
+        return m.group(1).replace(".", "_") if m else self.path.stem
+
+
+@dataclass
+class FrameSelection:
+    """Which frames go into derotation. Stored in the folder's derot.toml under [derotate]."""
+
+    exclude: list[str] = field(default_factory=list)  # frame tags or name parts you left out
+    include: list[str] = field(default_factory=list)  # frames you forced in (beat the auto rule)
+    min_sharpness: float = 0.5  # auto: leave out frames below this share of the best frame
+    drop_flagged: bool = True  # auto: leave out frames Measure flagged for review
+
+    @classmethod
+    def load(cls, folder: Path) -> FrameSelection:
+        f = folder / "derot.toml"
+        if not f.exists():
+            return cls()
+        with f.open("rb") as fh:
+            raw = tomllib.load(fh).get("derotate", {})
+        return cls(
+            exclude=list(raw.get("exclude", [])),
+            include=list(raw.get("include", [])),
+            min_sharpness=float(raw.get("min_sharpness", 0.5)),
+            drop_flagged=bool(raw.get("drop_flagged", True)),
+        )
+
+    def save(self, folder: Path) -> Path:
+        """Write [derotate] into derot.toml, keeping everything else in the file."""
+        f = folder / "derot.toml"
+        data: dict[str, Any] = {}
+        if f.exists():
+            with f.open("rb") as fh:
+                data = tomllib.load(fh)
+        data["derotate"] = {
+            "exclude": sorted(set(self.exclude)),
+            "include": sorted(set(self.include)),
+            "min_sharpness": self.min_sharpness,
+            "drop_flagged": self.drop_flagged,
+        }
+        f.write_text(_dump_toml(data))
+        return f
+
+
+def _toml_value(v: Any) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
+    return json.dumps(str(v))
+
+
+def _dump_toml(data: dict[str, Any]) -> str:
+    lines = [f"{k} = {_toml_value(v)}" for k, v in data.items() if not isinstance(v, dict)]
+    for k, v in data.items():
+        if isinstance(v, dict):
+            lines += ["", f"[{k}]"] + [f"{kk} = {_toml_value(vv)}" for kk, vv in v.items()]
+    return "\n".join(lines).lstrip() + "\n"
+
+
+def _matches(mi: MeasuredImage, keys: list[str]) -> bool:
+    return any(k and (k == mi.tag or k in mi.path.name) for k in keys)
+
+
+def apply_selection(images: list[MeasuredImage], sel: FrameSelection) -> None:
+    """Mark each frame selected or not (your include/exclude lists win over the auto rule).
+    Frames without a sharpness score get one computed here."""
+    missing = [mi for mi in images if "sharpness_raw" not in mi.meas.fit]
+    if missing:
+        from derot.core.measure.sharpness import sharpness
+
+        for mi in missing:
+            mi.meas.fit["sharpness_raw"] = sharpness(read_image(mi.path).data, mi.meas)
+    best = max((float(mi.meas.fit["sharpness_raw"]) for mi in images), default=0.0)
+    for mi in images:
+        rel = float(mi.meas.fit["sharpness_raw"]) / best if best > 0 else 0.0
+        mi.meas.fit["sharpness"] = round(rel, 3)
+        q = mi.meas.quality if mi.meas.quality is not None else 0.7
+        mi.meas.fit["weight"] = round(q * rel, 4)
+        if _matches(mi, sel.include):
+            mi.selected, mi.why = True, "included by you"
+        elif _matches(mi, sel.exclude):
+            mi.selected, mi.why = False, "left out by you"
+        elif sel.drop_flagged and mi.meas.needs_review:
+            mi.selected, mi.why = False, "flagged in Measure"
+        elif rel < sel.min_sharpness:
+            mi.selected, mi.why = False, f"sharpness {rel:.0%} of best"
+        else:
+            mi.selected, mi.why = True, ""
 
 
 def find_measured(
@@ -78,6 +177,9 @@ def choose_frames(
     window_min: float | None = None,
     count: int | None = None,
 ) -> list[MeasuredImage]:
+    images = [mi for mi in images if mi.selected]
+    if not images:
+        return []
     dts = np.array([abs((mi.meas.time - epoch).sec) / 60.0 for mi in images])
     order = np.argsort(dts)
     chosen = [images[i] for i in order]
