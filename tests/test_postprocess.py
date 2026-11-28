@@ -236,3 +236,35 @@ def test_moon_highlight_lifts_moons_not_the_planet_or_its_halo() -> None:
     assert np.abs(out[disc] - img[disc]).max() < 1e-6  # the planet is untouched
     halo = (d > r + guard + 4) & (d < r + 25) & (np.hypot(xs - 205, ys - 120) > 10)
     assert np.abs(out[halo] - img[halo]).mean() < 0.002  # the halo is not brightened
+
+
+@needs_kernels
+def test_local_contrast_leaves_saturns_rings_alone() -> None:
+    """Strong local contrast must not draw the globe's outline on the rings where they pass in
+    front of it, nor a dark rim at the limb (owner's report, 2026-11-28)."""
+    from derot.core.derotate.engine import ring_front_mask
+    from derot.core.ephem.geometry import planet_geometry
+    from derot.core.measure.synth import SynthOptions, render
+
+    t = Time("2026-11-27T20:03:00", scale="utc")
+    g = planet_geometry(Planet.SATURN, t)
+    m = Measurement(
+        Planet.SATURN, t, "x", 240, 240, 70, 0.0, False, g.apparent_flattening, g.pole_pa_deg
+    )
+    raw = render(
+        m, SynthOptions(width=480, height=480, bands=5, ring_b_deg=g.de_centric_deg, noise=0.002)
+    )
+    img, _ = ops.to_float(raw)
+    out = ops.local_contrast(img, 1.5, 0.15 * m.eq_radius_px, ops.surface_mask(img, m))
+    lum0, lum1 = ops.luminance(img), ops.luminance(out)
+    front = ring_front_mask(m, img.shape[:2])
+    assert front.any()
+    assert np.abs(lum1 - lum0)[front].max() < 0.01  # the rings in front of the globe: untouched
+    globe = ops.globe_mask(img, m) > 0.99
+    core = globe & ~cv2.dilate(front.astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool)
+    assert np.std(lum1[core]) > 1.05 * np.std(lum0[core])  # belts still enhanced
+    ys, xs = np.mgrid[0:480, 0:480]
+    px, py = m.image_to_planet(xs, ys)
+    r = np.hypot(px, py / (1 - m.apparent_flattening))
+    rim = (r > 0.93) & (r < 1.0) & ~front
+    assert np.mean(lum1[rim]) > 0.97 * np.mean(lum0[rim])  # no dark rim along the limb

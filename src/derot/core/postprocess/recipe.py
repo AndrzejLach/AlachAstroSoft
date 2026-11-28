@@ -273,7 +273,7 @@ def apply(
     pl = planet or (m.target if m else None)
     mask = ops.planet_mask(img, m)
     sharp_mask = ops.planet_mask(img, m, inner=True)
-    globe = ops.globe_mask(img, m)
+    surface = ops.surface_mask(img, m)  # globe minus Saturn's rings in front of it
     out = img
     if recipe.align.enabled:
         out = ops.align_channels(out, [tuple(s) for s in recipe.align.shifts])  # type: ignore[misc]
@@ -299,14 +299,14 @@ def apply(
         out = ops.levels(out, lv.black, lv.white, lv.gamma, lv.brightness, lv.contrast)
     if recipe.local_contrast.enabled:
         lc = recipe.local_contrast
-        out = ops.local_contrast(out, lc.strength, max(lc.radius_px, 1.0), globe)
+        out = ops.local_contrast(out, lc.strength, max(lc.radius_px, 1.0), surface)
     if recipe.color.enabled and out.ndim == 3:
         c = recipe.color
         out = ops.white_balance(out, tuple(c.gains))  # type: ignore[arg-type]
         out = ops.saturation_hue(out, c.saturation, c.hue_deg)
         pal = _palette(c.palette, pl)
         if pal:
-            out = match_palette(out, globe, pal, c.palette_strength)
+            out = match_palette(out, surface, pal, c.palette_strength)
     if recipe.moons.enabled:  # last: lifts moons without touching the planet
         out = ops.highlight_moons(out, m, recipe.moons.strength, recipe.moons.protect_px)
     return np.clip(out, 0, 1).astype(np.float32)

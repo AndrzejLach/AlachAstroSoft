@@ -185,13 +185,13 @@ def test_no_ghost_moons_and_real_moons_kept() -> None:
 
 
 def test_saturn_rings_are_preserved() -> None:
-    from derot.core.derotate.engine import _ring_front_mask, derotate
+    from derot.core.derotate.engine import derotate, ring_front_mask
 
     frames = synth_frames(Planet.SATURN, SATURN_III, r_px=60, rings=True)
     res = derotate(frames, T0 + 480 / 86400)
     truth = truth_for(res, SATURN_III, rings=True)
     out = res.image[..., 0].astype(float)
-    front = _ring_front_mask(res.measurement, (480, 480))
+    front = ring_front_mask(res.measurement, (480, 480))
     m = res.measurement
     ys, xs = np.mgrid[0:480, 0:480].astype(float)
     px, py = m.image_to_planet(xs, ys)
@@ -259,3 +259,43 @@ def test_derotate_cli(tmp_path: Path) -> None:
     )
     assert r.exit_code == 0, r.output
     assert len(list((out / "series").glob("*_derot.tif"))) == 3
+
+
+def _limb_notch(img, m) -> float:
+    """Steepest fall just inside the limb / gentlest fall at the limb, along the limb profile
+    (~1 for a smooth limb; well above 1 = a dark ring inside, a bright shoulder outside)."""
+    import math
+
+    from scipy import ndimage
+
+    rs = np.arange(0.93, 1.06, 0.004)
+    a = np.linspace(0, 2 * math.pi, 180, endpoint=False)
+    fl = 1 - m.apparent_flattening
+    lum = img.mean(axis=2) if img.ndim == 3 else img
+    prof = []
+    for r in rs:
+        x, y = m.planet_to_image(r * np.cos(a), r * fl * np.sin(a))
+        prof.append(
+            ndimage.map_coordinates(
+                lum.astype(float), [np.asarray(y), np.asarray(x)], order=1
+            ).mean()
+        )
+    s = -np.diff(prof)
+    inner = s[(rs[1:] > 0.965) & (rs[1:] < 0.99)].max()
+    edge = s[(rs[1:] >= 0.995) & (rs[1:] < 1.012)].min()
+    return float(inner / max(edge, 1e-9))
+
+
+def test_no_dark_ring_inside_the_limb_on_soft_stacks() -> None:
+    """Soft (raw) stacks of a small disc: correcting every sample by mu**k right up to the limb,
+    where blur rather than limb darkening sets the brightness, left a dark ring just inside it
+    (Saturn 2026-11-27). The measured limb profile fixes it."""
+    from derot.core.derotate.engine import DerotateOptions, derotate
+
+    frames = synth_frames(Planet.JUPITER, JUPITER_II, n=7, step_s=300.0, blur=4.0, ld=0.2, r_px=60)
+    ep = frames[3].meas.time
+    single = _limb_notch(frames[3].data, frames[3].meas)
+    new = derotate(frames, ep, DerotateOptions())
+    old = derotate(frames, ep, DerotateOptions(ld_model="power", ld_taper=None))
+    assert _limb_notch(old.image, old.measurement) > single + 0.3  # the test sees the ring
+    assert _limb_notch(new.image, new.measurement) < single + 0.15

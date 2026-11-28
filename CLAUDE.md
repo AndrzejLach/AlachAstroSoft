@@ -248,3 +248,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   when the sibling's name matches apart from a raw/conv-style word (a looser search grabbed unrelated folders), else
   `[pairing] raw_dir`. The session is the _conv folder: outputs, derot.toml, analysis stay there; borrowed raw folders
   are not night groups of their own.
+- 2026-11-28: Limb-darkening correction = "profile" model: mu**k across the disc, and within ~3 blur widths of the limb the
+  brightness-vs-mu falloff measured on each render's reference frame (blur from the outer side of the limb gradient).
+  Pure mu**k up to the limb left a dark ring inside the limb on soft raw stacks (Saturn 2026-11-27: notch 3.3 -> 1.1, the
+  reference frame alone 1.08); sharp synthetic truth also improved (limb error 1.9% -> 0.9%). Old model: ld_model="power".
+- 2026-11-28: Local contrast (and the palette) act on the planet's surface only: globe minus Saturn's rings in front of it,
+  local mean over that surface (masked blur), boost faded out over two radii toward its edges. Fixes the globe outline on
+  the rings and the dark/bright rim at the limb (owner's report).

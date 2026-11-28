@@ -93,6 +93,24 @@ def globe_mask(img: F32, m: Measurement | None) -> F32:
     return planet_mask(img, m, rings=False)
 
 
+def surface_mask(img: F32, m: Measurement | None) -> F32:
+    """The planet's own visible surface: the globe minus Saturn's rings where they pass in
+    front of it (soft-edged). Surface-only steps (local contrast, palette) use it so the
+    rings are left as they are and the globe's outline never shows on them."""
+    globe = globe_mask(img, m)
+    if m is None or m.target is not Planet.SATURN:
+        return globe
+    from derot.core.derotate.engine import ring_front_mask
+
+    hard = ring_front_mask(m, img.shape[:2]).astype(np.float32)
+    # widen by ~1 px and feather, so ring edges blurred by seeing stay out too
+    front = np.asarray(
+        cv2.GaussianBlur(cv2.dilate(hard, np.ones((3, 3), np.uint8)), (0, 0), 1.0),
+        dtype=np.float32,
+    )
+    return np.asarray(globe * np.clip(1.0 - front, 0.0, 1.0), dtype=np.float32)
+
+
 # --- à-trous wavelets (B3 spline), the RegiStax-style layers ------------------------------------
 
 _B3 = np.array([1, 4, 6, 4, 1], dtype=np.float32) / 16.0
@@ -258,14 +276,27 @@ def levels(
 
 def local_contrast(img: F32, strength: float, radius_px: float, mask: F32 | None = None) -> F32:
     """Boost local contrast of luminance only (colour untouched), e.g. to bring out belts:
-    L' = L + strength x (L - blur(L, radius)), applied inside the mask."""
+    L' = L + strength x (L - local mean), inside the mask. With a mask the local mean is taken
+    over the masked surface only (rings and sky do not bleed in) and the boost fades out over
+    two radii toward the mask's edges (no dark rim at the limb, no outline on the rings)."""
     if strength <= 0:
         return img
     lum = luminance(img)
-    base = cv2.GaussianBlur(lum, (0, 0), radius_px)
+    if mask is None:
+        base = cv2.GaussianBlur(lum, (0, 0), radius_px)
+    else:  # local average of the masked surface only: rings and sky do not bleed in
+        wgt = np.clip(mask, 0.0, 1.0).astype(np.float32)
+        num = cv2.GaussianBlur(lum * wgt, (0, 0), radius_px)
+        den = cv2.GaussianBlur(wgt, (0, 0), radius_px)
+        base = np.where(den > 1e-4, num / np.maximum(den, 1e-4), lum)
     new = lum + strength * (lum - base)
     if mask is not None:
-        new = lum + (new - lum) * mask
+        # fade out toward every edge of the surface (limb, ring band) over two radii: there
+        # the brightness falls for geometric reasons, which is not detail to boost
+        inside = (mask > 0.5).astype(np.uint8)
+        dist = cv2.distanceTransform(inside, cv2.DIST_L2, 5)
+        t = np.clip(dist / max(2.0 * radius_px, 1.0), 0.0, 1.0)
+        new = lum + (new - lum) * mask * (t * t * (3 - 2 * t))
     if img.ndim == 2:
         return np.clip(new, 0, 1).astype(np.float32)
     ratio = (np.clip(new, 0, None) + 1e-4) / (lum + 1e-4)

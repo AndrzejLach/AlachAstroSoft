@@ -70,6 +70,18 @@ class DerotateOptions:
     limb_darkening: float | None = None  # Minnaert-like exponent k; None: fit on the reference
     min_weight: float = 1e-3
     align_rgb: bool = True  # align R and B to G in every source stack first (dispersion)
+    ld_fit_mu_min: float = 0.15  # fit the limb-darkening exponent from this mu inward
+    # Power model only: fade the mu**k correction out toward the limb (mu range). Near the
+    # limb the seeing blur, not geometry, sets the brightness; full mu**k correction there -
+    # weighted toward sources seeing the point farther from their limb - left a dark ring just
+    # inside the limb on soft (raw) stacks (2026-11-28, Saturn 2026-11-27). The default
+    # "profile" model fixes that properly (measured falloff near the limb).
+    # "auto": within ~half a blur width of the limb (blur measured on the reference frame's
+    # limb profile, see auto_ld_taper); a (lo, hi) mu range; or None: full correction.
+    ld_taper: tuple[float, float] | str | None = "auto"
+    # "profile": correct each sample by the reference frame's own brightness-vs-mu curve
+    # (limb darkening AND that image's blur); "power": I ~ mu**k (the fade above applies).
+    ld_model: str = "profile"
 
 
 @dataclass
@@ -138,9 +150,10 @@ def output_measurement(
     )
 
 
-def fit_limb_darkening(values: Arr, mu: Arr) -> float:
-    """Fit I = I0 * mu**k on the disc (median per mu bin, log-log slope)."""
-    edges = np.linspace(0.15, 1.0, 12)
+def fit_limb_darkening(values: Arr, mu: Arr, mu_min: float = 0.15) -> float:
+    """Fit I = I0 * mu**k on the disc (median per mu bin, log-log slope), from mu_min inward:
+    closer to the limb the seeing blur, not limb darkening, sets the falloff."""
+    edges = np.linspace(mu_min, 1.0, 12)
     xs, ys = [], []
     for a, b in itertools.pairwise(edges):
         sel = (mu >= a) & (mu < b)
@@ -153,6 +166,100 @@ def fit_limb_darkening(values: Arr, mu: Arr) -> float:
         return 0.0
     k = float(np.polyfit(xs, ys, 1)[0])
     return float(np.clip(k, 0.0, 1.5))
+
+
+def limb_blur_px(img: NDArray[Any], m: Measurement) -> float:
+    """Edge blur (Gaussian sigma, px) of the limb in ``img``, from the OUTER side of the
+    brightness gradient across the limb (azimuthally averaged, away from Saturn's ring band):
+    outside the limb only seeing blur shapes it, while inside limb darkening adds its own
+    falloff. sigma = distance from the gradient peak to where it falls to exp(-1/2)."""
+    from scipy import ndimage
+
+    lum = img.mean(axis=2) if img.ndim == 3 else img
+    r_px = m.eq_radius_px
+    step = 0.25 / max(r_px, 1.0)  # quarter-pixel samples
+    rs = np.arange(0.8, 1.3, step)
+    fl = 1.0 - m.apparent_flattening
+    ang = np.linspace(0, 2 * math.pi, 90, endpoint=False)
+    if m.target is Planet.SATURN:
+        ang = ang[np.abs(np.sin(ang)) > 0.6]
+    prof = []
+    for r in rs:
+        x, y = m.planet_to_image(r * np.cos(ang), r * fl * np.sin(ang))
+        prof.append(
+            float(
+                ndimage.map_coordinates(
+                    lum.astype(np.float64), [np.asarray(y), np.asarray(x)], order=1, mode="nearest"
+                ).mean()
+            )
+        )
+    g = -np.gradient(ndimage.gaussian_filter1d(np.array(prof), 2.0))
+    near = (rs > 0.9) & (rs < 1.1)
+    if not near.any() or g[near].max() <= 0:
+        return 0.0
+    i0 = int(np.flatnonzero(near)[np.argmax(g[near])])
+    level = g[i0] * math.exp(-0.5)
+    out = np.flatnonzero(g[i0:] < level)
+    if not out.size:
+        return 0.0
+    return float((rs[i0 + out[0]] - rs[i0]) * r_px)
+
+
+LD_TAPER_BLUR_WIDTHS = 0.5  # tuned on sharp synthetic truth + Saturn 2026-11-27 raw stacks
+
+
+def auto_ld_taper(
+    blur_px: float, r_px: float, widths: float | None = None
+) -> tuple[float, float] | None:
+    """mu range over which to fade the limb-darkening correction: from ``widths`` blur widths
+    inside the limb (full correction) to half that (none). Near the limb a small step in
+    radius is a large step in mu, so half a blur width already covers the zone where blur,
+    not limb darkening, sets the brightness; sharp large discs get almost no fade."""
+    if blur_px <= 0 or r_px <= 0:
+        return None
+    w = min((widths or LD_TAPER_BLUR_WIDTHS) * blur_px / r_px, 0.6)
+
+    def mu_at(depth: float) -> float:
+        return math.sqrt(max(0.0, 1.0 - (1.0 - depth) ** 2))
+
+    lo, hi = mu_at(w / 2), mu_at(w)
+    return (lo, hi) if hi - lo > 1e-3 else None
+
+
+def brightness_profile(values: Arr, mu: Arr, bins: int = 40) -> tuple[Arr, Arr]:
+    """Median brightness per mu bin (monotone toward the centre), as (mu, brightness)."""
+    edges = np.linspace(0.0, 1.0, bins + 1)
+    centres, meds = [], []
+    for a, b in itertools.pairwise(edges):
+        sel = (mu >= a) & (mu < b)
+        if sel.sum() > 20:
+            centres.append((a + b) / 2)
+            meds.append(float(np.median(values[sel])))
+    if len(centres) < 4:
+        return np.array([0.0, 1.0]), np.array([1.0, 1.0])
+    prof = np.maximum.accumulate(np.array(meds))  # brighter toward the centre, never less
+    prof = np.maximum(prof, 0.02 * float(prof.max()))
+    return np.array(centres), prof
+
+
+def limb_profile(
+    values: Arr, mu: Arr, k: float, blur_px: float, r_px: float, widths: float = 3.0
+) -> tuple[Arr, Arr]:
+    """Brightness-vs-mu model for the correction: I ~ mu**k across the disc, and within
+    ``widths`` blur widths of the limb the measured falloff (limb darkening + this image's
+    blur), blended smoothly. The interior keeps the clean power law (bands on the planet
+    must not bend it); the limb gets what the image really shows."""
+    mus = np.linspace(0.0, 1.0, 201)
+    model = np.clip(mus, 0.02, 1.0) ** k
+    c, meas = brightness_profile(values, mu)
+    inner = c > 0.5
+    scale = float(np.median(meas[inner] / np.clip(c[inner], 0.02, 1) ** k)) if inner.any() else 1.0
+    measured = np.interp(mus, c, meas) / max(scale, 1e-9)
+    depth = min(widths * max(blur_px, 0.0) / max(r_px, 1.0), 0.6)
+    mu_hi = math.sqrt(max(0.0, 1.0 - (1.0 - depth) ** 2))
+    w = 1.0 - _smoothstep(mus, 0.6 * mu_hi, mu_hi) if mu_hi > 1e-3 else np.zeros_like(mus)
+    prof = model * (1.0 - w) + np.clip(measured, 0.02, 1.5) * w
+    return mus, np.maximum(prof, 0.02)
 
 
 def _moon_mask(fg_meas: Measurement, shape: tuple[int, int], margin: float) -> NDArray[np.bool_]:
@@ -202,7 +309,7 @@ def _moon_spots_out(
     return mask
 
 
-def _ring_front_mask(m: Measurement, shape: tuple[int, int]) -> NDArray[np.bool_]:
+def ring_front_mask(m: Measurement, shape: tuple[int, int]) -> NDArray[np.bool_]:
     """Saturn: pixels where the near half of the rings lies in front of the globe."""
     h, w = shape
     ys, xs = np.mgrid[0:h, 0:w].astype(float)
@@ -340,7 +447,7 @@ def plan_derotation(
     # keep the reference frame where it must win: moons/shadows on the disc, Saturn's near rings
     keep = _moon_mask(out_m, (h, w), opts.moon_mask_px)
     if planet is Planet.SATURN:
-        keep |= _ring_front_mask(out_m, (h, w))
+        keep |= ring_front_mask(out_m, (h, w))
     keep_ref: NDArray[np.float32] = np.zeros(h * w, np.float32)
     if keep.any():
         keep_ref = np.asarray(
@@ -369,6 +476,7 @@ class Calibration:
 
     k_ld: float
     gains: list[list[float]]  # per planned frame (reference first), per channel
+    taper: tuple[float, float] | None = None  # limb-darkening fade (mu range)
 
 
 def render(
@@ -424,7 +532,31 @@ def render(
         k_ld = opts.limb_darkening
     else:
         bg_flat = background.reshape(h * w, -1).mean(axis=1)
-        k_ld = fit_limb_darkening(bg_flat[on_idx].astype(np.float64), mu_out[on_idx])
+        k_ld = fit_limb_darkening(
+            bg_flat[on_idx].astype(np.float64), mu_out[on_idx], opts.ld_fit_mu_min
+        )
+    taper: tuple[float, float] | None
+    blur: float | None = None
+    if calib is not None:
+        taper = calib.taper
+    elif opts.ld_taper == "auto":
+        blur = limb_blur_px(ref_data, plan.frames[0].meas)
+        taper = auto_ld_taper(blur, plan.frames[0].meas.eq_radius_px)
+    else:
+        taper = opts.ld_taper if not isinstance(opts.ld_taper, str) else None
+    profile: tuple[Arr, Arr] | None = None
+    if opts.ld_model == "profile" and opts.limb_darkening is None:
+        # measured on each render's own data: the sharpened twins fall off differently
+        bg_lum = background.reshape(h * w, -1).mean(axis=1)
+        own_blur = limb_blur_px(ref_data, plan.frames[0].meas)
+        blur = own_blur if blur is None else blur
+        profile = limb_profile(
+            bg_lum[on_idx].astype(np.float64),
+            mu_out[on_idx],
+            k_ld,
+            own_blur,
+            plan.frames[0].meas.eq_radius_px,
+        )
     acc = np.zeros((h * w, channels), dtype=np.float64)
     wsum = np.zeros(h * w, dtype=np.float64)
     log_frames = []
@@ -437,11 +569,18 @@ def render(
         mapy = np.full(h * w, -10.0, np.float32)
         mapx[on_idx], mapy[on_idx] = fp.px, fp.py
         vals = _sample(datas[i], mapx, mapy, (h, w)).reshape(h * w, -1).astype(np.float64)
-        if k_ld > 0:
+        if profile is not None:  # measured brightness curve: limb darkening + blur together
+            mu_src = fp.mu.astype(np.float64)
             ratio = np.ones(h * w)
-            ratio[on_idx] = (
-                np.clip(mu_out[on_idx], 0.02, 1) / np.clip(fp.mu.astype(np.float64), 0.05, 1)
-            ) ** k_ld
+            ratio[on_idx] = np.interp(mu_out[on_idx], *profile) / np.interp(mu_src, *profile)
+            vals *= np.clip(ratio, 0.2, 5.0)[:, None]
+        elif k_ld > 0:
+            ratio = np.ones(h * w)
+            mu_src = fp.mu.astype(np.float64)
+            k_eff: Any = k_ld
+            if taper is not None:  # no correction where blur, not geometry, rules
+                k_eff = k_ld * _smoothstep(np.minimum(mu_out[on_idx], mu_src), *taper)
+            ratio[on_idx] = (np.clip(mu_out[on_idx], 0.02, 1) / np.clip(mu_src, 0.05, 1)) ** k_eff
             vals *= np.clip(ratio, 0.2, 5.0)[:, None]
         weight = np.zeros(h * w)
         weight[on_idx] = fp.weight
@@ -504,11 +643,14 @@ def render(
             "system": plan.system.name,
             "view": opts.view,
             "limb_darkening_k": round(k_ld, 3),
+            "limb_blur_px": None if blur is None else round(blur, 2),
+            "limb_model": "profile" if profile is not None else "power",
+            "limb_darkening_taper_mu": None if taper is None else [round(v, 3) for v in taper],
             "reference_frame": ref.name or ref.meas.image,
             "frames": log_frames,
         },
     )
-    return result, Calibration(float(k_ld), gains_used)
+    return result, Calibration(float(k_ld), gains_used, taper)
 
 
 def derotate(
