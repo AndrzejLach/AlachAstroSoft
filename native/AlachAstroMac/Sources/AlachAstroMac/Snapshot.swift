@@ -2,20 +2,34 @@ import AppKit
 import ScreenCaptureKit
 
 /// Dev aid for docs screenshots:
-///   DEROT_SNAPSHOT=out.png [DEROT_SNAPSHOT_SIZE=1240x780] [DEROT_SNAPSHOT_DARK=1|0] [DEROT_SNAPSHOT_DELAY=8]
+///   DEROT_SNAPSHOT=out.png [DEROT_SNAPSHOT_SIZE=1320x820] [DEROT_SNAPSHOT_DARK=1|0] [DEROT_SNAPSHOT_DELAY=8]
+///   [DEROT_SNAPSHOT_ROW=n] (select frame n) [DEROT_SNAPSHOT_EDIT=1] (nudge the outline: unsaved state)
+///   [DEROT_SNAPSHOT_JOB=1] (start Auto-measure all: progress HUD; writes sidecars)
 /// Captures this app's own window with ScreenCaptureKit (`SCShareableContent.currentProcess`,
 /// which needs no Screen Recording permission), so Liquid Glass renders exactly as on screen,
 /// then quits. `cacheDisplay` cannot be used: it does not render glass/backdrop layers.
 @MainActor enum Snapshot {
-    static func schedule(to path: String) {
+    static func schedule(to path: String, store: MeasureStore) {
         let env = ProcessInfo.processInfo.environment
         if env["DEROT_SNAPSHOT_DARK"] == "1" { NSApp.appearance = NSAppearance(named: .darkAqua) }
         if env["DEROT_SNAPSHOT_DARK"] == "0" { NSApp.appearance = NSAppearance(named: .aqua) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             guard let w = NSApp.windows.first(where: { $0.isVisible }) else { return }
-            let dims = (env["DEROT_SNAPSHOT_SIZE"] ?? "1240x780").split(separator: "x").compactMap { Double($0) }
+            let dims = (env["DEROT_SNAPSHOT_SIZE"] ?? "1320x820").split(separator: "x").compactMap { Double($0) }
             if dims.count == 2 {
                 w.setFrame(NSRect(x: 80, y: 80, width: dims[0], height: dims[1]), display: true)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            if let n = Int(env["DEROT_SNAPSHOT_ROW"] ?? ""), n < store.frames.count {
+                store.selection = store.frames[n].id
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+            store.camera.fit(store.planetRect)
+            if env["DEROT_SNAPSHOT_JOB"] == "1" { Task { await store.autoMeasureAll() } }
+            if env["DEROT_SNAPSHOT_EDIT"] == "1" {
+                store.edit { $0.centerX += 2.5; $0.rotationDeg += 1.5 }
             }
         }
         let delay = Double(env["DEROT_SNAPSHOT_DELAY"] ?? "8") ?? 8

@@ -7,7 +7,8 @@ import Foundation
 /// 1. `DEROT_SERVICE_URL` + `DEROT_SERVICE_TOKEN` (attach to a running service),
 /// 2. an embedded PyInstaller build at `Contents/Resources/derot-service/derot-service`,
 /// 3. development: `uv run --project <repo> derot serve` (repo from `DEROT_REPO` or Info.plist `DerotRepo`).
-/// The child prints one JSON handshake line `{"url": ..., "token": ...}` on stdout.
+/// The child prints one JSON handshake line `{"url": ..., "token": ...}` on stdout and exits
+/// when its stdin (held open by this app) closes.
 actor DerotService {
     struct Handshake: Decodable { let url: String; let token: String }
 
@@ -25,9 +26,8 @@ actor DerotService {
             return
         }
         let p = Process()
-        if let embedded = Bundle.main.resourceURL?
-            .appendingPathComponent("derot-service/derot-service"),
-            FileManager.default.isExecutableFile(atPath: embedded.path) {
+        if let embedded = Bundle.main.resourceURL?.appendingPathComponent("derot-service/derot-service"),
+           FileManager.default.isExecutableFile(atPath: embedded.path) {
             p.executableURL = embedded
             p.arguments = ["serve", "--parent-stdin"]
         } else {
@@ -66,37 +66,114 @@ actor DerotService {
         return s
     }
 
-    private func get(_ path: String, _ query: [String: String]) async throws -> Data {
+    // MARK: transport
+
+    private func request(_ method: String, _ path: String, query: [String: String] = [:],
+                         body: JSONValue? = nil) async throws -> URLRequest {
         try await start()
         guard let base else { throw URLError(.badURL) }
         var c = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
-        c.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
         var req = URLRequest(url: c.url!)
+        req.httpMethod = method
         req.setValue(token, forHTTPHeaderField: "X-Derot-Token")
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONEncoder().encode(body)
+        }
+        return req
+    }
+
+    private func send(_ method: String, _ path: String, query: [String: String] = [:],
+                      body: JSONValue? = nil) async throws -> Data {
+        let req = try await request(method, path, query: query, body: body)
         let (data, resp) = try await URLSession.shared.data(for: req)
-        if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
-            let msg = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
-            throw NSError(domain: "derot", code: http.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: msg])
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            var msg = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
+            if let o = try? JSONDecoder().decode([String: String].self, from: data), let e = o["error"] { msg = e }
+            throw NSError(domain: "derot", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
         }
         return data
     }
 
-    private static var decoder: JSONDecoder {
+    private static var snake: JSONDecoder {
         let d = JSONDecoder()
         d.keyDecodingStrategy = .convertFromSnakeCase
         return d
     }
 
+    private struct PayloadDTO: Decodable { let measurement: MeasurementInfo?; let overlay: Overlay? }
+    private struct SidecarDTO: Decodable { let sidecar: JSONValue? }
+
+    /// Typed fields with snake-case conversion; the sidecar verbatim (no key conversion).
+    private static func payload(_ data: Data) throws -> Payload {
+        let p = try snake.decode(PayloadDTO.self, from: data)
+        let s = try JSONDecoder().decode(SidecarDTO.self, from: data)
+        return Payload(measurement: p.measurement, overlay: p.overlay, sidecar: s.sidecar)
+    }
+
+    // MARK: API
+
     func session(_ folder: String) async throws -> SessionInfo {
-        try Self.decoder.decode(SessionInfo.self, from: await get("api/session", ["folder": folder]))
+        try Self.snake.decode(SessionInfo.self, from: await send("GET", "api/session", query: ["folder": folder]))
     }
 
     func frame(_ path: String) async throws -> FrameDetail {
-        try Self.decoder.decode(FrameDetail.self, from: await get("api/frame", ["path": path]))
+        struct DTO: Decodable { let path: String; let name: String; let width: Int; let height: Int; let dtype: String }
+        let data = try await send("GET", "api/frame", query: ["path": path])
+        let d = try Self.snake.decode(DTO.self, from: data)
+        return FrameDetail(path: d.path, name: d.name, width: d.width, height: d.height, dtype: d.dtype,
+                           payload: try Self.payload(data))
     }
 
-    func preview(_ path: String) async throws -> Data {
-        try await get("api/preview", ["path": path])
+    func preview(_ path: String, moons: Bool) async throws -> Data {
+        try await send("GET", "api/preview", query: ["path": path, "moons": moons ? "1" : "0"])
+    }
+
+    func outline(base: JSONValue, edits: Outline) async throws -> Payload {
+        try Self.payload(await send("POST", "api/outline", body: .object(["base": base, "edits": edits.edits])))
+    }
+
+    func save(path: String, base: JSONValue, edits: Outline) async throws -> (FrameRow, Payload) {
+        struct Row: Decodable { let row: FrameRow }
+        let data = try await send("PUT", "api/measurement",
+                                  body: .object(["path": .string(path), "base": base, "edits": edits.edits]))
+        return (try Self.snake.decode(Row.self, from: data).row, try Self.payload(data))
+    }
+
+    func autofit(path: String, hint: Outline?) async throws -> Payload {
+        var body: [String: JSONValue] = ["path": .string(path)]
+        if let h = hint { body["hint"] = .object(["mirrored": .bool(h.mirrored), "rotation_deg": .number(h.rotationDeg)]) }
+        return try Self.payload(await send("POST", "api/autofit", body: .object(body)))
+    }
+
+    func startJob(_ kind: String, params: [String: JSONValue]) async throws -> JobInfo {
+        try Self.snake.decode(JobInfo.self, from: await send("POST", "api/jobs",
+            body: .object(["kind": .string(kind), "params": .object(params)])))
+    }
+
+    func cancelJob(_ id: String) async throws {
+        _ = try await send("DELETE", "api/jobs/\(id)")
+    }
+
+    /// Server-Sent Events of a job, until its terminal event.
+    func events(_ id: String) async throws -> AsyncThrowingStream<JobEvent, Error> {
+        var req = try await request("GET", "api/jobs/\(id)/events")
+        req.timeoutInterval = 3600
+        let (bytes, _) = try await URLSession.shared.bytes(for: req)
+        let decoder = Self.snake
+        return AsyncThrowingStream { cont in
+            let task = Task {
+                do {
+                    for try await line in bytes.lines where line.hasPrefix("data: ") {
+                        let ev = try decoder.decode(JobEvent.self, from: Data(line.dropFirst(6).utf8))
+                        cont.yield(ev)
+                        if ev.terminal { break }
+                    }
+                    cont.finish()
+                } catch { cont.finish(throwing: error) }
+            }
+            cont.onTermination = { _ in task.cancel() }
+        }
     }
 }

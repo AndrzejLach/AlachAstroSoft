@@ -1,6 +1,7 @@
 # Native macOS UI with Liquid Glass: options, recommendation, migration plan
 
-Status: investigation + working prototype (2026-11-28). The PySide6 app is unchanged.
+Status (2026-11-28): the owner chose option (b). Round 1 of the migration is done: the service
+groundwork and an editable Measure tab (see "Migration round 1"). The PySide6 app is unchanged.
 
 ## Question
 
@@ -161,6 +162,82 @@ Lessons from the prototype:
   ScreenCaptureKit.
 - The service child must die with the app: a stdin pipe held by the app plus `--parent-stdin`
   covers crashes too, and `applicationWillTerminate` closes it on a normal quit.
+
+## Migration round 1: groundwork + editable Measure tab (2026-11-28)
+
+| Dark | Light, with an unsaved edit | Auto-measure all running |
+|---|---|---|
+| ![dark](img/native-measure-dark.jpg) | ![light](img/native-measure-light.jpg) | ![job](img/native-measure-job-dark.jpg) |
+
+Full size: `out/compare/native-measure-dark.png`, `native-measure-light.png`,
+`native-measure-job-dark.png`. They were captured from a scratch copy of the Saturn 2026-11-08 session
+(`out/native-demo/`), so the owner's original sidecars were never touched. The window was captured
+inactive, so the sidebar and accents are dimmed; when the window is active, rows and accent buttons are
+fully coloured.
+
+**Service (`src/derot/service`, tests in `tests/test_service.py`):**
+- Jobs (`jobs.py`): `POST /api/jobs {kind, params}` → id; `GET /api/jobs/<id>/events?after=n`
+  is a Server-Sent Events stream (replays from `n`, keep-alive every 15 s); `GET /api/jobs/<id>`
+  returns the state; `DELETE /api/jobs/<id>` cancels cooperatively through the same `threading.Event` that
+  `measure_session` already checks. Job kind `measure` is the Qt "Auto-measure all": `measure_pairs`,
+  then all sidecars written as in the Qt tab, and nothing written on cancel. Its two passes (fit,
+  refit) are mapped onto one 0–100 % progress bar.
+- Editing: `frame` also returns the full `sidecar`. The client sends it back as `base` with only
+  the outline `edits` (centre, radius, north, mirrored). `POST /api/outline` returns the polylines for
+  the edited outline without saving. `PUT /api/measurement` saves both twins of the pair with `save_pair`
+  (moved to `core/measure/pairing.py` with `measure_pairs`; the Qt tab imports them from there,
+  so its behaviour is unchanged). A real edit makes the measurement `manual` and clears
+  `needs_review`, exactly like the Qt editor.
+- `POST /api/autofit {path, hint}`: the Qt "Auto-fit this frame" (hint = current mirrored/north),
+  not saved.
+- `GET /api/preview?moons=1`: the moon-lift view (`to_display_moons`) with the pair's measurement.
+- Per-epoch ephemeris parts of the overlay (rings, moon offsets) are cached, so an outline
+  request is a few ms.
+
+**Swift (`native/AlachAstroMac`):**
+- `Theme.swift`: Alach tokens from `ui/theme.py` (dark and light, resolved per appearance), plus
+  Geist registered from `src/derot/ui/fonts` (or the bundle) for headings and numbers, while native
+  controls keep SF.
+- `ImageStage.swift`: a reusable stage for every tab. It uses a pixel-exact camera
+  (`view = (px + 0.5)·scale + offset`) and overlay layers in image pixels. Mouse wheel zooms at the
+  cursor, trackpad scroll pans, pinch zooms, and ⌥-drag, right-drag or middle-drag pans.
+  Double-click or ⌘9 fits, ⌘0 shows 100 % (1 image px = 1 screen px), and glass zoom controls show
+  the zoom %. The view size comes from the AppKit layer, because SwiftUI's geometry `onChange` did not
+  fire on window resizes in an `NSHostingController`.
+- `JobProgress.swift`: a glass progress capsule with cancel, fed by the SSE stream.
+- Measure tab (`MeasureView.swift`, `MeasureStore.swift`):
+  - Sidebar: one row per pair, with quality/review/manual/unmeasured badges, "raw + conv", and an
+    orange dot for unsaved edits.
+  - Draggable outline: drag moves the centre, ⇧-scroll changes the radius (×1.002 per notch), arrows
+    nudge 0.25 px (⇧ 1 px), +/− change the radius by 0.1, `[ ]` rotate by 0.5°, M mirrors, and ↩ (or
+    ⌘↩ anywhere) is Accept & next.
+  - Inspector: centre/radius/north sliders with exact fields and per-value reset, Mirrored, Reset
+    outline, Auto-fit this frame, Accept & next, ephemeris, and the shortcut help.
+  - Toolbar: Raw, Moons, Outline, and Auto-measure all.
+  - Geometry stays in Python. While a request is in flight, the last polylines are moved by the
+    edit's similarity transform (shift, scale, rotation; this is exact, and the self-test checks it
+    against the service), so dragging feels instant. A mirror flip waits for the service.
+- `SelfTest.swift`: `DEROT_SELFTEST=1 AlachAstroMac <scratch session>` drives the store against
+  the real service: edit, overlay, local-vs-exact transform, accept (sidecar contents), auto-fit,
+  moon preview, job cancel, and job run with streamed progress. All 14 checks pass on the Saturn copy.
+
+**Not at parity yet:**
+- Preview cache: previews are cached per session, so images changed on disk outside the app are
+  not re-read until the folder is reopened (Qt re-reads on every row change).
+- Auto-measure all drops unsaved drafts when it finishes (the Qt tab also replaces in-memory
+  measurements, but it does not warn). Neither UI asks first.
+- Status line: Qt shows the session scale (″/px) and pairing notes after measuring. Here the
+  subtitle shows counts, and the job capsule shows measured/review/failed/orientation for a few seconds.
+  Scale and pairing notes are not shown.
+- Error dialogs: errors show as a glass banner over the stage instead of a modal box. For example, the
+  fit error "Cannot tell the planet" appears there.
+- Only the Measure segment is active. The other tab segments are visible but disabled (still in the
+  Qt app).
+- Packaging: the native app still starts `uv run derot serve` from the repo. Embedding the
+  PyInstaller service in the bundle (`scripts/build_app.sh`) is not done yet.
+- No undo (⌘Z) for outline edits in either UI. Reset per value and Reset outline cover it for now.
+- Swift has no XCTest target (the Command Line Tools ship no XCTest). The self-test above is the
+  automated check for the Swift side.
 
 ## Migration plan by tab
 

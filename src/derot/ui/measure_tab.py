@@ -39,9 +39,8 @@ from derot.core.ephem.rings import saturn_rings
 from derot.core.ephem.table import guess_planet
 from derot.core.io.images import IMAGE_SUFFIXES, read_image
 from derot.core.io.pairs import StackPair, conv_suffix, pair_stacks
-from derot.core.measure.batch import measure_session
 from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, sidecar_path
-from derot.core.measure.pairing import pair_jobs, raw_measurement, transfer_to_raw
+from derot.core.measure.pairing import measure_pairs, save_pair
 from derot.core.measure.review import to_display, to_display_moons
 from derot.core.measure.session import SessionSettings
 from derot.ui.theme import Tokens, current_tokens
@@ -54,25 +53,6 @@ HELP = (
     "⌘9 fit · ⌘0 100 % · arrows: nudge (Shift: 1 px) · [ ]: rotate · M: mirror · "
     "Enter: accept & next"
 )
-
-
-def measure_pairs(pairs: list[StackPair], progress: Any = None) -> Any:
-    """Measure on the sharpened twin of each pair; the raw twin gets the same measurement."""
-    settings = SessionSettings.load(pairs[0].primary.parent)
-    jobs, _bad = pair_jobs(pairs, settings.planet, guess_planet)
-    res = measure_session(jobs, settings, progress=progress)
-    res.groups.append({"time_notes": transfer_to_raw(res, pairs)})
-    return res
-
-
-def save_pair(m: Measurement, pr: StackPair) -> None:
-    """Sidecars for both files of a pair (the raw one records where it was measured)."""
-    save_sidecar(m, pr.measure_path)
-    if pr.paired:
-        assert pr.raw is not None and pr.conv is not None
-        m.pair = pr.raw.name
-        save_sidecar(m, pr.conv)
-        save_sidecar(raw_measurement(m, pr.raw, pr.conv), pr.raw)
 
 
 class OverlayView(ZoomView):

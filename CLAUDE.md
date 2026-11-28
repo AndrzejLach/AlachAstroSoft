@@ -138,7 +138,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - UI: `uv run derot-ui`
 - Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--outputs raw,preview] [--dry-run]`
 - Local service for native/browser UIs: `uv run derot serve [--port 0] [--parent-stdin]` (prints a JSON handshake, localhost + token)
-- Native SwiftUI prototype (macOS 26, Liquid Glass): `cd native/AlachAstroMac && ./build_app.sh`; design in docs/design/native-ui.md
+- Native SwiftUI app (macOS 26, Liquid Glass; Measure tab ported): `cd native/AlachAstroMac && ./build_app.sh`, then
+  `open .build/AlachAstroMac.app --args <session folder>`; end-to-end check on a scratch copy:
+  `DEROT_SELFTEST=1 .build/AlachAstroMac.app/Contents/MacOS/AlachAstroMac out/<copy>`; design + status in docs/design/native-ui.md
 - Build the app: `./scripts/build_app.sh` → `dist/AlachAstroSoft.app` + zip (builds in `.venv-build`, runs `--selftest` in a clean env)
 
 ## Working agreements for Claude
