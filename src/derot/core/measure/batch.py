@@ -73,7 +73,8 @@ def detect_point_sources(lum: Arr_like, m: Measurement, max_n: int = 30) -> NDAr
     if m.target is Planet.SATURN:
         outside = (px**2 + (py / 0.9) ** 2 > 1.25**2) & ~((np.abs(px) < 2.5) & (np.abs(py) < 0.6))
     else:
-        outside = px**2 + (py / (1 - m.apparent_flattening)) ** 2 > 1.2**2
+        # moons can sit right at the limb (about to be occulted): look down to 1.03 R
+        outside = px**2 + (py / (1 - m.apparent_flattening)) ** 2 > 1.03**2
     xs, ys = xs[outside], ys[outside]
     order = np.argsort(-hp[ys, xs])[:max_n]
     out: NDArray[np.float64] = np.stack([xs[order], ys[order]], axis=1).astype(float)
@@ -122,8 +123,11 @@ def orientation_from_moons(
             scores.append((hits, -dist, mirrored, flip, total, cand.rotation_deg))
     scores.sort(reverse=True)
     best, second = scores[0], scores[1]
-    # at least two moons must agree, and strictly more than under any other hypothesis
-    if best[0] < 2 or best[0] <= second[0]:
+    # two or more agreeing moons decide; a single moon decides only when it lands tightly
+    # (within ~2.5% of the radius) and no other hypothesis matches anything
+    if best[0] <= second[0]:
+        return None
+    if best[0] == 1 and -best[1] > max(3.0, 0.025 * m.eq_radius_px):
         return None
     return {
         "mirrored": best[2],
@@ -240,14 +244,30 @@ def _measure_group(
         edge_ratio = float(np.median(ratios))
     res.px_per_arcsec = scale
 
-    # orientation from moons (first image that decides it), unless set in derot.toml
+    # orientation from moons: every frame that decides it votes (moons come and go during a
+    # night, e.g. behind the planet), unless set in derot.toml
     orient: dict[str, Any] | None = None
     if settings.mirrored is None and scale:
-        for p, r in sorted(free.items(), key=lambda kv: -(kv[1].measurement.quality or 0))[:8]:
-            orient = orientation_from_moons(r.measurement, lums[p], scale)
-            if orient:
-                orient["image"] = p.name
-                break
+        decided = []
+        for p, r in free.items():
+            o = orientation_from_moons(r.measurement, lums[p], scale)
+            if o:
+                o["image"] = p.name
+                decided.append(o)
+        if decided:
+
+            def bucket(o: dict[str, Any]) -> tuple[bool, int]:
+                return (bool(o["mirrored"]), round(math.remainder(o["rotation_deg"], 360) / 180))
+
+            counts: dict[tuple[bool, int], list[dict[str, Any]]] = {}
+            for o in decided:
+                counts.setdefault(bucket(o), []).append(o)
+            best = max(counts.values(), key=len)
+            if len(best) >= 0.7 * len(decided):
+                orient = dict(best[0])
+                orient["rotation_deg"] = float(np.median([o["rotation_deg"] for o in best]))
+                orient["votes"] = f"{len(best)}/{len(decided)} frames"
+
     if orient is None and settings.rotation_deg is None:
         # no moons: majority vote of the sunlit-side decisions (camera fixed during a night)
         raw_votes = [r.measurement.fit.get("sunlit_half_turn") for r in free.values()]

@@ -93,3 +93,37 @@ def test_measure_tab_auto_measure_and_manual_edit(app: QApplication, tmp_path) -
     saved = load_sidecar(sidecar_path(w.files[1]))
     assert saved.method == "manual" and saved.center_x == pytest.approx(x0 + 1.0)
     assert w.list.currentRow() == 2
+
+
+@pytest.mark.skipif(not HAVE_KERNELS, reason="kernels missing")
+def test_derotate_tab_preview_and_save(app: QApplication, tmp_path) -> None:
+    import time as _time
+
+    import tifffile
+
+    from derot.core.ephem.rotation import JUPITER_II
+    from derot.core.measure.model import save_sidecar
+    from derot.ui.derotate_tab import DerotateWidget
+    from tests.test_derotate import synth_frames
+
+    for k, fr in enumerate(synth_frames(Planet.JUPITER, JUPITER_II, n=4, step_s=180.0)):
+        p = tmp_path / f"f{k}-Jupiter.tif"
+        tifffile.imwrite(p, fr.data, photometric="rgb")
+        save_sidecar(fr.meas, p)
+    w = DerotateWidget()
+    w.open_folder(str(tmp_path))
+    assert len(w.images) == 4 and "System II" in w.system.currentText()
+
+    def wait() -> None:
+        for _ in range(400):
+            app.processEvents()
+            if w._thread is None:
+                return
+            _time.sleep(0.02)
+
+    w.preview()
+    wait()
+    assert "4 frames" in w.status.text() and not w.pix.pixmap().isNull()
+    w.save_one()
+    wait()
+    assert len(list((tmp_path / "derotated").glob("*_derot.tif"))) == 1

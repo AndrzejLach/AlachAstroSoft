@@ -46,7 +46,11 @@ def measure(
     paths: Annotated[list[Path], typer.Argument(help="Images or folders", exists=True)],
     planet: Annotated[str | None, typer.Option(help="Planet (default: from file names)")] = None,
     mirrored: Annotated[
-        bool | None, typer.Option("--mirrored/--no-mirrored", help="Images are mirror images")
+        bool | None,
+        typer.Option(
+            "--mirrored/--no-mirrored",
+            help="Only if you know it: images are E-W mirror images (default: detect from moons)",
+        ),
     ] = None,
     rotation: Annotated[
         float | None, typer.Option(help="Celestial north, deg CCW from image-up")

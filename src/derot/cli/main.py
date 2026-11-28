@@ -17,12 +17,14 @@ MEDIA_SUFFIXES = IMAGE_SUFFIXES | {".ser"}
 
 
 def _register() -> None:
+    from derot.cli.derotate import derotate_cmd
     from derot.cli.ephem import ephem, kernels_app
     from derot.cli.measure import import_winjupos_cmd, measure
 
     app.command()(ephem)
     app.command()(measure)
     app.command("import-winjupos")(import_winjupos_cmd)
+    app.command("derotate")(derotate_cmd)
     app.add_typer(kernels_app, name="kernels")
 
 

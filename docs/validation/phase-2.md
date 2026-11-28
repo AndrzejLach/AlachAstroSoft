@@ -49,6 +49,9 @@ correction; over all 302 frames, 74%.
   implies 0.099″/px, i.e. it is 60% too large.
 
 ## Orientation
+- **Correction (Phase 3, 2026-11-28):** WinJUPOS' "mirrored/inverted" flag is not an east-west
+  mirror flag. On Jupiter 2026-03-08 it is set, yet Ganymede (visible at the limb) shows the
+  stacks are unmirrored and rotated 180°. Orientation comes from derot's own moon check only.
 - Our convention: `rotation_deg` = celestial north, CCW from image-up; `mirrored` flag
   (`src/derot/core/measure/model.py`).
 - **WinJUPOS' rotation angle follows the planet's axis, not celestial north**, and its sign differs

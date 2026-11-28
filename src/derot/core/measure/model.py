@@ -81,6 +81,15 @@ class Measurement:
         yp = u * math.sin(th) + n * math.cos(th)
         return self.center_x + px_per_arcsec * xp, self.center_y - px_per_arcsec * yp
 
+    def image_to_sky(self, xs: ArrayLike, ys: ArrayLike, px_per_arcsec: float) -> tuple[Any, Any]:
+        """Inverse of sky_to_image: pixels -> (east, north) sky offsets in arcsec."""
+        xp = (np.asarray(xs, dtype=float) - self.center_x) / px_per_arcsec
+        yp = -(np.asarray(ys, dtype=float) - self.center_y) / px_per_arcsec
+        th = math.radians(self.rotation_deg)
+        u = xp * math.cos(th) + yp * math.sin(th)
+        n = -xp * math.sin(th) + yp * math.cos(th)
+        return (u if self.mirrored else -u), n
+
     def planet_to_image(self, x_radii: ArrayLike, y_radii: ArrayLike) -> tuple[Any, Any]:
         """Planet frame (x along the equator toward PA P+90, y toward the north pole), in
         equatorial radii, to image pixels."""

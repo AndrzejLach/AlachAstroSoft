@@ -177,12 +177,15 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Derot")
+        from derot.ui.derotate_tab import DerotateWidget
         from derot.ui.measure_tab import MeasureWidget
 
         self.ephemeris = EphemerisWidget()
         self.measure = MeasureWidget()
+        self.derotate = DerotateWidget()
         tabs = QTabWidget()
         tabs.addTab(self.measure, "Measure")
+        tabs.addTab(self.derotate, "Derotate")
         tabs.addTab(self.ephemeris, "Ephemeris")
         self.setCentralWidget(tabs)
         self.resize(1400, 700)

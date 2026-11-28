@@ -7,7 +7,9 @@ Saturn-style rings with globe/ring occlusion, point-like moons, seeing blur and 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -91,4 +93,68 @@ def _shade(
     near = py * np.sign(opt.ring_b_deg) < 0  # the half of the ring between globe and observer
     out = np.where(disc & ~(ring & near), globe, 0.0)
     out = np.where(ring & (near | ~disc), ring_i, out)
+    return out
+
+
+def spotty_texture(
+    seed: int = 3, n_spots: int = 40, bands: int = 6
+) -> Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]]:
+    """A deterministic planet surface: latitude bands plus dark/bright oval spots fixed in
+    system longitude. Returns f(lon_deg, lat_deg) -> relative brightness."""
+    rng = np.random.default_rng(seed)
+    lons = rng.uniform(0, 360, n_spots)
+    lats = rng.uniform(-60, 60, n_spots)
+    sizes = rng.uniform(3, 9, n_spots)
+    amps = rng.choice([-0.35, 0.3], n_spots)
+
+    def f(lon: NDArray[np.float64], lat: NDArray[np.float64]) -> NDArray[np.float64]:
+        out = 1.0 - 0.2 * 0.5 * (1 + np.cos(2 * bands * np.radians(lat)))
+        for lo, la, sz, am in zip(lons, lats, sizes, amps, strict=True):
+            dlon = (lon - lo + 180.0) % 360.0 - 180.0
+            d2 = (dlon * np.cos(np.radians(la))) ** 2 + (lat - la) ** 2
+            out = out + am * np.exp(-d2 / (2 * sz**2))
+        result: NDArray[np.float64] = np.clip(out, 0.05, None)
+        return result
+
+    return f
+
+
+def render_textured(
+    m: Measurement,
+    texture: Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]],
+    system: Any,
+    opt: SynthOptions,
+) -> NDArray[np.uint16]:
+    """Render a planet whose surface (texture in system longitude/latitude) rotates with the
+    planet: the geometry comes from the ephemeris at m.time via the exact projection."""
+    from derot.core.derotate.project import body_lonlat, frame_geometry, pixels_to_body
+    from derot.core.ephem.bodies import PLANETS
+
+    fg = frame_geometry(m, system)
+    h, w = opt.height, opt.width
+    acc = np.zeros(h * w)
+    ys0, xs0 = np.mgrid[0:h, 0:w].astype(float)
+    for dy in (-0.25, 0.25):
+        for dx in (-0.25, 0.25):
+            b, on, mu = pixels_to_body(fg, (xs0 + dx).ravel(), (ys0 + dy).ravel())
+            lon, lat = body_lonlat(b, PLANETS[m.target].east_positive)
+            val = np.where(on, texture(lon, lat) * np.clip(mu, 0, 1) ** opt.limb_darkening, 0.0)
+            acc += val
+    img = (acc / 4.0).reshape(h, w)
+    for e, n in opt.moons:
+        mx, my = m.sky_to_image(e, n, m.eq_radius_px)
+        img += 0.5 * np.exp(-((xs0 - mx) ** 2 + (ys0 - my) ** 2) / (2 * 1.2**2))
+    if opt.ring_b_deg is not None:  # rings over/behind the globe like render()
+        px, py = m.image_to_planet(xs0, ys0)
+        sb = abs(math.sin(math.radians(opt.ring_b_deg)))
+        rho = np.sqrt(px**2 + (py / max(sb, 1e-6)) ** 2)
+        ring = (rho > opt.ring_inner) & (rho < opt.ring_outer)
+        disc = px**2 + (py / (1 - m.apparent_flattening)) ** 2 < 1
+        near = py * np.sign(opt.ring_b_deg) < 0
+        img = np.where(ring & (near | ~disc), 0.75, img)
+    img = ndimage.gaussian_filter(img, opt.blur_sigma_px) if opt.blur_sigma_px > 0 else img
+    rng = np.random.default_rng(opt.seed)
+    img = np.clip((img + opt.background + rng.normal(0, opt.noise, img.shape)) / 1.4, 0, 1)
+    gray = (img * 65535).astype(np.uint16)
+    out: NDArray[np.uint16] = np.stack([gray, gray, gray], axis=-1)
     return out

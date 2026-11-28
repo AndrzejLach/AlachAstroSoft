@@ -28,7 +28,7 @@ def session(night: str, limit: int | None = None) -> tuple[list[ImageJob], dict[
     for ims in sorted((n / "winjupos").glob("*.ims")):
         w = read_ims(ims)
         img = n / "raw" / Path((w.image_path or "").replace("\\", "/")).name
-        if w.mirrored and img.exists() and img not in ref:
+        if img.exists() and img not in ref:
             ref[img] = w
             jobs.append(ImageJob(img, planet, w.time, "winjupos"))
     return jobs[:limit], ref
@@ -57,15 +57,21 @@ def test_saturn_2026_11_08_session() -> None:
 @pytest.mark.skipif(not have("jupiter/2026-03-08"), reason="images not linked")
 def test_jupiter_2026_03_08_radius_and_scale() -> None:
     jobs, ref = session("jupiter/2026-03-08", limit=12)
-    res = measure_session(jobs, SessionSettings(mirrored=True))
+    res = measure_session(jobs, SessionSettings())
+    # Ganymede near the limb shows these stacks are NOT mirrored, just upside down, even though
+    # WinJUPOS' mirror flag is set on them
+    o = res.orientation
+    assert o["source"] == "moons" and o["mirrored"] is False
+    assert abs(math.remainder(o["rotation_deg"] - 180.0, 360)) < 10
     dr = [abs(m.eq_radius_px / ref[p].equatorial_radius - 1) for p, m in res.measurements.items()]
     assert np.mean(np.array(dr) < 0.005) >= 0.9
     assert sum(m.needs_review for m in res.measurements.values()) <= 1
     assert 1 / res.px_per_arcsec == pytest.approx(0.1548, abs=0.002)
 
 
-@pytest.mark.skipif(not any((TD / "saturn/2026-11-08/winjupos").glob("*.png")),
-                    reason="WinJUPOS PNGs not linked")
+@pytest.mark.skipif(
+    not any((TD / "saturn/2026-11-08/winjupos").glob("*.png")), reason="WinJUPOS PNGs not linked"
+)
 def test_winjupos_outputs_skipped_and_oriented_on_their_own() -> None:
     from derot.core.ephem.table import guess_planet
     from derot.core.measure.batch import make_jobs

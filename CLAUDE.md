@@ -121,6 +121,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - `uv run derot measure <folder> [--mirrored] [--review] [--out DIR]` — auto-measure a night,
     writes `<image>.derot.json` sidecars (use `--out` for testdata/, which is read-only)
   - `uv run derot import-winjupos <folder>` — WinJUPOS .ims → sidecars
+  - `uv run derot derotate <folder> [--ref 20:45:50] [--count 6 | --window 20m] [--every 2m]` —
+    derotated 16-bit TIFF(s) in `<folder>/derotated/` (corrected view by default)
 - Link more owner nights into testdata: `uv run python scripts/link_testdata.py ~/Documents/Astrophotgraphy/2025/12-17`
 - Refresh Horizons fixtures (rarely): `uv run python scripts/fetch_horizons.py`
 - UI: `uv run derot-ui`
@@ -137,7 +139,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [x] Phase 0 — Groundwork (2026-11-28; SER reader validated on synthetic files only — real ASICap SER still needed, see docs/validation/phase-0.md)
 - [x] Phase 1 — Ephemerides (2026-11-28; all planets match Horizons far inside tolerance, see docs/validation/phase-1.md)
 - [x] Phase 2 — Image measurement (2026-11-28; 302 frames / 9 nights, see docs/validation/phase-2.md)
-- [ ] Phase 3 — Image derotation
+- [x] Phase 3 — Image derotation (2026-11-28; parity or better vs WinJUPOS, no seams/ghosts, see docs/validation/phase-3.md)
 - [ ] Phase 4 — Video measurement & derotation
 - [ ] Phase 5 — Bulk & packaging
 
@@ -152,8 +154,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-28: Ephemeris conventions follow JPL Horizons (sub-observer point without aberration,
   P from true-of-date north, De/Ds reported planetocentric with planetographic alongside).
 - 2026-11-28: Satellite kernels are 1990–2040 excerpts; extend the range in kernels.py if needed.
-- 2026-11-28: Owner's stacks are E-W mirrored (software flip somewhere in the chain); measurement
-  must support the mirror flag, and WinJUPOS outputs are the true sky view.
+- 2026-11-28: Orientation differs between nights: Saturn 2026-11-08 stacks are E-W mirrored, Jupiter
+  2026-03-08 stacks are unmirrored but upside down (both from moons). WinJUPOS' mirror flag is set on
+  both, so it is NOT a mirror indicator; derot decides orientation from moons (or derot.toml).
 - 2026-11-28: UI follows the "Alach" design system (shared with alach.pl), artifact
   https://claude.ai/artifact/VVWoHEGVjPYjqyWTdTALEG: Geist, dark-first tokens (bg #121518, panel #171b1f,
   ink #e7eaec, muted #93a0a8, line #2a3036), accent `astro` teal (#33d1c1 dark / #0b7f74 light),
@@ -164,3 +167,6 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   with the radius fixed by the session image scale. Owner's camera scale ≈ 0.155″/px (barlow ≈ 1.57×).
 - 2026-11-28: Phase 2 centre criterion amended (owner approved): WinJUPOS frames are hand-placed and sit
   1–3 px off the limb, so centres are validated on synthetic truth and our own limb residuals.
+- 2026-11-28: Derotation: exact orthographic body-fixed reprojection, limb-darkening correction
+  (mu_out/mu_src)^k with k fitted per output, off-disc scene from sky-aligned stack with moon
+  areas from the reference frame only. Default systems: Jupiter II, Saturn III.

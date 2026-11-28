@@ -76,10 +76,13 @@ def is_winjupos_derotated(image: Path) -> bool:
 def import_winjupos(ims_path: Path, image_path: Path, planet: Planet) -> Measurement:
     """WinJUPOS binary measurement -> Measurement (method 'winjupos').
 
-    Centre, radius, time and the mirror flag are reliable. WinJUPOS' rotation angle follows the
-    planet's axis rather than celestial north and its sign is not consistent between sessions,
-    so it is stored raw in ``fit['winjupos_rotation_deg']`` and ``rotation_deg`` is set so that
-    the planet's axis has that tilt (good for drawing, not for orientation work).
+    Centre, radius and time are reliable. WinJUPOS' "mirrored/inverted" flag is NOT a reliable
+    east-west mirror indicator: it is set on frames that the moons show to be unmirrored and
+    rotated 180 deg (Jupiter 2026-03-08), so use derot's own orientation (moons) instead.
+    WinJUPOS' rotation angle follows the planet's axis rather than celestial north and its
+    sign is not consistent between sessions, so it is stored raw in
+    ``fit['winjupos_rotation_deg']``; ``rotation_deg`` is set so that the planet's axis has
+    that tilt (good for drawing, not for orientation work).
     """
     w = read_ims(ims_path)
     g = planet_geometry(planet, w.time)
