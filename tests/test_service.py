@@ -1,9 +1,10 @@
-"""Local JSON/HTTP service (`derot serve`) used by the native SwiftUI prototype."""
+"""Local JSON/HTTP service (`derot serve`) used by the native SwiftUI front end."""
 
 from __future__ import annotations
 
 import json
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,9 +19,10 @@ from astropy.time import Time
 from derot.core.ephem import kernels
 from derot.core.ephem.bodies import Planet
 from derot.core.ephem.geometry import planet_geometry
-from derot.core.measure.model import Measurement, save_sidecar
+from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, sidecar_path
 from derot.core.measure.synth import SynthOptions, render
 from derot.service import api
+from derot.service.jobs import Job, JobManager
 from derot.service.server import make_server
 
 try:
@@ -30,57 +32,178 @@ except kernels.KernelMissing:
     HAVE_KERNELS = False
 pytestmark = pytest.mark.skipif(not HAVE_KERNELS, reason="kernels missing")
 
+RAW = "2026-11-08-2045_0-Saturn.tif"
+CONV = "2026-11-08-2045_0-Saturn_conv.tif"
+SINGLE = "2026-11-08-2050_0-Saturn.tif"
+
+
+def _saturn(cx: float = 160.0) -> Measurement:
+    t = Time("2026-11-08T20:45:00", scale="utc")
+    g = planet_geometry(Planet.SATURN, t)
+    return Measurement(
+        Planet.SATURN, t, "test", cx, 120.0, 40.0, 4.0, True,
+        g.apparent_flattening, g.pole_pa_deg, quality=0.9,
+    )  # fmt: skip
+
 
 @pytest.fixture
 def session(tmp_path: Path) -> Path:
     """Two Saturn stacks (one raw + _conv pair, one single) with a sidecar on the pair."""
-    t = Time("2026-11-08T20:45:00", scale="utc")
-    g = planet_geometry(Planet.SATURN, t)
-    m = Measurement(
-        Planet.SATURN, t, "test", 160.0, 120.0, 40.0, 4.0, True,
-        g.apparent_flattening, g.pole_pa_deg, quality=0.9,
-    )  # fmt: skip
+    m = _saturn()
     img = render(m, SynthOptions(width=320, height=240))
-    for name in ("2026-11-08-2045_0-Saturn.tif", "2026-11-08-2045_0-Saturn_conv.tif",
-                 "2026-11-08-2050_0-Saturn.tif"):  # fmt: skip
+    for name in (RAW, CONV, SINGLE):
         tifffile.imwrite(tmp_path / name, img, photometric="rgb")
-    save_sidecar(m, tmp_path / "2026-11-08-2045_0-Saturn_conv.tif")
+    save_sidecar(m, tmp_path / CONV)
     return tmp_path
+
+
+@pytest.fixture
+def jupiter(tmp_path: Path) -> Path:
+    """Three synthetic Jupiter stacks, unmeasured (for auto-fit and the measure job)."""
+    pl = Planet.JUPITER
+    for k, minute in enumerate((40, 45, 50)):
+        t = Time(f"2026-11-08T20:{minute}:00", scale="utc")
+        g = planet_geometry(pl, t)
+        truth = Measurement(
+            pl, t, "x", 240.0 + k, 236.0, 120.0, 4.0, True, g.apparent_flattening, g.pole_pa_deg
+        )
+        tifffile.imwrite(
+            tmp_path / f"2026-11-08-20{minute}_0-Jupiter.tif",
+            render(truth, SynthOptions(width=480, height=480, bands=6)),
+            photometric="rgb",
+        )
+    (tmp_path / "derot.toml").write_text("mirrored = true\n")
+    return tmp_path
+
+
+# --- pure API ---------------------------------------------------------------------------------
 
 
 def test_session_lists_pairs_and_status(session: Path) -> None:
     s = api.session(str(session))
-    assert [f["name"] for f in s["frames"]] == [
-        "2026-11-08-2045_0-Saturn_conv.tif",
-        "2026-11-08-2050_0-Saturn.tif",
-    ]
+    assert [f["name"] for f in s["frames"]] == [CONV, SINGLE]
     first, second = s["frames"]
     assert first["paired"] and first["status"] == "auto" and first["quality"] == 0.9
-    assert first["time"] == "2026-11-08T20:45:00"
+    assert first["raw"].endswith(RAW) and first["time"] == "2026-11-08T20:45:00"
     assert second["status"] == "unmeasured" and not second["paired"]
 
 
 def test_frame_overlay_matches_measurement(session: Path) -> None:
-    d = api.frame(str(session / "2026-11-08-2045_0-Saturn_conv.tif"))
+    d = api.frame(str(session / CONV))
     assert (d["width"], d["height"], d["dtype"]) == (320, 240, "uint16")
     m, o = d["measurement"], d["overlay"]
     assert m["center_x"] == 160.0 and m["mirrored"]
     xs = [p[0] for p in o["limb"]]
     assert min(xs) == pytest.approx(120.0, abs=0.5) and max(xs) == pytest.approx(200.0, abs=0.5)
     assert {r["name"] for r in o["rings"]} >= {"A outer", "B outer"}
+    assert o["for"]["center_x"] == 160.0
+    assert d["sidecar"]["target"] == "saturn"
     json.dumps(d)  # JSON-ready
     # the raw twin of a pair resolves to the same measurement
-    raw = api.frame(str(session / "2026-11-08-2045_0-Saturn.tif"))
-    assert raw["measurement"]["center_x"] == 160.0
+    assert api.frame(str(session / RAW))["measurement"]["center_x"] == 160.0
 
 
-def test_preview_png_and_errors(session: Path) -> None:
-    png = api.preview_png(str(session / "2026-11-08-2050_0-Saturn.tif"), max_size=160)
+def test_outline_edits_move_geometry_and_mark_manual(session: Path) -> None:
+    base = api.frame(str(session / CONV))["sidecar"]
+    out = api.outline(base, {"center_x": 170.0, "eq_radius_px": 44.0})
+    xs = [p[0] for p in out["overlay"]["limb"]]
+    assert min(xs) == pytest.approx(126.0, abs=0.5) and max(xs) == pytest.approx(214.0, abs=0.5)
+    assert out["measurement"]["method"] == "manual" and not out["measurement"]["needs_review"]
+    # no real change keeps the method; edits never touch the files
+    assert api.outline(base, {"center_x": 160.0})["measurement"]["method"] == "auto"
+    assert load_sidecar(sidecar_path(session / CONV)).center_x == 160.0
+    for bad in ({"quality": 1.0}, {"eq_radius_px": -1}, {"center_x": float("nan")}):
+        with pytest.raises(api.ApiError):
+            api.outline(base, bad)
+    with pytest.raises(api.ApiError):
+        api.outline({"target": "saturn"}, None)
+
+
+def test_save_measurement_writes_both_twins(session: Path) -> None:
+    base = api.frame(str(session / CONV))["sidecar"]
+    out = api.save_measurement(str(session / RAW), base, {"center_x": 161.5, "mirrored": False})
+    assert out["row"]["status"] == "manual" and out["row"]["name"] == CONV
+    conv = load_sidecar(sidecar_path(session / CONV))
+    raw = load_sidecar(sidecar_path(session / RAW))
+    assert conv.center_x == raw.center_x == 161.5 and not conv.mirrored
+    assert conv.pair == RAW and raw.measured_on == CONV
+    # a single stack gets one sidecar
+    api.save_measurement(str(session / SINGLE), base, None)
+    assert sidecar_path(session / SINGLE).exists()
+
+
+def test_autofit_one_frame_not_saved(jupiter: Path) -> None:
+    f = jupiter / "2026-11-08-2045_0-Jupiter.tif"
+    out = api.autofit(str(f), {"mirrored": True})
+    m = out["measurement"]
+    assert m["target"] == "jupiter" and m["mirrored"]
+    assert m["center_x"] == pytest.approx(241.0, abs=0.5)
+    assert m["center_y"] == pytest.approx(236.0, abs=0.5)
+    assert out["overlay"]["limb"] and not sidecar_path(f).exists()
+
+
+def test_preview_png_moons_and_errors(session: Path) -> None:
+    png = api.preview_png(str(session / SINGLE), max_size=160)
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    lifted = api.preview_png(str(session / CONV), moons=True)
+    assert lifted[:8] == b"\x89PNG\r\n\x1a\n"
     with pytest.raises(api.ApiError):
         api.frame(str(session / "nope.tif"))
     with pytest.raises(api.ApiError):
         api.session("relative/folder")
+
+
+# --- jobs -------------------------------------------------------------------------------------
+
+
+def _wait(job: Job, timeout: float = 120.0) -> dict[str, Any]:
+    end = time.time() + timeout
+    while job.state == "running" and time.time() < end:
+        time.sleep(0.05)
+    return job.events[-1]
+
+
+def test_job_events_replay_and_cancel() -> None:
+    gate = threading.Event()
+
+    def slow(job: Job) -> dict[str, Any]:
+        for i in range(1, 4):
+            job.progress(f"step {i}/3")
+        gate.wait(10)
+        job.check()
+        return {"ok": True}
+
+    def boom(job: Job) -> dict[str, Any]:
+        raise RuntimeError("broken")
+
+    jm = JobManager({"slow": slow, "boom": boom})
+    a = jm.start("slow", {})
+    gate.set()
+    assert _wait(a)["kind"] == "done" and a.events[-1]["result"] == {"ok": True}
+    assert [e["fraction"] for e in a.events[:3]] == pytest.approx([1 / 3, 2 / 3, 1.0])
+    assert [e["seq"] for e in a.follow(after=2)] == [3, 4]  # replay from a sequence number
+
+    gate.clear()
+    b = jm.start("slow", {})
+    jm.cancel(b.id)
+    gate.set()
+    assert _wait(b)["kind"] == "cancelled"
+    assert _wait(jm.start("boom", {}))["text"] == "broken"
+    with pytest.raises(api.ApiError):
+        jm.start("nope", {})
+
+
+def test_measure_job_writes_sidecars(jupiter: Path) -> None:
+    job = JobManager().start("measure", {"folder": str(jupiter)})
+    last = _wait(job)
+    assert last["kind"] == "done", last
+    assert last["result"]["measured"] == 3 and not last["result"]["failed"]
+    fr = [e["fraction"] for e in job.events if "fraction" in e]
+    assert fr and fr == sorted(fr) and fr[-1] == 1.0  # two passes mapped onto one bar
+    assert len(list(jupiter.glob("*.derot.json"))) == 3
+
+
+# --- HTTP -------------------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -93,24 +216,91 @@ def server() -> Iterator[Any]:
     srv.server_close()
 
 
-def _get(srv: Any, path: str, token: str | None = "secret", host: str | None = None) -> Any:
+def _req(
+    srv: Any,
+    path: str,
+    method: str = "GET",
+    body: Any = None,
+    token: str | None = "secret",
+    host: str | None = None,
+    ctype: str = "application/json",
+) -> Any:
     port = srv.server_address[1]
-    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}")
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method)
+    if data is not None:
+        req.add_header("Content-Type", ctype)
     if token:
         req.add_header("X-Derot-Token", token)
     if host:
         req.add_header("Host", host)
-    return urllib.request.urlopen(req, timeout=10)
+    return urllib.request.urlopen(req, timeout=60)
+
+
+def _code(fn: Any) -> int:
+    with pytest.raises(urllib.error.HTTPError) as e:
+        fn()
+    return e.value.code
 
 
 def test_http_token_host_and_routes(server: Any, session: Path) -> None:
-    assert json.load(_get(server, "/api/health"))["ok"]
-    for kw, code in (({"token": None}, 401), ({"token": "bad"}, 401), ({"host": "evil.com"}, 403)):
-        with pytest.raises(urllib.error.HTTPError) as e:
-            _get(server, "/api/health", **kw)  # type: ignore[arg-type]
-        assert e.value.code == code
+    assert json.load(_req(server, "/api/health"))["ok"]
+    assert _code(lambda: _req(server, "/api/health", token=None)) == 401
+    assert _code(lambda: _req(server, "/api/health", token="bad")) == 401
+    assert _code(lambda: _req(server, "/api/health", host="evil.com")) == 403
     q = urllib.parse.urlencode({"folder": str(session)})
-    assert len(json.load(_get(server, f"/api/session?{q}"))["frames"]) == 2
-    with pytest.raises(urllib.error.HTTPError) as e:
-        _get(server, "/api/session")
-    assert e.value.code == 400
+    assert len(json.load(_req(server, f"/api/session?{q}"))["frames"]) == 2
+    assert _code(lambda: _req(server, "/api/session")) == 400
+    assert _code(lambda: _req(server, "/api/nope")) == 404
+    q = urllib.parse.urlencode({"path": str(session / CONV), "moons": 1, "max": 100})
+    assert _req(server, f"/api/preview?{q}").read()[:4] == b"\x89PNG"
+
+
+def test_http_edit_save_and_body_checks(server: Any, session: Path) -> None:
+    q = urllib.parse.urlencode({"path": str(session / CONV)})
+    base = json.load(_req(server, f"/api/frame?{q}"))["sidecar"]
+    out = json.load(
+        _req(server, "/api/outline", "POST", {"base": base, "edits": {"center_x": 150}})
+    )
+    assert out["overlay"]["for"]["center_x"] == 150
+    body = {"path": str(session / CONV), "base": base, "edits": {"rotation_deg": 6.0}}
+    saved = json.load(_req(server, "/api/measurement", "PUT", body))
+    assert saved["row"]["status"] == "manual"
+    assert load_sidecar(sidecar_path(session / RAW)).rotation_deg == 6.0
+    assert (
+        _code(lambda: _req(server, "/api/outline", "POST", {"base": base}, ctype="text/plain"))
+        == 415
+    )
+    assert _code(lambda: _req(server, "/api/outline", "POST", {"base": 3})) == 400
+    assert (
+        _code(lambda: _req(server, "/api/outline", "POST", {"base": base, "edits": {"x": 1}}))
+        == 400
+    )
+
+
+def test_http_job_stream_and_cancel(server: Any) -> None:
+    gate = threading.Event()
+
+    def slow(job: Job) -> dict[str, Any]:
+        job.progress("half 1/2")
+        gate.wait(10)
+        job.check()
+        return {"n": 1}
+
+    server.jobs.runners["slow"] = slow
+    info = json.load(_req(server, "/api/jobs", "POST", {"kind": "slow", "params": {}}))
+    assert info["state"] == "running"
+    gate.set()
+    stream = _req(server, f"/api/jobs/{info['id']}/events").read().decode()
+    kinds = [ln.split(": ", 1)[1] for ln in stream.splitlines() if ln.startswith("event: ")]
+    assert kinds == ["progress", "done"]
+    assert json.load(_req(server, f"/api/jobs/{info['id']}"))["state"] == "done"
+
+    gate.clear()
+    info = json.load(_req(server, "/api/jobs", "POST", {"kind": "slow"}))
+    assert json.load(_req(server, f"/api/jobs/{info['id']}", "DELETE"))["id"] == info["id"]
+    gate.set()
+    tail = _req(server, f"/api/jobs/{info['id']}/events?after=1").read().decode()
+    assert "event: cancelled" in tail and "event: progress" not in tail
+    assert _code(lambda: _req(server, "/api/jobs/abc123")) == 404
+    assert _code(lambda: _req(server, "/api/jobs", "POST", {"kind": "nope"})) == 400

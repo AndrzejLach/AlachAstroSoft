@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from derot.core.ephem.bodies import Planet
 from derot.core.io.pairs import StackPair
@@ -62,3 +63,33 @@ def transfer_to_raw(res: SessionResult, pairs: list[StackPair]) -> list[str]:
             notes.append(f"{pr.raw.name}: its sharpened twin's time differs by {dt:+.1f} s")
         res.measurements[pr.raw] = raw_measurement(cm, pr.raw, pr.conv)
     return notes
+
+
+def measure_pairs(
+    pairs: list[StackPair],
+    progress: Callable[[str], None] | None = None,
+    cancel: Any = None,
+) -> SessionResult:
+    """Measure on the sharpened twin of each pair; the raw twin gets the same measurement.
+    ``cancel`` is a ``threading.Event`` (checked between fits)."""
+    from derot.core.ephem.table import guess_planet
+    from derot.core.measure.batch import measure_session
+    from derot.core.measure.session import SessionSettings
+
+    settings = SessionSettings.load(pairs[0].primary.parent)
+    jobs, _bad = pair_jobs(pairs, settings.planet, guess_planet)
+    res = measure_session(jobs, settings, progress=progress, cancel=cancel)
+    res.groups.append({"time_notes": transfer_to_raw(res, pairs)})
+    return res
+
+
+def save_pair(m: Measurement, pr: StackPair) -> None:
+    """Sidecars for both files of a pair (the raw one records where it was measured)."""
+    from derot.core.measure.model import save_sidecar
+
+    save_sidecar(m, pr.measure_path)
+    if pr.paired:
+        assert pr.raw is not None and pr.conv is not None
+        m.pair = pr.raw.name
+        save_sidecar(m, pr.conv)
+        save_sidecar(raw_measurement(m, pr.raw, pr.conv), pr.raw)

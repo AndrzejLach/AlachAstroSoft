@@ -1,0 +1,386 @@
+import SwiftUI
+
+/// Measure tab: frame list (sidebar), outline editor (stage), measurement inspector.
+struct MeasureView: View {
+    @Environment(MeasureStore.self) private var store
+    @State private var showInspector = true
+
+    var body: some View {
+        @Bindable var store = store
+        NavigationSplitView {
+            FrameList()
+                .navigationSplitViewColumnWidth(min: 250, ideal: 300)
+        } detail: {
+            MeasureStage()
+                .inspector(isPresented: $showInspector) {
+                    MeasureInspector()
+                        .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+                }
+        }
+        .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "AlachAstroSoft")
+        .navigationSubtitle(store.status)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { store.chooseFolder() } label: { Label("Open Session", systemImage: "folder") }
+                    .help("Open a night's folder (⌘O)")
+            }
+            ToolbarItem(placement: .principal) {
+                Picker("Tab", selection: .constant(1)) {
+                    Text("Night").tag(0).selectionDisabled()
+                    Text("Measure").tag(1)
+                    Text("Derotate").tag(2).selectionDisabled()
+                    Text("Process").tag(3).selectionDisabled()
+                    Text("Ephemeris").tag(4).selectionDisabled()
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .help("Only Measure is ported so far; the other tabs are still in the Qt app")
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Toggle(isOn: $store.showRaw) { Label("Raw", systemImage: "square.on.square") }
+                    .disabled(!(store.current?.paired ?? false))
+                    .help("Show the raw stack of the pair (the outline is the same)")
+                Toggle(isOn: $store.showMoons) { Label("Moons", systemImage: "moon.stars") }
+                    .help("Brighten faint moons in the view; the planet is left as is")
+                Toggle(isOn: $store.showOutline) { Label("Outline", systemImage: "circle.dashed") }
+                    .help("Show the outline frame")
+            }
+            ToolbarSpacer(.fixed)
+            ToolbarItem(placement: .primaryAction) {
+                Button { Task { await store.autoMeasureAll() } } label: {
+                    Label("Auto-measure all", systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.glassProminent)
+                .tint(Theme.astro)
+                .disabled(store.frames.isEmpty || (store.job != nil && store.job?.finished == nil))
+                .help("Measure every stack of the folder and write the sidecars")
+            }
+            ToolbarSpacer(.fixed)
+            ToolbarItem(placement: .primaryAction) {
+                Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
+            }
+        }
+    }
+}
+
+// MARK: - sidebar
+
+struct FrameList: View {
+    @Environment(MeasureStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        List(selection: $store.selection) {
+            Section(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "No session") {
+                ForEach(store.frames) { f in
+                    FrameRowView(frame: f, edited: store.hasDraft(f.id)).tag(f.id)
+                }
+            }
+        }
+        .overlay {
+            if store.frames.isEmpty {
+                ContentUnavailableView {
+                    Label("No Session", systemImage: "moon.stars")
+                } description: {
+                    Text(store.error ?? "Open a night folder to list its stacks.")
+                } actions: {
+                    Button("Open Session…") { store.chooseFolder() }.buttonStyle(.glassProminent)
+                }
+            }
+        }
+    }
+}
+
+struct FrameRowView: View {
+    let frame: FrameRow
+    var edited = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).foregroundStyle(tint).frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(frame.clock + " UT").font(Theme.brand(13, .medium).monospacedDigit())
+                    if edited {
+                        Circle().fill(Theme.run).frame(width: 6, height: 6).help("Unsaved outline edits")
+                    }
+                }
+                Text(frame.name).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 3) {
+                badge
+                if frame.paired {
+                    Text("raw + conv").font(.caption2).foregroundStyle(.secondary)
+                        .help("Measured on the sharpened twin; the raw stack gets the same outline")
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder private var badge: some View {
+        let label: String = switch frame.status {
+        case "unmeasured": "·"
+        case "review": "review"
+        case "manual": "manual"
+        default: frame.quality.map { String(format: "%.2f", $0) } ?? frame.status
+        }
+        Text(label)
+            .font(.caption.monospacedDigit().weight(frame.status == "review" ? .semibold : .regular))
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(tint.opacity(0.18), in: Capsule())
+    }
+
+    private var icon: String {
+        switch frame.status {
+        case "unmeasured": "circle.dotted"
+        case "review": "exclamationmark.triangle.fill"
+        case "manual": "hand.point.up.left.fill"
+        default: "checkmark.circle.fill"
+        }
+    }
+
+    private var tint: Color {
+        switch frame.status {
+        case "review": Theme.run
+        case "unmeasured": .secondary
+        case "manual": Theme.ink
+        default: Theme.astro
+        }
+    }
+}
+
+// MARK: - stage
+
+struct MeasureStage: View {
+    @Environment(MeasureStore.self) private var store
+
+    var body: some View {
+        let d = store.detail
+        ImageStage(
+            image: store.image,
+            pixelSize: CGSize(width: d?.width ?? 0, height: d?.height ?? 0),
+            camera: store.camera,
+            fitRect: store.planetRect,
+            handlers: StageHandlers(
+                drag: { delta in store.edit { $0.centerX += delta.width; $0.centerY += delta.height } },
+                canDrag: { store.outline != nil },
+                shiftScroll: { dir in store.edit { $0.eqRadiusPx *= 1 + 0.002 * dir } },
+                key: { store.handleKey($0) })
+        ) { cam in
+            if store.showOutline, let o = store.overlay {
+                OutlineLayer(overlay: o, camera: cam, map: store.transformFor(o),
+                             review: store.detail?.payload.measurement?.needsReview ?? false)
+            }
+        }
+        .overlay {
+            if store.image == nil && store.selection != nil { ProgressView() }
+        }
+        .overlay(alignment: .topTrailing) {
+            ZoomControls(camera: store.camera, fitRect: store.planetRect).padding(14)
+        }
+        .overlay(alignment: .bottom) {
+            Group {
+                if let j = store.job { JobProgressView(job: j) { store.cancelJob() } }
+                else if let o = store.outline { OutlineHUD(o: o, dirty: store.isDirty) }
+            }
+            .padding(.bottom, 18)
+            .animation(.smooth, value: store.job == nil)
+        }
+        .overlay(alignment: .top) {
+            if let e = store.error {
+                Label(e, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .glassEffect(.regular.tint(Theme.run.opacity(0.35)), in: .capsule)
+                    .padding(.top, 12)
+                    .onTapGesture { store.error = nil }
+            }
+        }
+    }
+}
+
+/// Limb + axes (astro teal), rings + moons (run orange), drawn on the black plate.
+struct OutlineLayer: View {
+    let overlay: Overlay
+    let camera: StageCamera
+    let map: (@Sendable (Double, Double) -> (Double, Double))?
+    var review = false
+
+    var body: some View {
+        let t = camera.xform
+        let map = map
+        let overlay = overlay
+        let review = review
+        Canvas { ctx, _ in
+            func pt(_ p: [Double]) -> CGPoint {
+                let (x, y) = map?(p[0], p[1]) ?? (p[0], p[1])
+                return t.toView(x, y)
+            }
+            func line(_ pts: [[Double]], closed: Bool) -> Path {
+                var path = Path()
+                path.addLines(pts.map(pt))
+                if closed { path.closeSubpath() }
+                return path
+            }
+            let limbColor = review ? Theme.runOnPlate : Theme.astroOnPlate
+            ctx.stroke(line(overlay.limb, closed: true), with: .color(limbColor), lineWidth: 1.4)
+            let guide = StrokeStyle(lineWidth: 1, dash: [4, 3])
+            ctx.stroke(line(overlay.equator, closed: false), with: .color(limbColor.opacity(0.75)), style: guide)
+            ctx.stroke(line(overlay.meridian, closed: false), with: .color(limbColor.opacity(0.75)), style: guide)
+            for r in overlay.rings {
+                ctx.stroke(line(r.points, closed: false), with: .color(Theme.runOnPlate.opacity(0.85)), lineWidth: 1)
+            }
+            for m in overlay.moons {
+                let c = pt([m.x, m.y])
+                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)),
+                           with: .color(Theme.runOnPlate), lineWidth: 1.2)
+                ctx.draw(Text(m.name).font(.caption2.weight(.medium)).foregroundStyle(Theme.runOnPlate),
+                         at: CGPoint(x: c.x, y: c.y - 15))
+            }
+        }
+    }
+}
+
+struct OutlineHUD: View {
+    let o: Outline
+    var dirty = false
+
+    var body: some View {
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                chip("scope", String(format: "%.2f, %.2f px", o.centerX, o.centerY))
+                chip("circle", String(format: "R %.2f px", o.eqRadiusPx))
+                chip("location.north.line", String(format: "N %+.1f°%@", o.rotationDeg, o.mirrored ? " · mirrored" : ""))
+                if dirty { chip("pencil", "unsaved · ↩ accept", tint: Theme.run) }
+            }
+        }
+    }
+
+    private func chip(_ symbol: String, _ text: String, tint: Color? = nil) -> some View {
+        Label(text, systemImage: symbol)
+            .font(Theme.brand(13).monospacedDigit())
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .glassEffect(tint.map { .regular.tint($0.opacity(0.35)) } ?? .regular, in: .capsule)
+    }
+}
+
+// MARK: - inspector
+
+struct MeasureInspector: View {
+    @Environment(MeasureStore.self) private var store
+
+    var body: some View {
+        Form {
+            if let d = store.detail {
+                Section { header(d) }
+                if store.outline != nil {
+                    Section("Outline") {
+                        OutlineSlider(label: "Centre x", key: \.centerX, range: store.ranges.x, step: 0.05, decimals: 2)
+                        OutlineSlider(label: "Centre y", key: \.centerY, range: store.ranges.y, step: 0.05, decimals: 2)
+                        OutlineSlider(label: "Radius", key: \.eqRadiusPx, range: store.ranges.r, step: 0.05, decimals: 2)
+                        OutlineSlider(label: "North (°)", key: \.rotationDeg, range: -180...180, step: 0.1, decimals: 1)
+                        Toggle("Mirrored (E-W)", isOn: Binding(
+                            get: { store.outline?.mirrored ?? false },
+                            set: { v in store.edit { $0.mirrored = v } }))
+                            .tint(Theme.astro)
+                        Button("Reset outline", systemImage: "arrow.counterclockwise") { store.resetOutline() }
+                            .disabled(store.outline == store.fitted)
+                            .help("Back to the measurement this frame had when you opened it")
+                    }
+                }
+                Section {
+                    Button { Task { await store.autofitCurrent() } } label: {
+                        Label(store.busy ? "Fitting…" : "Auto-fit this frame", systemImage: "scope")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(store.busy)
+                    Button { Task { await store.acceptAndNext() } } label: {
+                        Label("Accept & next", systemImage: "checkmark").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(Theme.astro)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(store.outline == nil && store.current.map { $0.id == store.frames.last?.id } ?? true)
+                }
+                if let e = d.payload.measurement?.ephemeris {
+                    Section("Ephemeris") {
+                        ForEach((e.cm ?? [:]).sorted(by: { $0.key < $1.key }), id: \.key) { k, v in
+                            LabeledContent("CM \(k)", value: String(format: "%.2f°", v))
+                        }
+                        if let de = e.de { LabeledContent("De", value: String(format: "%+.2f°", de)) }
+                        if let ds = e.ds { LabeledContent("Ds", value: String(format: "%+.2f°", ds)) }
+                        if let dia = e.eqDiameterArcsec { LabeledContent("Diameter", value: String(format: "%.2f″", dia)) }
+                    }
+                }
+                Section {
+                    Text("Drag: move outline · ⇧-scroll: radius · scroll/pinch: zoom · ⌥-drag: pan · ⌘9 fit · ⌘0 100 % · arrows: nudge (⇧ 1 px) · [ ]: rotate · M: mirror · ↩: accept & next")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder private func header(_ d: FrameDetail) -> some View {
+        if let m = d.payload.measurement {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(m.target.capitalized).font(Theme.brand(17, .semibold))
+                    Spacer()
+                    if m.needsReview {
+                        Text("review").font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8).padding(.vertical, 2)
+                            .background(Theme.run.opacity(0.25), in: Capsule())
+                    }
+                }
+                Text("\(m.time.replacingOccurrences(of: "T", with: " ")) UT · \(store.outline == m.outline ? m.method : "manual") · \(m.timeSource)")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("\(d.width) × \(d.height) · \(d.dtype)" + (m.quality.map { String(format: " · quality %.2f", $0) } ?? ""))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Not measured").font(Theme.brand(17, .semibold))
+                Text("Run Auto-fit this frame, or Auto-measure all.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Slider + exact field + reset to the fitted value (as the Qt SliderSpin).
+struct OutlineSlider: View {
+    @Environment(MeasureStore.self) private var store
+    let label: String
+    let key: WritableKeyPath<Outline, Double>
+    let range: ClosedRange<Double>
+    let step: Double
+    let decimals: Int
+
+    var body: some View {
+        let value = Binding<Double>(
+            get: { store.outline?[keyPath: key] ?? range.lowerBound },
+            set: { store.set(key, $0) })
+        let fitted = store.fitted?[keyPath: key]
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label)
+                Spacer()
+                TextField(label, value: value, format: .number.precision(.fractionLength(decimals)))
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 78)
+                Button { store.reset(key) } label: { Image(systemName: "arrow.counterclockwise") }
+                    .buttonStyle(.borderless)
+                    .disabled(fitted == nil || fitted == store.outline?[keyPath: key])
+                    .help(fitted.map { "Reset to \(String(format: "%.\(decimals)f", $0))" } ?? "Reset")
+            }
+            Slider(value: value, in: range.lowerBound...max(range.upperBound, range.lowerBound + step))
+                .tint(Theme.astro)
+        }
+    }
+}

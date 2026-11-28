@@ -1,0 +1,285 @@
+import AppKit
+import Observation
+
+/// State of the Measure tab. All geometry comes from the service: the outline editor sends
+/// edited values and gets exact polylines back; while a request is in flight the last
+/// polylines are moved by the (exact) similarity transform of the edit.
+@MainActor @Observable
+final class MeasureStore {
+    let service: DerotService
+    let camera = StageCamera()
+
+    var folder: String?
+    var frames: [FrameRow] = []
+    var selection: FrameRow.ID? { didSet { if selection != oldValue { Task { await load(selection) } } } }
+    var status = "Open a night's folder of stacked images."
+    var error: String?
+
+    // current frame
+    var detail: FrameDetail?
+    var image: NSImage?
+    var outline: Outline?          // live, possibly edited
+    var fitted: Outline?           // what Reset goes back to (as opened, or after auto-fit)
+    var base: JSONValue?           // sidecar the edits apply to
+    var overlay: Overlay?
+    var ranges = Ranges()
+
+    /// Unsaved edits per frame (kept when you move to another frame, like the Qt tab).
+    private var drafts: [String: Draft] = [:]
+    struct Draft { var base: JSONValue; var outline: Outline; var fitted: Outline; var overlay: Overlay? }
+    struct Ranges {
+        var x: ClosedRange<Double> = 0...1
+        var y: ClosedRange<Double> = 0...1
+        var r: ClosedRange<Double> = 1...2
+    }
+
+    var showRaw = false { didSet { if showRaw != oldValue { Task { await reloadPreview() } } } }
+    var showMoons = false { didSet { if showMoons != oldValue { Task { await reloadPreview() } } } }
+    var showOutline = true
+    var job: JobState?
+    var busy = false
+
+    private var inFlight = false
+    private var pending = false
+    private var previewCache: [String: NSImage] = [:]
+
+    init(service: DerotService) { self.service = service }
+
+    var current: FrameRow? { frames.first { $0.id == selection } }
+    var isDirty: Bool { selection.map { drafts[$0] != nil } ?? false }
+    func hasDraft(_ id: String) -> Bool { drafts[id] != nil }
+
+    /// Planet (and Saturn rings) rectangle in image pixels.
+    var planetRect: CGRect? {
+        guard let o = outline else { return nil }
+        let r = o.eqRadiusPx * (detail?.payload.measurement?.target == "saturn" ? 2.6 : 1.35)
+        return CGRect(x: o.centerX - r, y: o.centerY - r, width: 2 * r, height: 2 * r)
+    }
+
+    // MARK: loading
+
+    func open(_ path: String) async {
+        folder = path
+        error = nil
+        drafts = [:]
+        previewCache = [:]
+        do {
+            let s = try await service.session(path)
+            frames = s.frames
+            UserDefaults.standard.set(path, forKey: "lastFolder")
+            updateStatus()
+            selection = frames.first?.id
+        } catch { self.error = error.localizedDescription; status = error.localizedDescription }
+    }
+
+    func updateStatus() {
+        let measured = frames.filter { $0.status != "unmeasured" }.count
+        let pairs = frames.filter(\.paired).count
+        status = "\(frames.count) images, \(measured) measured"
+            + (pairs > 0 ? ", \(pairs) raw + conv pairs (measured on _conv)" : "") + "."
+    }
+
+    func load(_ id: FrameRow.ID?) async {
+        guard let id else { detail = nil; image = nil; outline = nil; overlay = nil; return }
+        do {
+            let d = try await service.frame(id)
+            guard selection == id else { return }
+            let sizeChanged = detail.map { $0.width != d.width || $0.height != d.height } ?? true
+            detail = d
+            if let dr = drafts[id] {
+                base = dr.base; outline = dr.outline; fitted = dr.fitted; overlay = dr.overlay
+            } else {
+                base = d.payload.sidecar; outline = d.payload.measurement?.outline
+                fitted = outline; overlay = d.payload.overlay
+            }
+            setRanges()
+            camera.imageSize = CGSize(width: d.width, height: d.height)
+            await reloadPreview()
+            if sizeChanged || camera.scale == 1 { camera.fit(planetRect) }  // else keep the view
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func setRanges() {
+        guard let d = detail else { return }
+        let w = Double(d.width), h = Double(d.height)
+        let r = outline?.eqRadiusPx ?? min(w, h) / 4
+        ranges = Ranges(x: -0.5 * w...1.5 * w, y: -0.5 * h...1.5 * h, r: max(1, 0.5 * r)...(1.6 * r + 10))
+    }
+
+    var previewPath: String? {
+        guard let c = current else { return selection }
+        return showRaw && c.paired ? (c.raw ?? c.path) : c.path
+    }
+
+    func reloadPreview() async {
+        guard let p = previewPath else { return }
+        let key = p + (showMoons ? "#moons" : "")
+        if let img = previewCache[key] { image = img; return }
+        do {
+            let data = try await service.preview(p, moons: showMoons)
+            guard previewPath == p else { return }
+            let img = NSImage(data: data)
+            if previewCache.count > 40 { previewCache.removeAll() }
+            previewCache[key] = img
+            image = img
+        } catch { self.error = error.localizedDescription }
+    }
+
+    // MARK: editing
+
+    func edit(_ change: (inout Outline) -> Void) {
+        guard var o = outline else { return }
+        change(&o)
+        guard o != outline else { return }
+        outline = o
+        saveDraft()
+        requestOutline()
+    }
+
+    func set(_ key: WritableKeyPath<Outline, Double>, _ v: Double) { edit { $0[keyPath: key] = v } }
+
+    func reset(_ key: WritableKeyPath<Outline, Double>) {
+        guard let f = fitted else { return }
+        set(key, f[keyPath: key])
+    }
+
+    func resetOutline() {
+        guard let f = fitted else { return }
+        edit { $0 = f }
+        if let id = selection, outline == fitted, base == detail?.payload.sidecar { drafts[id] = nil }
+    }
+
+    private func saveDraft() {
+        guard let id = selection, let b = base, let o = outline, let f = fitted else { return }
+        drafts[id] = Draft(base: b, outline: o, fitted: f, overlay: overlay)
+    }
+
+    /// One request in flight at a time; the latest edit always wins.
+    private func requestOutline() {
+        if inFlight { pending = true; return }
+        guard let b = base, let o = outline else { return }
+        inFlight = true
+        Task {
+            defer {
+                inFlight = false
+                if pending { pending = false; requestOutline() }
+            }
+            do {
+                let p = try await service.outline(base: b, edits: o)
+                if base == b { overlay = p.overlay; saveDraft() }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    /// The overlay as it should be drawn for the live outline: exact when the service has
+    /// answered for these values, otherwise the last answer moved by the edit's similarity
+    /// transform (centre shift, radius scale, rotation; a mirror flip waits for the service).
+    func transformFor(_ o: Overlay) -> (@Sendable (Double, Double) -> (Double, Double))? {
+        guard let cur = outline else { return nil }
+        let f = o.for
+        if f == cur || f.mirrored != cur.mirrored { return nil }
+        let k = cur.eqRadiusPx / f.eqRadiusPx
+        let a = -(cur.rotationDeg - f.rotationDeg) * .pi / 180  // +rotation turns points by −Δ
+        let (c, s) = (cos(a), sin(a))
+        return { x, y in
+            let dx = x - f.centerX, dy = y - f.centerY
+            return (cur.centerX + k * (c * dx - s * dy), cur.centerY + k * (s * dx + c * dy))
+        }
+    }
+
+    // MARK: actions
+
+    func acceptAndNext() async {
+        guard let id = selection else { return }
+        if let b = base, let o = outline {
+            do {
+                let (row, p) = try await service.save(path: id, base: b, edits: o)
+                drafts[id] = nil
+                if let i = frames.firstIndex(where: { $0.id == id }) { frames[i] = row }
+                base = p.sidecar; overlay = p.overlay; fitted = p.measurement?.outline
+                updateStatus()
+            } catch { self.error = error.localizedDescription; return }
+        }
+        if let i = frames.firstIndex(where: { $0.id == id }), i + 1 < frames.count {
+            selection = frames[i + 1].id
+        }
+    }
+
+    func autofitCurrent() async {
+        guard let id = selection else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let p = try await service.autofit(path: id, hint: outline)
+            guard selection == id, let m = p.measurement else { return }
+            base = p.sidecar; overlay = p.overlay; outline = m.outline; fitted = m.outline
+            setRanges()
+            saveDraft()
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func autoMeasureAll() async {
+        guard let folder, job == nil || job?.finished != nil else { return }
+        do {
+            let info = try await service.startJob("measure", params: ["folder": .string(folder)])
+            let j = JobState(id: info.id, title: "Auto-measure \(frames.count) stacks")
+            job = j
+            for try await ev in try await service.events(info.id) {
+                if let t = ev.text { j.text = t }
+                if let f = ev.fraction { j.fraction = f }
+                if ev.terminal { j.finished = ev.kind; j.result = ev.result }
+            }
+            if j.finished == "done", let r = j.result {
+                j.text = "\(r.measured ?? 0) measured, \(r.flagged ?? 0) to review, \(r.failed?.count ?? 0) failed"
+                    + (r.orientation.map { " · orientation: \($0)" } ?? "")
+                let keep = selection
+                drafts = [:]
+                previewCache = [:]
+                frames = try await service.session(folder).frames
+                status = j.text
+                selection = nil
+                selection = keep
+            }
+            try? await Task.sleep(for: .seconds(4))
+            if job === j { job = nil }
+        } catch { self.error = error.localizedDescription; job = nil }
+    }
+
+    func cancelJob() {
+        guard let j = job else { return }
+        Task { try? await service.cancelJob(j.id) }
+    }
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = "Open Session"
+        if panel.runModal() == .OK, let url = panel.url { Task { await open(url.path) } }
+    }
+
+    // MARK: keyboard (same keys as the Qt editor)
+
+    func handleKey(_ e: NSEvent) -> Bool {
+        let step = e.modifierFlags.contains(.shift) ? 1.0 : 0.25
+        switch e.keyCode {
+        case 123: edit { $0.centerX -= step }; return outline != nil
+        case 124: edit { $0.centerX += step }; return outline != nil
+        case 126: edit { $0.centerY -= step }; return outline != nil
+        case 125: edit { $0.centerY += step }; return outline != nil
+        case 36, 76: Task { await acceptAndNext() }; return true
+        default: break
+        }
+        switch e.charactersIgnoringModifiers?.lowercased() {
+        case "+", "=": edit { $0.eqRadiusPx += 0.1 }
+        case "-": edit { $0.eqRadiusPx -= 0.1 }
+        case "[": edit { $0.rotationDeg += 0.5 }
+        case "]": edit { $0.rotationDeg -= 0.5 }
+        case "m": edit { $0.mirrored.toggle() }
+        default: return false
+        }
+        return outline != nil
+    }
+}

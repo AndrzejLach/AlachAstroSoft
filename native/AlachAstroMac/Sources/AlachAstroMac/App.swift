@@ -1,31 +1,27 @@
 import AppKit
 import SwiftUI
 
-extension Color {
-    /// Alach design system accent ("astro" teal) and prediction colour ("run" orange).
-    static let astro = Color(red: 0x33 / 255, green: 0xD1 / 255, blue: 0xC1 / 255)
-    static let run = Color(red: 1.0, green: 0xA6 / 255, blue: 0x2B / 255)
-}
-
 /// The main window is created by AppKit and hosts SwiftUI (toolbar + title bridged).
 /// A SwiftUI `Window`/`WindowGroup` scene was not reliably presented when the app is
 /// launched in the background (macOS 26 cooperative activation), so we own the window.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let store = SessionStore()
+    let service = DerotService()
+    lazy var measure = MeasureStore(service: service)
     var window: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)  // also when run as a bare SwiftPM executable
+        Theme.registerFonts()
         let host = NSHostingController(
-            rootView: ContentView()
-                .environment(store)
-                .frame(minWidth: 900, minHeight: 560))
+            rootView: MeasureView()
+                .environment(measure)
+                .frame(minWidth: 980, minHeight: 600))
         host.sceneBridgingOptions = [.toolbars, .title]
         let w = NSWindow(contentViewController: host)
         w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         w.toolbarStyle = .unified
-        w.setContentSize(NSSize(width: 1240, height: 780))
+        w.setContentSize(NSSize(width: 1320, height: 820))
         w.center()
         w.setFrameAutosaveName("MainWindow")
         w.makeKeyAndOrderFront(nil)
@@ -34,14 +30,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
         if let f = args.first ?? UserDefaults.standard.string(forKey: "lastFolder") {
-            Task { await store.open(f) }
+            Task { await measure.open(f) }
         }
+        if ProcessInfo.processInfo.environment["DEROT_SELFTEST"] == "1" { SelfTest.run(measure) }
         if let path = ProcessInfo.processInfo.environment["DEROT_SNAPSHOT"] {
-            Snapshot.schedule(to: path)
+            Snapshot.schedule(to: path, store: measure)
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { store.service.stop() }
+    func applicationWillTerminate(_ notification: Notification) { service.stop() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
@@ -53,7 +50,7 @@ struct AlachAstroMacApp: App {
         Settings { EmptyView() }
             .commands {
                 CommandGroup(after: .newItem) {
-                    Button("Open Session…") { delegate.store.chooseFolder() }
+                    Button("Open Session…") { delegate.measure.chooseFolder() }
                         .keyboardShortcut("o")
                 }
             }
