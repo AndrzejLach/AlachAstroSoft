@@ -58,9 +58,9 @@ def _flag(q: dict[str, str], key: str) -> bool:
 def extension_routes() -> list[Callable[[str, str, dict[str, str], dict[str, Any]], Any]]:
     """Per-tab route tables. Each returns ``None`` (not mine), a dict (JSON), PNG bytes or a
     full ``(status, content type, body)`` reply."""
-    from derot.service import derotate_api, ephem_api, process_api
+    from derot.service import derotate_api, ephem_api, night_api, process_api
 
-    return [ephem_api.routes, derotate_api.routes, process_api.routes]
+    return [ephem_api.routes, night_api.routes, derotate_api.routes, process_api.routes]
 
 
 class TokenServer(ThreadingHTTPServer):

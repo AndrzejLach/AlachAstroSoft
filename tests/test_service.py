@@ -341,3 +341,69 @@ def test_ephem_table_matches_core_and_csv(server: Any) -> None:
         {**dict(urllib.parse.parse_qsl(q)), "step": "1s", "end": "2026-11-08T23:00:00"}
     )
     assert _code(lambda: _req(server, f"/api/ephem?{huge}")) == 400  # over the 5000-row limit
+
+
+# --- night ------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def night(tmp_path: Path) -> Path:
+    """A night folder with one session of five synthetic Jupiter stacks (+ a too-short one)."""
+    pl = Planet.JUPITER
+    sess = tmp_path / "night" / "jup"
+    short = tmp_path / "night" / "short"
+    sess.mkdir(parents=True)
+    short.mkdir()
+    for k, minute in enumerate((40, 42, 44, 46, 48)):
+        t = Time(f"2026-11-08T20:{minute}:00", scale="utc")
+        g = planet_geometry(pl, t)
+        truth = Measurement(
+            pl, t, "x", 240.0 + k, 236.0, 120.0, 4.0, True, g.apparent_flattening, g.pole_pa_deg
+        )
+        img = render(truth, SynthOptions(width=480, height=480, bands=6))
+        tifffile.imwrite(sess / f"2026-11-08-20{minute}_0-Jupiter.tif", img, photometric="rgb")
+        if k < 2:
+            tifffile.imwrite(short / f"2026-11-08-21{minute}_0-Jupiter.tif", img, photometric="rgb")
+    (sess / "derot.toml").write_text("mirrored = true\n")
+    return tmp_path / "night"
+
+
+def test_night_presets_plan_and_errors(server: Any, night: Path) -> None:
+    p = json.load(_req(server, "/api/night/presets"))
+    names = [x["name"] for x in p["presets"]]
+    assert {"recommended", "series-20m", "measure-only"} <= set(names)
+    plan = json.load(
+        _req(server, "/api/night/plan", "POST", {"folders": [str(night)], "preset": "single-mid"})
+    )
+    assert len(plan["groups"]) == 1
+    g = plan["groups"][0]
+    assert g["planet"] == "Jupiter" and g["frames"] == "5" and g["folder"] == "night/jup"
+    assert any("skipped" in n for n in plan["notes"])  # the 2-frame session
+    assert plan["presets"][str(night)] == "single-mid"
+    bad = {"folders": [str(night)], "preset": "single-mid", "outputs": ["x"]}
+    assert json.load(_req(server, "/api/night/plan", "POST", bad))["notes"]  # reported, not 500
+    assert _code(lambda: _req(server, "/api/night/plan", "POST", {"folders": ["rel"]})) == 404
+    summary = night / "s.png"
+    summary.write_bytes(api.preview_png(str(night / "jup" / "2026-11-08-2040_0-Jupiter.tif"), 64))
+    q = urllib.parse.urlencode({"path": str(summary)})
+    assert _req(server, f"/api/image?{q}").read()[:4] == b"\x89PNG"
+    q = urllib.parse.urlencode({"path": str(night / "jup" / "derot.toml")})
+    assert _code(lambda: _req(server, f"/api/image?{q}")) == 404
+
+
+def test_night_job_dry_run_and_measure_only(night: Path) -> None:
+    jm = JobManager()
+    dry = jm.start("night", {"folders": [str(night)], "preset": "single-mid", "dry_run": True})
+    last = _wait(dry)
+    assert (
+        last["kind"] == "done" and last["result"]["dry_run"] and len(last["result"]["groups"]) == 1
+    )
+    assert not list(night.rglob("*.derot.json"))  # dry run writes nothing
+    job = jm.start("night", {"folders": [str(night)], "preset": "measure-only"})
+    last = _wait(job, 300)
+    assert last["kind"] == "done", last
+    assert last["result"]["groups_done"] == 1 and last["result"]["nights"] == [str(night)]
+    kinds = {e.get("event", {}).get("kind") for e in job.events if e["kind"] == "progress"}
+    assert {"night", "group-done"} <= kinds
+    assert job.events[-2]["fraction"] == 1.0
+    assert len(list((night / "jup").glob("*.derot.json"))) == 5
