@@ -41,7 +41,7 @@ from derot.core.io.images import IMAGE_SUFFIXES, read_image
 from derot.core.io.pairs import StackPair, conv_suffix, pair_stacks
 from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, sidecar_path
 from derot.core.measure.pairing import measure_pairs, save_pair
-from derot.core.measure.review import to_display, to_display_moons
+from derot.core.measure.review import to_display, to_display_edges, to_display_moons
 from derot.core.measure.session import SessionSettings
 from derot.ui.theme import Tokens, current_tokens
 from derot.ui.widgets import SliderSpin
@@ -78,9 +78,16 @@ class OverlayView(ZoomView):
         self.px_per_arcsec: float | None = None
         self._drag: QPointF | None = None
         self.moons = False  # lift faint moons in the display (planet untouched)
+        self.edges = False  # show each colour channel's edges (RGB alignment check)
 
     def show_image(self, data: Any, m: Measurement | None, scale: float | None) -> None:
-        disp = (to_display_moons(data, m) if self.moons else to_display(data))[..., ::-1].copy()
+        if self.edges:
+            disp = to_display_edges(data)
+        elif self.moons:
+            disp = to_display_moons(data, m)
+        else:
+            disp = to_display(data)
+        disp = disp[..., ::-1].copy()  # BGR -> RGB
         self.m, self.px_per_arcsec = m, scale
         self.arcsec_per_px = (1.0 / scale) if scale else None
         self.set_array(disp, self._planet_rect(), keep_view=True)
@@ -262,6 +269,12 @@ class MeasureWidget(QWidget):
         self.moons_toggle.setToolTip("Brighten faint moons in the view; the planet is left as is")
         self.moons_toggle.toggled.connect(self._moons_toggled)
         vbar.addWidget(self.moons_toggle)
+        self.edges_toggle = QCheckBox("RGB edges")
+        self.edges_toggle.setToolTip(
+            "Each colour channel's edges in its own colour: white = aligned, fringes = shift"
+        )
+        self.edges_toggle.toggled.connect(self._edges_toggled)
+        vbar.addWidget(self.edges_toggle)
         view_box.addLayout(vbar)
         view_box.addWidget(self.view, 1)
         self.view.changed.connect(self.update_info)
@@ -401,6 +414,10 @@ class MeasureWidget(QWidget):
         self.view.show_image(data, m, self.scale)
         self._outline_ranges(data.shape[1], data.shape[0])
         self.update_info()
+
+    def _edges_toggled(self, on: bool) -> None:
+        self.view.edges = on
+        self._moons_toggled(self.moons_toggle.isChecked())
 
     def _moons_toggled(self, on: bool) -> None:
         self.view.moons = on

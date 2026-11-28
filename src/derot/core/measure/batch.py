@@ -471,6 +471,18 @@ def _measure_group(
     return res
 
 
+def store_rgb_shift(m: Measurement, data: NDArray[Any]) -> None:
+    """R/B shift relative to G (edge-based), kept for derotation's per-stack alignment."""
+    if data.ndim != 3:
+        return
+    from derot.core.postprocess import ops
+
+    img, _ = ops.to_float(data)
+    sh = ops.rgb_shifts(img, ops.planet_mask(img, m))
+    m.fit["rgb_shift"] = [[round(v, 3) for v in sh["r"]], [round(v, 3) for v in sh["b"]]]
+    m.fit["rgb_agree"] = bool(sh["agree"])
+
+
 def add_sharpness(meas: dict[Path, Measurement], datas: dict[Path, NDArray[Any]]) -> None:
     """Store raw and relative (best frame = 1) sharpness and the stacking weight
     (fit quality x relative sharpness) in each measurement's fit record."""
@@ -481,6 +493,7 @@ def add_sharpness(meas: dict[Path, Measurement], datas: dict[Path, NDArray[Any]]
         m = meas[p]
         m.fit["sharpness_raw"] = round(raw[p], 6)
         m.fit["sharpness_v"] = METRIC_VERSION
+        store_rgb_shift(m, datas[p])
         m.fit["sharpness"] = round(rel, 3)
         m.fit["weight"] = round((m.quality if m.quality is not None else 0.7) * rel, 4)
 

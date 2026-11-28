@@ -134,6 +134,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Session analysis + recommendation: `uv run derot analyze <folders> [--out DIR] [--family F] [--night D]`,
   `uv run derot recommend <folders>`, `uv run derot derotate <folder> --preset recommended`, `uv run derot rate <result> 1-5`
   (use `--out out/recommend` for testdata/, which is read-only)
+- RGB: `uv run derot align-rgb <folder> [--out DIR]` (aligned `_rgb.tif` copies); derotation aligns each stack by default (`--no-align-rgb`)
+- Rolling animation series: `uv run derot derotate <folder> --rolling 5 [--step 1] [--animate apng,gif,webp --fps 8 --recipe auto]`;
+  night presets `rolling-5`, `rolling-5-anim`
 - Recommender validation report: `uv run python scripts/recommend_report.py` → docs/validation/recommend.md
 - UI: `uv run derot-ui`
 - Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--outputs raw,preview] [--dry-run]`
@@ -228,3 +231,16 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-28: Native app packaging: the derot service is a separate PyInstaller build (packaging/derot_service.spec,
   no Qt) embedded at Contents/Resources/derot-service; its entry must call multiprocessing.freeze_support()
   (parallel limb fits re-launch the binary). The Qt AlachAstroSoft.app stays until every tab is native.
+- 2026-11-28: Architecture confirmed by the owner after weighing alternatives: SwiftUI (Liquid Glass, macOS 26)
+  front end + Python core behind the local `derot serve` service. Not React/Tauri (would trade Liquid Glass
+  for cross-platform reach) and no core rewrite (Rust was the only credible alternative). If Phase 4 video
+  is too slow, measure first, then move only hot loops (Numba, then Rust via PyO3) with the Python results as
+  the reference. Revisit only if a browser/iPad version or wide distribution becomes a goal.
+- 2026-11-28: RGB alignment moved before stacking: every source stack's R/B are aligned to G (coarse whole-disc
+  phase correlation, refined by per-channel edge correlation when within 1 px), using the running median over the
+  7 nearest frames (single soft frames were off by up to 20+ px on Saturn 2025-11-22; real dispersion changes slowly).
+  Shifts stored in sidecars (`fit.rgb_shift`); the analysis checks the spread against the zenith direction
+  (parallactic angle). Process-tab RGB step stays for final touch-ups.
+- 2026-11-28: Rolling batches (owner): consecutive N selected frames, step S, epoch = middle frame time (even N:
+  halfway between the two middle frames), skipped frames excluded; outputs in derotated/rolling-N<n>[-s<s>]/.
+  Animations (APNG/GIF/WebP via OpenCV imwriteanimation, no new dependency) only from processed frames.

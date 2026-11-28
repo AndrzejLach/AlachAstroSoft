@@ -232,7 +232,7 @@ def test_pairs_in_measure_and_derotate_tabs(app: QApplication, tmp_path) -> None
 
     w = DerotateWidget()
     w.open_folder(str(tmp_path))
-    assert len(w.images) == 4 and w.frames.item(0, 4).text() == "raw + conv"
+    assert len(w.images) == 4 and w.frames.item(0, 5).text() == "raw + conv"
     w.frames.setCurrentCell(2, 1)  # clicking a frame previews it with its outline
     assert "Frame" in w.status.text() and not w._outline.path().isEmpty()
     w.preview()
@@ -279,3 +279,36 @@ def test_derotate_tab_recommendation_panel(app: QApplication, tmp_path, monkeypa
     w._rated(4)
     kinds = [r["kind"] for r in read_log()]
     assert kinds == ["toggle", "final", "rating"]
+
+
+@pytest.mark.skipif(not HAVE_KERNELS, reason="kernels missing")
+def test_derotate_tab_save_rolling(app: QApplication, tmp_path, monkeypatch) -> None:
+    import time as _time
+
+    from derot.ui.derotate_tab import DerotateWidget
+    from tests.test_rolling_rgb import _write_night
+
+    monkeypatch.setenv("DEROT_SUPPORT_DIR", str(tmp_path / "support"))
+    night = tmp_path / "night"
+    night.mkdir()
+    _write_night(night, 5)
+    w = DerotateWidget()
+    w.open_folder(str(night))
+    for _ in range(600):  # let the session analysis finish first
+        app.processEvents()
+        if w._analysis_job is None:
+            break
+        _time.sleep(0.02)
+    for mi in w.images:
+        mi.selected = True
+    w.batch.setValue(3)
+    w.anim.setCurrentIndex(2)  # GIF (made from auto-processed images)
+    w.save_rolling()
+    for _ in range(1500):
+        app.processEvents()
+        if w._thread is None:
+            break
+        _time.sleep(0.02)
+    folder = night / "derotated" / "rolling-N3"
+    assert len(list(folder.glob("*_derot.tif"))) == 3, w.status.text()
+    assert (folder / "rolling-N3.gif").exists() and "3 rolling images" in w.status.text()

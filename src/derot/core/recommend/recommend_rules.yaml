@@ -48,6 +48,8 @@ defaults:
     min_stacks: 3               # fewer stacks left after filtering: warning
     seeing_drop_pct: 15         # median score falls by this many points after a moment
     min_gap_min: 10             # report pauses in the session longer than this (minutes)
+    rgb_spread_px: 1.5          # R-B colour spread above this (px): dispersion warning
+    rgb_off_vertical_share: 0.5 # share of stacks whose spread is not toward the zenith: warning
 
 planets:
   jupiter: {window: {half_min: 20}}

@@ -69,6 +69,7 @@ class DerotateOptions:
     stack_background: bool = True  # stack sky and rings too (aligned on the sky)
     limb_darkening: float | None = None  # Minnaert-like exponent k; None: fit on the reference
     min_weight: float = 1e-3
+    align_rgb: bool = True  # align R and B to G in every source stack first (dispersion)
 
 
 @dataclass

@@ -44,6 +44,34 @@ Notes:
   main output is missing.
 - Derotation never sharpens. The preview looks sharp only because its inputs were sharpened.
 
+## RGB alignment and rolling animations
+
+**RGB alignment of every stack (on by default).** Atmospheric dispersion changes with the
+planet's altitude during a night, so each stack's red and blue channels are shifted a little
+differently. Before stacking, derotation aligns red and blue to green in every stack:
+- The coarse shift comes from the whole disc; the planet's edges refine it. The applied value
+  is the running median over the 7 nearest frames, because one soft frame's own measurement can
+  be off by pixels while real dispersion changes slowly.
+- The shifts are shown in the Derotate frame table (column RGB) and listed in each output's log.
+- The **RGB edges** view toggle (Measure and Derotate) draws each channel's edges in its own
+  colour: white means aligned, fringes mean a shift.
+- The session analysis warns about large dispersion (is the ADC set?) and about shifts that
+  don't point toward the zenith.
+- Turn it off with `--no-align-rgb` (or `align_rgb = false` in a night preset).
+- `derot align-rgb <folder>` aligns stacks without derotating them, writing `_rgb.tif` copies.
+
+**Rolling batches for animations.** `derot derotate <folder> --rolling 5` derotates frames 1–5,
+2–6, 3–7, … of the selected frames (left-out frames are skipped), each image at its batch's
+middle frame time:
+- `--step 2` gives 1–5, 3–7, …
+- Results go to `derotated/rolling-N5/` (raw + preview as usual), and consecutive batches reuse
+  the stacks already read.
+- `--animate apng,gif,webp [--fps 8]` post-processes each image (`--recipe`, default `auto`) and
+  makes animations from the processed images, plus numbered frames in `animation/`. It is
+  written with OpenCV, with no extra libraries.
+- The same is available in the Derotate tab (Rolling: batch, step, animation, *Save rolling*)
+  and as night presets `rolling-5` and `rolling-5-anim`.
+
 ## Session analysis and recommended presets
 
 When you open a session (Derotate tab), or run `derot analyze <folder>` / `derot recommend

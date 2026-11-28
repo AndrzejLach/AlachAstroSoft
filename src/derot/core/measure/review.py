@@ -50,6 +50,20 @@ def to_display_moons(data: NDArray[Any], m: Any) -> NDArray[np.uint8]:
     return to_display(lifted)
 
 
+def to_display_edges(data: NDArray[Any]) -> NDArray[np.uint8]:
+    """Each channel's edges in its own colour (BGR out): aligned channels give white edges,
+    a red/blue shift shows as coloured fringes."""
+    from derot.core.postprocess.ops import _edges, to_float
+
+    img, _ = to_float(data)
+    if img.ndim != 3:
+        return to_display(data)
+    e = np.stack([_edges(img[..., c]) for c in (2, 1, 0)], axis=-1)  # BGR
+    e = np.clip(e / max(float(np.percentile(e, 99.7)), 1e-6), 0, 1) ** 0.7
+    out: NDArray[np.uint8] = (e * 255).astype(np.uint8)
+    return out
+
+
 def _poly(
     img: NDArray[np.uint8],
     pts: NDArray[np.float64],

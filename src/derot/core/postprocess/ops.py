@@ -284,22 +284,31 @@ def channel_shifts(img: F32, mask: F32 | None = None) -> list[tuple[float, float
     """
     if img.ndim != 3:
         return []
-    sub = img
-    if mask is not None and (mask > 0.5).any():
-        ys, xs = np.nonzero(mask > 0.5)
-        pad = 12
-        y0, y1 = max(0, ys.min() - pad), min(img.shape[0], ys.max() + pad)
-        x0, x1 = max(0, xs.min() - pad), min(img.shape[1], xs.max() + pad)
-        sub = img[y0:y1, x0:x1]
+    sub = _planet_box(img, mask)
     win = cv2.createHanningWindow((sub.shape[1], sub.shape[0]), cv2.CV_32F)
-    g = np.ascontiguousarray(sub[..., 1] * win, dtype=np.float32)
+
+    def prep(a: NDArray[Any]) -> NDArray[np.float32]:
+        sm = cv2.GaussianBlur(np.ascontiguousarray(a, dtype=np.float32), (0, 0), 1.0)
+        return np.ascontiguousarray(sm * win, dtype=np.float32)
+
+    g = prep(sub[..., 1])
     out = []
     for c in (0, 2):
-        (dx, dy), _ = cv2.phaseCorrelate(
-            g, np.ascontiguousarray(sub[..., c] * win, dtype=np.float32)
-        )
+        (dx, dy), _ = cv2.phaseCorrelate(g, prep(sub[..., c]))
         out.append((float(dx), float(dy)))
     return out
+
+
+def _planet_box(img: NDArray[Any], mask: F32 | None) -> NDArray[Any]:
+    """Crop around the planet with a margin of half its size, so the window's taper (needed
+    for phase correlation) falls on the sky and not on the limb."""
+    if mask is None or not (mask > 0.5).any():
+        return img
+    ys, xs = np.nonzero(mask > 0.5)
+    pad = max(16, int(0.5 * max(xs.max() - xs.min(), ys.max() - ys.min())))
+    y0, y1 = max(0, ys.min() - pad), min(img.shape[0], ys.max() + pad)
+    x0, x1 = max(0, xs.min() - pad), min(img.shape[1], xs.max() + pad)
+    return img[y0:y1, x0:x1]
 
 
 def align_channels(img: F32, shifts: list[tuple[float, float]]) -> F32:
@@ -467,3 +476,56 @@ def auto_moon_strength(img: F32, m: Measurement | None, protect_px: float) -> fl
         else:
             hi = mid
     return round(hi, 3)
+
+
+# --- RGB alignment of source stacks ---------------------------------------------------------------
+
+
+def _edges(a: NDArray[np.float32]) -> NDArray[np.float32]:
+    s = cv2.GaussianBlur(a, (0, 0), 1.0)
+    gx = cv2.Sobel(s, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(s, cv2.CV_32F, 0, 1, ksize=3)
+    mag = np.hypot(gx, gy)
+    return np.asarray(mag / max(float(mag.max()), 1e-9), dtype=np.float32)
+
+
+def rgb_shifts(img: F32, mask: F32 | None = None) -> dict[str, Any]:
+    """Shift (dx, dy) of R and B relative to G. Coarse: phase correlation of the whole disc
+    (stable even on soft frames). Fine: phase correlation of the per-channel gradient magnitude
+    (limb, ring edges, belts), which follows geometry rather than colour, so a reddish belt
+    cannot pull red; used when it lands within 1 px of the coarse value (``agree``)."""
+    if img.ndim != 3:
+        return {"r": (0.0, 0.0), "b": (0.0, 0.0), "agree": True, "method": "mono"}
+    if mask is None:
+        mask = planet_mask(img)
+    sub = _planet_box(img, mask)
+    win = cv2.createHanningWindow((sub.shape[1], sub.shape[0]), cv2.CV_32F)
+    eg = np.ascontiguousarray(_edges(sub[..., 1]) * win)
+    edge = []
+    for c in (0, 2):
+        (dx, dy), _ = cv2.phaseCorrelate(eg, np.ascontiguousarray(_edges(sub[..., c]) * win))
+        edge.append((float(dx), float(dy)))
+    whole = channel_shifts(img, mask)
+    # the whole-disc correlation is stable even on soft frames (coarse); the edges refine it
+    # when they agree with it, and are ignored when noise gave them a stray peak
+    final, methods = [], []
+    for e, w in zip(edge, whole, strict=True):
+        if math.hypot(e[0] - w[0], e[1] - w[1]) <= 1.0:
+            final.append(e)
+            methods.append("edges")
+        else:
+            final.append(w)
+            methods.append("disc")
+    agree = methods == ["edges", "edges"]
+    return {"r": final[0], "b": final[1], "agree": agree, "method": "+".join(methods)}
+
+
+def align_stack(data: NDArray[Any], shifts: list[list[float]] | list[tuple[float, float]]) -> Any:
+    """Apply R/B shifts to a stack in its own dtype (no rescaling)."""
+    if data.ndim != 3 or not shifts:
+        return data
+    out = align_channels(data.astype(np.float32), [tuple(s) for s in shifts])  # type: ignore[misc]
+    if np.issubdtype(data.dtype, np.integer):
+        top = np.iinfo(data.dtype).max
+        return np.clip(np.round(out), 0, top).astype(data.dtype)
+    return out.astype(data.dtype)
