@@ -304,3 +304,40 @@ def test_http_job_stream_and_cancel(server: Any) -> None:
     assert "event: cancelled" in tail and "event: progress" not in tail
     assert _code(lambda: _req(server, "/api/jobs/abc123")) == 404
     assert _code(lambda: _req(server, "/api/jobs", "POST", {"kind": "nope"})) == 400
+
+
+# --- ephemeris --------------------------------------------------------------------------------
+
+
+def test_ephem_table_matches_core_and_csv(server: Any) -> None:
+    from derot.core.ephem.table import ephemeris_rows, parse_step, time_range
+    from derot.service import ephem_api
+
+    d = json.load(_req(server, "/api/ephem/defaults"))
+    assert "saturn" in d["planets"] and d["step"] == "10m"
+    q = urllib.parse.urlencode(
+        {"planet": "saturn", "start": "2026-11-08T20:00:00", "end": "2026-11-08T21:00:00",
+         "step": "30m", "site": "geo", "moons": 1}
+    )  # fmt: skip
+    t = json.load(_req(server, f"/api/ephem?{q}"))
+    g = t["geometry"]
+    assert len(g["rows"]) == 3 and g["columns"][:2] == ["planet", "utc"]
+    times = list(
+        time_range(Time("2026-11-08T20:00:00"), Time("2026-11-08T21:00:00"), parse_step("30m"))
+    )
+    rows, mrows = ephemeris_rows(Planet.SATURN, times, None, with_moons=True)
+    assert g["rows"][1] == [rows[1][c] for c in g["columns"]]
+    assert len(t["moons"]["rows"]) == len(mrows) > 0
+    csv_text = _req(server, f"/api/ephem?{q}&format=csv&table=moons").read().decode()
+    assert (
+        csv_text.splitlines()[0].startswith("utc,moon")
+        and len(csv_text.splitlines()) == len(mrows) + 1
+    )
+    assert ephem_api.to_csv({"columns": ["a"], "rows": [[1]]}) == "a\n1\n"
+    for bad in ({"step": "x"}, {"site": "1"}, {"planet": "pluto"}, {"start": "nope"}):
+        qq = urllib.parse.urlencode({**dict(urllib.parse.parse_qsl(q)), **bad})
+        assert _code(lambda qq=qq: _req(server, f"/api/ephem?{qq}")) == 400
+    huge = urllib.parse.urlencode(
+        {**dict(urllib.parse.parse_qsl(q)), "step": "1s", "end": "2026-11-08T23:00:00"}
+    )
+    assert _code(lambda: _req(server, f"/api/ephem?{huge}")) == 400  # over the 5000-row limit

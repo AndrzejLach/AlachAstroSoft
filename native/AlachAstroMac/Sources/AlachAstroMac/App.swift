@@ -7,15 +7,16 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let service = DerotService()
-    lazy var measure = MeasureStore(service: service)
+    lazy var app = AppModel(service: service)
+    var measure: MeasureStore { app.measure }
     var window: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)  // also when run as a bare SwiftPM executable
         Theme.registerFonts()
         let host = NSHostingController(
-            rootView: MeasureView()
-                .environment(measure)
+            rootView: RootView()
+                .environment(app)
                 .frame(minWidth: 980, minHeight: 600))
         host.sceneBridgingOptions = [.toolbars, .title]
         let w = NSWindow(contentViewController: host)
@@ -32,9 +33,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let f = args.first ?? UserDefaults.standard.string(forKey: "lastFolder") {
             Task { await measure.open(f) }
         }
-        if ProcessInfo.processInfo.environment["DEROT_SELFTEST"] == "1" { SelfTest.run(measure) }
+        if ProcessInfo.processInfo.environment["DEROT_SELFTEST"] == "1" { SelfTest.run(app) }
         if let path = ProcessInfo.processInfo.environment["DEROT_SNAPSHOT"] {
-            Snapshot.schedule(to: path, store: measure)
+            Snapshot.schedule(to: path, app: app)
         }
     }
 
@@ -52,6 +53,12 @@ struct AlachAstroMacApp: App {
                 CommandGroup(after: .newItem) {
                     Button("Open Session…") { delegate.measure.chooseFolder() }
                         .keyboardShortcut("o")
+                }
+                CommandMenu("View") {
+                    ForEach(AppTab.allCases) { t in
+                        Button(t.title) { delegate.app.select(t) }
+                            .keyboardShortcut(KeyEquivalent(Character(String(t.rawValue + 1))), modifiers: .command)
+                    }
                 }
             }
     }

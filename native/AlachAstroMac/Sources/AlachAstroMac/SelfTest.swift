@@ -10,12 +10,14 @@ import AppKit
         while !cond() && Date() < end { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
-    static func run(_ s: MeasureStore) {
+    static var ok = true
+    static func check(_ c: Bool, _ what: String) {
+        print((c ? "PASS " : "FAIL ") + what); fflush(stdout); ok = ok && c
+    }
+
+    static func run(_ app: AppModel) {
+        let s = app.measure
         Task {
-            var ok = true
-            func check(_ c: Bool, _ what: String) {
-                print((c ? "PASS " : "FAIL ") + what); fflush(stdout); ok = ok && c
-            }
             await waitFor { s.outline != nil && s.image != nil }
             check(s.frames.count > 1 && s.outline != nil, "session loaded: \(s.frames.count) frames")
 
@@ -74,6 +76,12 @@ import AppKit
             check(sawProgress, "job progress streamed")
             check(s.job?.finished == "done", "auto-measure all: \(s.job?.text ?? "")")
             check(!s.frames.contains { $0.status == "unmeasured" }, "all rows measured after the job")
+
+            let folder = s.folder ?? ""
+            for (tab, test) in TabTests.all {
+                app.select(tab)
+                await test(app, folder)
+            }
             print(ok ? "SELFTEST OK" : "SELFTEST FAILED"); fflush(stdout)
             NSApp.terminate(nil)
         }

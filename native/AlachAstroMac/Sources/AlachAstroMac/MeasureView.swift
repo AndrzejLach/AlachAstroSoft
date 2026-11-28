@@ -24,18 +24,7 @@ struct MeasureView: View {
                 Button { store.chooseFolder() } label: { Label("Open Session", systemImage: "folder") }
                     .help("Open a night's folder (⌘O)")
             }
-            ToolbarItem(placement: .principal) {
-                Picker("Tab", selection: .constant(1)) {
-                    Text("Night").tag(0).selectionDisabled()
-                    Text("Measure").tag(1)
-                    Text("Derotate").tag(2).selectionDisabled()
-                    Text("Process").tag(3).selectionDisabled()
-                    Text("Ephemeris").tag(4).selectionDisabled()
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .help("Only Measure is ported so far; the other tabs are still in the Qt app")
-            }
+            ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
                 Toggle(isOn: $store.showRaw) { Label("Raw", systemImage: "square.on.square") }
                     .disabled(!(store.current?.paired ?? false))
