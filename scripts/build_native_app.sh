@@ -1,0 +1,65 @@
+#!/bin/zsh
+# Build dist/AlachAstroSoft-Native.app: the SwiftUI (Liquid Glass) app with the derot service
+# embedded, so it runs on its own (no repo, no uv). Signs ad hoc, runs the Swift self-test in a
+# clean environment against the embedded service, and zips it. Needs macOS 26 + Command Line Tools.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT=$PWD
+VERSION=$(uv run python -c 'import derot; print(derot.__version__)')
+APP="dist/AlachAstroSoft-Native.app"
+
+echo "== 1/4 derot service (PyInstaller, no Qt)"
+rm -rf build/native-service build/native-work
+UV_PROJECT_ENVIRONMENT=.venv-build uv run --no-group dev --group build pyinstaller \
+  packaging/derot_service.spec --noconfirm --distpath build/native-service --workpath build/native-work
+
+echo "== 2/4 SwiftUI app"
+(cd native/AlachAstroMac && swift build -c release)
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp native/AlachAstroMac/.build/release/AlachAstroMac "$APP/Contents/MacOS/AlachAstroSoft"
+cp packaging/AlachAstroSoft.icns "$APP/Contents/Resources/AlachAstroSoft.icns"
+ditto build/native-service/derot-service "$APP/Contents/Resources/derot-service"
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>AlachAstroSoft</string>
+  <key>CFBundleDisplayName</key><string>AlachAstroSoft</string>
+  <key>CFBundleIdentifier</key><string>pl.alach.alachastrosoft.native</string>
+  <key>CFBundleExecutable</key><string>AlachAstroSoft</string>
+  <key>CFBundleIconFile</key><string>AlachAstroSoft</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${VERSION}</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+
+echo "== 3/4 sign (ad hoc, inside out)"
+find "$APP/Contents/Resources/derot-service" -type f \( -name "*.so" -o -name "*.dylib" \) \
+  -exec codesign --force --sign - {} + 2>/dev/null
+codesign --force --sign - "$APP/Contents/Resources/derot-service/derot-service"
+codesign --force --sign - "$APP"
+codesign --verify --strict "$APP" && echo "signature ok"
+echo "Built $APP ($(du -sh "$APP" | cut -f1))"
+
+echo "== 4/4 self-test in a clean environment (empty HOME, no uv: must use the embedded service)"
+CLEAN=$(mktemp -d)
+SESSION="$CLEAN/session"
+uv run python scripts/make_selftest_session.py "$SESSION" >/dev/null
+# measure it with the embedded service binary itself (the self-test edits measured frames)
+env -i HOME="$CLEAN" PATH=/usr/bin:/bin \
+  "$APP/Contents/Resources/derot-service/derot-service" measure "$SESSION" | tail -2
+LOG="$ROOT/out/native_selftest.log"
+mkdir -p "$ROOT/out"
+env -i HOME="$CLEAN" PATH=/usr/bin:/bin DEROT_SELFTEST=1 \
+  "$APP/Contents/MacOS/AlachAstroSoft" "$SESSION" | tee "$LOG"
+if grep -q "^FAIL" "$LOG" || ! grep -q "^PASS" "$LOG"; then
+  echo "SELFTEST FAILED (see $LOG)"; exit 1
+fi
+echo "SELFTEST OK ($(grep -c '^PASS' "$LOG") checks)"
+
+ditto -c -k --keepParent "$APP" "dist/AlachAstroSoft-Native-${VERSION}-arm64.zip"
+ls -la dist/AlachAstroSoft-Native-*.zip

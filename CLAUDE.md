@@ -142,6 +142,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   `open .build/AlachAstroMac.app --args <session folder>`; end-to-end check on a scratch copy:
   `DEROT_SELFTEST=1 .build/AlachAstroMac.app/Contents/MacOS/AlachAstroMac out/<copy>`; design + status in docs/design/native-ui.md
 - Build the app: `./scripts/build_app.sh` → `dist/AlachAstroSoft.app` + zip (builds in `.venv-build`, runs `--selftest` in a clean env)
+- Build the native app: `./scripts/build_native_app.sh` → `dist/AlachAstroSoft-Native.app` + zip (SwiftUI + embedded `derot-service`,
+  no Qt; Swift self-test in a clean env against the embedded service). Dev build: `native/AlachAstroMac/build_app.sh`
 
 ## Working agreements for Claude
 - Before each phase, propose a short design (modules, data types, tests) and wait for an OK.
@@ -223,3 +225,6 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   reference, exclude, weights, fit_mode, moons, rings). fit_mode is recorded, not yet enforced by the
   measurer. Decisions (toggles, final settings, 1–5 ratings) go to Application Support/AlachAstroSoft/
   decisions.jsonl for layer 3; `Recommender` protocol is the seam for a learned model.
+- 2026-11-28: Native app packaging: the derot service is a separate PyInstaller build (packaging/derot_service.spec,
+  no Qt) embedded at Contents/Resources/derot-service; its entry must call multiprocessing.freeze_support()
+  (parallel limb fits re-launch the binary). The Qt AlachAstroSoft.app stays until every tab is native.

@@ -233,8 +233,10 @@ fully coloured.
   fit error "Cannot tell the planet" appears there.
 - Only the Measure segment is active. The other tab segments are visible but disabled (still in the
   Qt app).
-- Packaging: the native app still starts `uv run derot serve` from the repo. Embedding the
-  PyInstaller service in the bundle (`scripts/build_app.sh`) is not done yet.
+- Packaging: done (2026-11-28). `scripts/build_native_app.sh` builds
+  `dist/AlachAstroSoft-Native.app` with the service embedded (PyInstaller, no Qt,
+  `Contents/Resources/derot-service/`). The Swift self-test (14 checks) runs in a clean
+  environment against it. Ad-hoc signed; Developer ID and notarisation come later.
 - No undo (⌘Z) for outline edits in either UI. Reset per value and Reset outline cover it for now.
 - Swift has no XCTest target (the Command Line Tools ship no XCTest). The self-test above is the
   automated check for the Swift side.

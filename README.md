@@ -5,6 +5,8 @@ derotation, post-processing and whole-night batch runs. It replaces the parts of
 planetary imager uses day to day, with a modern UI and bulk processing.
 
 - App: `dist/AlachAstroSoft.app` (build with `./scripts/build_app.sh`), or `uv run derot-ui`
+- Native app (SwiftUI, Liquid Glass, macOS 26; Measure tab so far): `dist/AlachAstroSoft-Native.app`
+  (build with `./scripts/build_native_app.sh`)
 - CLI: `uv run derot --help` (the package and command are called `derot`)
 
 ## Recommended workflow

@@ -57,6 +57,16 @@ def _flag(q: dict[str, str], key: str) -> bool:
 
 class TokenServer(ThreadingHTTPServer):
     daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """A client that goes away mid-request (the app quitting) is normal: stay quiet."""
+        import sys
+
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
+            return
+        super().handle_error(request, client_address)
+
     token: str = ""
     jobs: JobManager
 
