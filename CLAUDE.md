@@ -126,6 +126,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Link more owner nights into testdata: `uv run python scripts/link_testdata.py ~/Documents/Astrophotgraphy/2025/12-17`
 - Refresh Horizons fixtures (rarely): `uv run python scripts/fetch_horizons.py`
 - UI: `uv run derot-ui`
+- Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--dry-run]`
+- Build the app: `./scripts/build_app.sh` → `dist/Derot.app` + zip (builds in `.venv-build`, runs `--selftest` in a clean env)
 
 ## Working agreements for Claude
 - Before each phase, propose a short design (modules, data types, tests) and wait for an OK.
@@ -141,7 +143,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [x] Phase 2 — Image measurement (2026-11-28; 302 frames / 9 nights, see docs/validation/phase-2.md)
 - [x] Phase 3 — Image derotation (2026-11-28; parity or better vs WinJUPOS, no seams/ghosts, see docs/validation/phase-3.md)
 - [ ] Phase 4 — Video measurement & derotation — ON HOLD (owner, 2026-11-28): do Phase 5 first, then come back; needs a real ASICap SER capture
-- [ ] Phase 5 — Bulk & packaging
+- [x] Phase 5 — Bulk & packaging (2026-11-28; `derot night`, Night tab, presets, Derot.app with clean-env self-test, see docs/validation/phase-5.md)
 
 ## Decisions log
 - 2026-11-28: Python + PySide6 + typer chosen for speed of development and mature scientific libraries.
@@ -172,3 +174,5 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   areas from the reference frame only. Default systems: Jupiter II, Saturn III.
 - 2026-11-28: Phase 4 (video) put on hold by the owner; Phase 5 next. Keep the batch queue open for
   video jobs so Phase 4 slots in later.
+- 2026-11-28: Packaging with PyInstaller in a separate env (.venv-build, no dev tools: astropy's hook
+  breaks when pytest is present). Kernels and Geist bundled; ad-hoc signing (no Developer ID yet).

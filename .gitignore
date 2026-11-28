@@ -22,3 +22,7 @@ testdata/**/*.fits
 testdata/**/*.fit
 
 .DS_Store
+build/
+dist/
+packaging/Derot.iconset/
+.venv-build/

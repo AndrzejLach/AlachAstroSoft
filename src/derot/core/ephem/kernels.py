@@ -51,11 +51,27 @@ class KernelMissing(FileNotFoundError):
     pass
 
 
+def user_kernel_dir() -> Path:
+    return Path.home() / "Library" / "Application Support" / "derot" / "kernels"
+
+
+def bundled_kernel_dir() -> Path | None:
+    """Kernels shipped inside Derot.app (PyInstaller puts data under sys._MEIPASS)."""
+    base = getattr(sys, "_MEIPASS", None)
+    if base and (Path(base) / "kernels" / "de440s.bsp").exists():
+        return Path(base) / "kernels"
+    return None
+
+
 def kernel_dir() -> Path:
+    """$DEROT_KERNELS, else your own kernel folder if it has kernels, else the app's bundle."""
     env = os.environ.get("DEROT_KERNELS")
     if env:
         return Path(env).expanduser()
-    return Path.home() / "Library" / "Application Support" / "derot" / "kernels"
+    user = user_kernel_dir()
+    if (user / "de440s.bsp").exists():
+        return user
+    return bundled_kernel_dir() or user
 
 
 def _ssl_context() -> ssl.SSLContext:
@@ -68,7 +84,7 @@ def download_all(progress: Any = print) -> None:
     """Download DE440s and the 1990-2040 satellite excerpts that are missing."""
     import certifi
 
-    d = kernel_dir()
+    d = user_kernel_dir() if not os.environ.get("DEROT_KERNELS") else kernel_dir()
     d.mkdir(parents=True, exist_ok=True)
     de = d / "de440s.bsp"
     if not de.exists():

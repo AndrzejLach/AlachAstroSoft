@@ -65,6 +65,14 @@ def current_tokens() -> Tokens:
     return LIGHT if hints.colorScheme() == Qt.ColorScheme.Light else DARK
 
 
+def load_bundled_fonts() -> None:
+    """Register the Geist TTFs shipped with derot (SIL Open Font License, fonts/OFL.txt)."""
+    from pathlib import Path
+
+    for f in sorted((Path(__file__).parent / "fonts").glob("*.ttf")):
+        QFontDatabase.addApplicationFont(str(f))
+
+
 def font_family() -> str:
     return "Geist" if "Geist" in QFontDatabase.families() else ""
 
@@ -97,6 +105,9 @@ def stylesheet(t: Tokens) -> str:
     QHeaderView::section {{ background: {t.panel}; color: {t.muted}; border: 0;
                     border-bottom: 1px solid {t.line}; padding: 4px 6px; font-weight: 500; }}
     QCheckBox {{ background: transparent; }}
+    QProgressBar {{ background: {t.chip}; color: {t.ink}; border: 0; border-radius: 6px;
+                    height: 18px; text-align: center; font-weight: 500; }}
+    QProgressBar::chunk {{ background: {t.astro}; border-radius: 6px; }}
     QLabel#muted {{ color: {t.muted}; }}
     QLabel#stat {{ font-size: 22px; font-weight: 600; }}
     QLabel#wordmark {{ font-size: 22px; font-weight: 700; }}
@@ -111,6 +122,7 @@ def stylesheet(t: Tokens) -> str:
 
 def apply(app: QApplication) -> Tokens:
     t = current_tokens()
+    load_bundled_fonts()
     fam = font_family()
     if fam:
         app.setFont(QFont(fam, 13))

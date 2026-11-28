@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import sys
+from pathlib import Path
 from typing import Any
 
 from astropy.time import Time
@@ -179,11 +180,14 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Derot")
         from derot.ui.derotate_tab import DerotateWidget
         from derot.ui.measure_tab import MeasureWidget
+        from derot.ui.night_tab import NightWidget
 
         self.ephemeris = EphemerisWidget()
         self.measure = MeasureWidget()
         self.derotate = DerotateWidget()
+        self.night = NightWidget()
         tabs = QTabWidget()
+        tabs.addTab(self.night, "Night")
         tabs.addTab(self.measure, "Measure")
         tabs.addTab(self.derotate, "Derotate")
         tabs.addTab(self.ephemeris, "Ephemeris")
@@ -192,6 +196,15 @@ class MainWindow(QMainWindow):
 
 
 def main() -> None:
+    import multiprocessing
+
+    multiprocessing.freeze_support()  # the packaged app re-launches itself for worker processes
+    if "--selftest" in sys.argv:
+        from derot.ui.selftest import run
+
+        i = sys.argv.index("--selftest")
+        shot = Path(sys.argv[i + 1]) if len(sys.argv) > i + 1 else None
+        sys.exit(run(shot))
     from derot.ui import theme
 
     inst = QApplication.instance()

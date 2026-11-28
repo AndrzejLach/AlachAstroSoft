@@ -127,3 +127,25 @@ def test_derotate_tab_preview_and_save(app: QApplication, tmp_path) -> None:
     w.save_one()
     wait()
     assert len(list((tmp_path / "derotated").glob("*_derot.tif"))) == 1
+
+
+@pytest.mark.skipif(not HAVE_KERNELS, reason="kernels missing")
+def test_night_tab_scan_and_process(app: QApplication, tmp_path) -> None:
+    import time as _time
+
+    from derot.ui.night_tab import NightWidget
+    from tests.test_night import make_night
+
+    night = make_night(tmp_path)
+    w = NightWidget()
+    w.preset.setCurrentText("single-mid")
+    w.add_folder(str(night))
+    assert w.groups.rowCount() == 2 and w.start.isEnabled()
+    w.run()
+    for _ in range(1500):
+        app.processEvents()
+        if w._thread is None:
+            break
+        _time.sleep(0.02)
+    assert w.bar.value() == 2 and w.reveal.isEnabled()
+    assert (night / "derot-night" / "report.json").exists()

@@ -138,6 +138,55 @@ def orientation_from_moons(
     }
 
 
+# --- parallel fits -------------------------------------------------------------------------
+
+
+def _fit_task(args: tuple[Any, ...]) -> FitResult | str:
+    data, planet, time, time_source, site, opts = args
+    try:
+        return fit_limb(data, planet, time, time_source, site, opts)
+    except (FitError, ValueError, OSError) as exc:
+        return str(exc)
+
+
+def run_fits(
+    tasks: list[tuple[Path, tuple[Any, ...]]],
+    workers: int | None,
+    progress: Callable[[str], None] | None,
+    label: str,
+    cancel: Any = None,
+) -> dict[Path, FitResult | str]:
+    """Fit many images, in parallel processes when worthwhile. Returns result or error text."""
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+
+    n = len(tasks)
+    w = workers if workers is not None else max(1, (os.cpu_count() or 2) - 1)
+    out: dict[Path, FitResult | str] = {}
+    if w <= 1 or n < 4:
+        for i, (path, args) in enumerate(tasks):
+            if cancel is not None and cancel.is_set():
+                break
+            if progress:
+                progress(f"[{i + 1}/{n}] {label} {path.name}")
+            out[path] = _fit_task(args)
+        return out
+    with ProcessPoolExecutor(max_workers=min(w, n)) as ex:
+        futures = {ex.submit(_fit_task, args): path for path, args in tasks}
+        from concurrent.futures import as_completed
+
+        for i, fut in enumerate(as_completed(futures)):
+            path = futures[fut]
+            out[path] = fut.result()
+            if progress:
+                progress(f"[{i + 1}/{n}] {label} {path.name}")
+            if cancel is not None and cancel.is_set():
+                for f in futures:
+                    f.cancel()
+                break
+    return out
+
+
 # --- session -------------------------------------------------------------------------------
 
 
@@ -165,6 +214,8 @@ def measure_session(
     fix_radius: bool = True,
     radius_px: float | None = None,
     progress: Callable[[str], None] | None = None,
+    workers: int | None = None,
+    cancel: Any = None,
 ) -> SessionResult:
     """Measure jobs; images of different sizes (other crops, derotated outputs, other optics)
     are measured as separate groups, each with its own scale and orientation."""
@@ -178,10 +229,10 @@ def measure_session(
         shape = tuple(job.data.shape[:2]) if job.data is not None else (0, 0)
         groups.setdefault(shape, []).append(job)
     if len(groups) == 1:
-        return _measure_group(jobs, settings, fix_radius, radius_px, progress)
+        return _measure_group(jobs, settings, fix_radius, radius_px, progress, workers, cancel)
     out = SessionResult()
     for shape, gjobs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
-        r = _measure_group(gjobs, settings, fix_radius, radius_px, progress)
+        r = _measure_group(gjobs, settings, fix_radius, radius_px, progress, workers, cancel)
         out.measurements.update(r.measurements)
         out.failures.update(r.failures)
         if out.px_per_arcsec is None:  # the largest group is the session's headline
@@ -203,6 +254,8 @@ def _measure_group(
     fix_radius: bool = True,
     radius_px: float | None = None,
     progress: Callable[[str], None] | None = None,
+    workers: int | None = None,
+    cancel: Any = None,
 ) -> SessionResult:
     settings = settings or SessionSettings()
     res = SessionResult()
@@ -213,17 +266,24 @@ def _measure_group(
     base = FitOptions(
         mirrored=settings.mirrored, rotation_deg=settings.rotation_deg, radius_px=radius_px
     )
-    for i, job in enumerate(jobs):
-        if progress:
-            progress(f"[{i + 1}/{len(jobs)}] fit {job.path.name}")
+    datas: dict[Path, NDArray[Any]] = {}
+    tasks = []
+    for job in jobs:
         try:
-            data = job.data if job.data is not None else read_image(job.path).data
-            r = fit_limb(data, job.planet, job.time, job.time_source, site, base)
-            r.measurement.image = job.path.name
-            free[job.path] = r
-            lums[job.path] = luminance(data)
-        except (FitError, ValueError, OSError) as exc:
+            datas[job.path] = job.data if job.data is not None else read_image(job.path).data
+        except (ValueError, OSError) as exc:
             res.failures[job.path] = str(exc)
+            continue
+        tasks.append(
+            (job.path, (datas[job.path], job.planet, job.time, job.time_source, site, base))
+        )
+    for path, out in run_fits(tasks, workers, progress, "fit", cancel).items():
+        if isinstance(out, str):
+            res.failures[path] = out
+            continue
+        out.measurement.image = path.name
+        free[path] = out
+        lums[path] = luminance(datas[path])
 
     # session scale from good free fits
     scale = settings.px_per_arcsec
@@ -293,7 +353,8 @@ def _measure_group(
     )
 
     # refit with the radius fixed (and orientation if known)
-    for i, (p, r) in enumerate(free.items()):
+    plans: dict[Path, tuple[FitOptions, float | None, float | None]] = {}
+    for p, r in free.items():
         m0 = r.measurement
         mirrored = (
             settings.mirrored
@@ -316,24 +377,30 @@ def _measure_group(
             epx = scale * ra * ratio
         else:
             rpx = radius_px
-        if progress:
-            progress(f"[{i + 1}/{len(free)}] refit {p.name}")
-        job = next(j for j in jobs if j.path == p)
-        try:
-            data = job.data if job.data is not None else read_image(p).data
-            r2 = fit_limb(
-                data,
-                job.planet,
-                job.time,
-                job.time_source,
-                site,
-                FitOptions(
-                    mirrored=mirrored, rotation_deg=rotation, radius_px=rpx, edge_radius_px=epx
-                ),
-            )
-        except (FitError, ValueError, OSError) as exc:
-            res.failures[p] = str(exc)
+        plans[p] = (
+            FitOptions(mirrored=mirrored, rotation_deg=rotation, radius_px=rpx, edge_radius_px=epx),
+            rpx,
+            epx,
+        )
+    by_path = {j.path: j for j in jobs}
+    refits = run_fits(
+        [
+            (p, (datas[p], by_path[p].planet, by_path[p].time, by_path[p].time_source, site, o))
+            for p, (o, _, _) in plans.items()
+        ],
+        workers,
+        progress,
+        "refit",
+        cancel,
+    )
+    for p, r2 in refits.items():
+        if isinstance(r2, str):
+            res.failures[p] = r2
             continue
+        m0 = free[p].measurement
+        job = by_path[p]
+        data = datas[p]
+        _, rpx, epx = plans[p]
         m = r2.measurement
         m.image = p.name
         m.fit["free_radius_px"] = round(m0.eq_radius_px, 3)
