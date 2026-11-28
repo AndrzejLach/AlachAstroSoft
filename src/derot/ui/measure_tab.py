@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFileDialog,
     QFrame,
     QGraphicsPathItem,
@@ -35,8 +36,10 @@ from derot.core.ephem.moons import moon_positions
 from derot.core.ephem.rings import saturn_rings
 from derot.core.ephem.table import guess_planet
 from derot.core.io.images import IMAGE_SUFFIXES, read_image
-from derot.core.measure.batch import make_jobs, measure_session
+from derot.core.io.pairs import StackPair, conv_suffix, pair_stacks
+from derot.core.measure.batch import measure_session
 from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, sidecar_path
+from derot.core.measure.pairing import pair_jobs, raw_measurement, transfer_to_raw
 from derot.core.measure.review import to_display
 from derot.core.measure.session import SessionSettings
 from derot.ui.theme import Tokens, current_tokens
@@ -50,10 +53,23 @@ HELP = (
 )
 
 
-def measure_files(files: list[Path], progress: Any = None) -> Any:
-    settings = SessionSettings.load(files[0].parent)
-    jobs, _bad = make_jobs(files, settings.planet, guess_planet)
-    return measure_session(jobs, settings, progress=progress)
+def measure_pairs(pairs: list[StackPair], progress: Any = None) -> Any:
+    """Measure on the sharpened twin of each pair; the raw twin gets the same measurement."""
+    settings = SessionSettings.load(pairs[0].primary.parent)
+    jobs, _bad = pair_jobs(pairs, settings.planet, guess_planet)
+    res = measure_session(jobs, settings, progress=progress)
+    res.groups.append({"time_notes": transfer_to_raw(res, pairs)})
+    return res
+
+
+def save_pair(m: Measurement, pr: StackPair) -> None:
+    """Sidecars for both files of a pair (the raw one records where it was measured)."""
+    save_sidecar(m, pr.measure_path)
+    if pr.paired:
+        assert pr.raw is not None and pr.conv is not None
+        m.pair = pr.raw.name
+        save_sidecar(m, pr.conv)
+        save_sidecar(raw_measurement(m, pr.raw, pr.conv), pr.raw)
 
 
 class OverlayView(ZoomView):
@@ -220,7 +236,8 @@ class MeasureWidget(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.t = current_tokens()
-        self.files: list[Path] = []
+        self.files: list[Path] = []  # measured file of each stack (the _conv twin if any)
+        self.pairs: dict[Path, StackPair] = {}
         self.meas: dict[Path, Measurement] = {}
         self.scale: float | None = None
         self._thread: QThread | None = None
@@ -247,8 +264,17 @@ class MeasureWidget(QWidget):
         lw.setMaximumWidth(360)
 
         self.view = OverlayView(self.t)
+        self.raw_toggle = QCheckBox("Raw")
+        self.raw_toggle.setToolTip(
+            "Show the frame over the raw (unsharpened) twin. Measuring uses the sharpened one."
+        )
+        self.raw_toggle.setEnabled(False)
+        self.raw_toggle.toggled.connect(lambda _on: self.show_row(self.list.currentRow()))
         view_box = QVBoxLayout()
-        view_box.addWidget(zoom_bar(self.view))
+        vbar = QHBoxLayout()
+        vbar.addWidget(zoom_bar(self.view), 1)
+        vbar.addWidget(self.raw_toggle)
+        view_box.addLayout(vbar)
         view_box.addWidget(self.view, 1)
         self.view.changed.connect(self.update_info)
         self.view.accept_next.connect(self.accept_next)
@@ -287,21 +313,32 @@ class MeasureWidget(QWidget):
         d = Path(path)
         from derot.core.measure.session import is_winjupos_derotated
 
-        self.files = sorted(
+        found = sorted(
             f
             for f in d.iterdir()
             if f.suffix.lower() in IMAGE_SUFFIXES and not is_winjupos_derotated(f)
         )
+        pairing = pair_stacks(found, conv_suffix(d))
+        self.pairs = {pr.measure_path: pr for pr in pairing.pairs}
+        self.files = list(self.pairs)
         self.meas = {}
-        for f in self.files:
-            sc = sidecar_path(f)
-            if sc.exists():
-                try:
-                    self.meas[f] = load_sidecar(sc)
-                except (ValueError, KeyError):
-                    pass
+        for f, pr in self.pairs.items():
+            for cand in (f, pr.raw):
+                if cand is not None and sidecar_path(cand).exists():
+                    try:
+                        self.meas[f] = load_sidecar(sidecar_path(cand))
+                        break
+                    except (ValueError, KeyError):
+                        pass
         self.refresh_list()
-        self.status.setText(f"{len(self.files)} images, {len(self.meas)} already measured.")
+        n_pairs = sum(pr.paired for pr in pairing.pairs)
+        self.status.setText(
+            f"{len(self.files)} images, {len(self.meas)} already measured."
+            + (f" {n_pairs} raw + conv pairs (measured on _conv)." if n_pairs else "")
+            + (f" {len(pairing.notes)} pairing notes." if pairing.notes else "")
+        )
+        if pairing.notes:
+            self.status.setToolTip("\n".join(pairing.notes))
         if self.files:
             self.list.setCurrentRow(0)
 
@@ -319,7 +356,11 @@ class MeasureWidget(QWidget):
                 badge, col = "manual", self.t.ink
             else:
                 badge, col = f"{m.quality:.2f}" if m.quality is not None else m.method, self.t.astro
-            item = QListWidgetItem(f"{badge:>6}   {f.name}")
+            pr = self.pairs.get(f)
+            tail = "   [raw + conv]" if pr is not None and pr.paired else ""
+            item = QListWidgetItem(f"{badge:>6}   {f.name}{tail}")
+            if pr is not None and pr.paired:
+                item.setToolTip(f"raw: {pr.raw.name if pr.raw else ''}\nconv: {f.name}")
             item.setForeground(QColor(col))
             self.list.addItem(item)
         self.list.blockSignals(False)
@@ -330,7 +371,12 @@ class MeasureWidget(QWidget):
         if not 0 <= row < len(self.files):
             return
         f = self.files[row]
-        self.view.show_image(read_image(f).data, self.meas.get(f), self.scale)
+        pr = self.pairs.get(f)
+        paired = pr is not None and pr.paired
+        self.raw_toggle.setEnabled(paired)
+        shown = pr.raw if (paired and pr is not None and self.raw_toggle.isChecked()) else f
+        assert shown is not None
+        self.view.show_image(read_image(shown).data, self.meas.get(f), self.scale)
         self.update_info()
 
     def update_info(self) -> None:
@@ -354,10 +400,10 @@ class MeasureWidget(QWidget):
         if not self.files or self._thread is not None:
             return
         self.auto_btn.setEnabled(False)
-        files = list(self.files)
+        pairs = [self.pairs[f] for f in self.files]
         self._thread = start_job(
             self,
-            lambda job: measure_files(files, job.progress.emit),
+            lambda job: measure_pairs(pairs, job.progress.emit),
             self._done,
             self.status.setText,
         )
@@ -370,12 +416,13 @@ class MeasureWidget(QWidget):
             return
         self.scale = res.px_per_arcsec
         for p, m in res.measurements.items():
-            self.meas[p] = m
             save_sidecar(m, p)
-        flagged = sum(m.needs_review for m in res.measurements.values())
+            if p in self.pairs or not self.pairs:
+                self.meas[p] = m
+        flagged = sum(m.needs_review for p, m in res.measurements.items() if p in self.meas)
         o = res.orientation
         self.status.setText(
-            f"{len(res.measurements)} measured, {flagged} to review, {len(res.failures)} failed."
+            f"{len(self.meas)} measured, {flagged} to review, {len(res.failures)} failed."
             + (f' Scale {1 / self.scale:.4f}"/px.' if self.scale else "")
             + f" Orientation: {o.get('source')}."
         )
@@ -390,7 +437,9 @@ class MeasureWidget(QWidget):
         from derot.core.measure.fit import FitError, FitOptions, fit_limb
 
         f = self.files[row]
-        pl = guess_planet(f) or SessionSettings.load(f.parent).planet
+        pr = self.pairs.get(f)
+        when = pr.primary if pr is not None else f  # time from the raw file
+        pl = guess_planet(when) or guess_planet(f) or SessionSettings.load(f.parent).planet
         if pl is None:
             QMessageBox.warning(self, "Measure", "Cannot tell the planet from the file name.")
             return
@@ -400,7 +449,7 @@ class MeasureWidget(QWidget):
             rotation_deg=prev.rotation_deg if prev else None,
         )
         try:
-            ts = capture_time(f)
+            ts = capture_time(when)
             m = fit_limb(read_image(f).data, pl, ts.time, ts.source.value, opts=opts).measurement
         except FitError as exc:
             QMessageBox.warning(self, "Measure", str(exc))
@@ -419,7 +468,11 @@ class MeasureWidget(QWidget):
         m = self.view.m
         if m is not None:
             self.meas[f] = m
-            save_sidecar(m, f)
+            pr = self.pairs.get(f)
+            if pr is not None:
+                save_pair(m, pr)
+            else:
+                save_sidecar(m, f)
         self.refresh_list()
         if row + 1 < len(self.files):
             self.list.setCurrentRow(row + 1)

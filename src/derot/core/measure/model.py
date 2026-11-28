@@ -32,7 +32,7 @@ from derot import __version__
 from derot.core.ephem.bodies import Planet
 
 SIDECAR_SUFFIX = ".derot.json"
-SIDECAR_VERSION = 1
+SIDECAR_VERSION = 2  # 2: measured_on, pair
 
 
 @dataclass
@@ -55,6 +55,8 @@ class Measurement:
     software: str = f"derot {__version__}"
     fit: dict[str, Any] = field(default_factory=dict)  # diagnostics
     ephemeris: dict[str, Any] = field(default_factory=dict)  # CM, De, ... snapshot
+    measured_on: str | None = None  # file actually measured, when it is a sharpened twin
+    pair: str | None = None  # the twin's file name (raw <-> sharpened stack)
 
     # -- geometry ------------------------------------------------------------------------
     @property

@@ -29,6 +29,12 @@ from derot.core.batch.night import Group, discover, process_night
 from derot.ui.worker import start_job
 
 
+def _stack_count(g: Group) -> str:
+    """Frames, with how many are raw + conv pairs (the measured twin is the sharpened one)."""
+    n_pairs = sum(pr.paired for pr in g.stack_pairs())
+    return f"{len(g.files)}" + (f" ({n_pairs} raw + conv)" if n_pairs else "")
+
+
 def run_plan(plan: list[tuple[Path, Any, list[Group]]], cancel: threading.Event, emit: Any) -> None:
     for folder, preset, groups in plan:
         if cancel.is_set():
@@ -155,8 +161,10 @@ class NightWidget(QWidget):
             except ValueError as exc:
                 self.log.addItem(f"{folder.name}: {exc}")
                 continue
-            groups, _notes = discover([folder], p)
+            groups, notes = discover([folder], p)
             self.plan.append((folder, p, groups))
+            for note in notes:
+                self.log.addItem(f"  note: {note}")
             for g in groups:
                 r = self.groups.rowCount()
                 self.groups.insertRow(r)
@@ -164,7 +172,7 @@ class NightWidget(QWidget):
                 for c, v in enumerate(
                     (
                         g.planet.value.capitalize(),
-                        str(len(g.files)),
+                        _stack_count(g),
                         f"{g.span_min:.1f}",
                         f"{g.size[0]} x {g.size[1]}",
                         f"{folder.name}/{rel}",
@@ -205,6 +213,8 @@ class NightWidget(QWidget):
             self.log.addItem(f"  {ev['text']}")
         elif k == "error":
             self.log.addItem(f"  ERROR {ev['group']}: {ev['text']}")
+        elif k == "note":
+            self.log.addItem(f"  note: {ev['text']}")
         elif k == "group-done":
             e = ev["entry"]
             self.bar.setValue(self.bar.value() + 1)

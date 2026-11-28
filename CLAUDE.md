@@ -121,8 +121,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - `uv run derot measure <folder> [--mirrored] [--review] [--out DIR]` — auto-measure a night,
     writes `<image>.derot.json` sidecars (use `--out` for testdata/, which is read-only)
   - `uv run derot import-winjupos <folder>` — WinJUPOS .ims → sidecars
-  - `uv run derot derotate <folder> [--ref 20:45:50] [--count 6 | --window 20m] [--every 2m]` —
-    derotated 16-bit TIFF(s) in `<folder>/derotated/` (corrected view by default)
+  - `uv run derot derotate <folder> [--ref 20:45:50] [--count 6 | --window 20m] [--every 2m]
+    [--outputs raw,preview] [--conv-suffix _conv]` — derotated 16-bit TIFF(s) in `<folder>/derotated/`:
+    `<time>-<Planet>_derot.tif` from raw stacks + `_derot_preview.tif/.png` from their `_conv` twins
 - Link more owner nights into testdata: `uv run python scripts/link_testdata.py ~/Documents/Astrophotgraphy/2025/12-17`
 - Refresh Horizons fixtures (rarely): `uv run python scripts/fetch_horizons.py`
 - Post-process (colour, levels, deconvolution, wavelets, deringing, local contrast; manual or auto):
@@ -131,7 +132,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Frame selection on derotate: `--exclude 2003_4 --include ... --min-sharpness 0.5 --all` (stored in derot.toml `[derotate]`)
 - Rebuild the NASA reference palettes (rarely): `uv run python scripts/build_palettes.py`
 - UI: `uv run derot-ui`
-- Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--dry-run]`
+- Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--outputs raw,preview] [--dry-run]`
 - Build the app: `./scripts/build_app.sh` → `dist/AlachAstroSoft.app` + zip (builds in `.venv-build`, runs `--selftest` in a clean env)
 
 ## Working agreements for Claude
@@ -149,6 +150,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [x] Phase 3 — Image derotation (2026-11-28; parity or better vs WinJUPOS, no seams/ghosts, see docs/validation/phase-3.md)
 - [ ] Phase 4 — Video measurement & derotation — ON HOLD (owner, 2026-11-28): do Phase 5 first, then come back; needs a real ASICap SER capture
 - [x] Phase 5 — Bulk & packaging (2026-11-28; `derot night`, Night tab, presets, AlachAstroSoft.app with clean-env self-test, see docs/validation/phase-5.md)
+- [x] Raw + _conv pairs (2026-11-28): measure on the sharpened twin, derotate both (main + preview), see README "Recommended workflow"
 - [x] Extras (2026-11-28): frame selection + sharpness scores, zoom in all previews, post-processing (Process tab, `derot process`, recipes, NASA palettes), see docs/validation/postprocess.md
 
 ## Decisions log
@@ -195,3 +197,11 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-28: UI background work uses ui/worker.py (QThread subclass, no Qt parent, kept alive in a
   module set, gc.collect() in the GUI thread before each job). Never moveToThread worker QObjects and
   never name a signal `event` (it shadows QObject.event).
+- 2026-11-28: Raw + sharpened stack pairs (owner's workflow): AS!3 `<name>.tif` + `<name>_conv.tif`
+  (suffix configurable: derot.toml `[pairing] suffix`, `--conv-suffix`), paired only with identical
+  dimensions (core/io/pairs.py). Measure on the _conv twin, copy the measurement to the raw stack
+  (sidecar v2: `measured_on`, `pair`; time from the raw file, >1 s disagreement flags both).
+  Derotation = plan_derotation (geometry from measurements only) + render (pixels); one plan
+  renders raw (main `_derot.tif`) and _conv (`_derot_preview.tif` + PNG). Limb-darkening k and
+  brightness gains are fitted on the raw stacks and reused for the preview. Never sharpen inside
+  derotation. Missing raw -> preview only + warning; missing _conv -> main only.

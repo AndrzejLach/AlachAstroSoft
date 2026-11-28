@@ -22,6 +22,12 @@ def presets_list() -> None:
     typer.echo(f"\nYour presets: {presets_mod.presets_dir()}")
 
 
+def _stacks(g: Any) -> str:
+    badges = [pr.badge for pr in g.stack_pairs()]
+    counts = {b: badges.count(b) for b in ("raw + conv", "raw only", "conv only") if b in badges}
+    return "  " + ", ".join(f"{n} {b}" for b, n in counts.items())
+
+
 def night_cmd(
     folders: Annotated[
         list[Path], typer.Argument(help="Night folder(s) or stack folders", exists=True)
@@ -34,6 +40,10 @@ def night_cmd(
     workers: Annotated[
         int | None, typer.Option(help="Parallel processes (default: cores - 1)")
     ] = None,
+    outputs: Annotated[
+        str | None,
+        typer.Option(help="raw, preview or raw,preview (default: the preset's, normally both)"),
+    ] = None,
 ) -> None:
     """Measure and derotate every stack group of a night in one go."""
     import dataclasses
@@ -41,6 +51,14 @@ def night_cmd(
     total_errors = 0
     for folder in folders:
         p = presets_mod.resolve(preset, folder if folder.is_dir() else None)
+        if outputs:
+            from derot.core.derotate.session import parse_outputs
+
+            try:
+                p = dataclasses.replace(p, outputs=parse_outputs(outputs))
+            except ValueError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(1) from exc
         if overwrite or workers is not None:
             p = dataclasses.replace(
                 p,
@@ -62,7 +80,7 @@ def night_cmd(
             )
             typer.echo(
                 f"  {g.planet.value:<8} {len(g.files):3d} frames  {g.span_min:5.1f} min  "
-                f"{g.size[0]}x{g.size[1]}  {where}  [{g.family}]"
+                f"{g.size[0]}x{g.size[1]}  {where}  [{g.family}]" + _stacks(g)
             )
         for n in notes:
             typer.echo(f"  ({n})")
@@ -70,7 +88,9 @@ def night_cmd(
             continue
         t0 = time.time()
 
-        def show(ev: dict[str, Any]) -> None:
+        shown_notes = set(notes)
+
+        def show(ev: dict[str, Any], shown_notes: set[str] = shown_notes) -> None:
             k = ev["kind"]
             if k == "step":
                 typer.echo(
@@ -80,6 +100,8 @@ def night_cmd(
                 typer.echo(f"    {ev['text']}", err=True)
             elif k == "error":
                 typer.echo(f"    ERROR {ev['text']}", err=True)
+            elif k == "note" and ev.get("text") and ev["text"] not in shown_notes:
+                typer.echo(f"    note: {ev['text']}", err=True)
             elif k == "group-done":
                 e = ev["entry"]
                 typer.echo(

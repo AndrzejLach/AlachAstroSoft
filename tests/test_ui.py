@@ -69,7 +69,7 @@ def test_measure_tab_auto_measure_and_manual_edit(app: QApplication, tmp_path) -
     from derot.core.ephem.geometry import planet_geometry
     from derot.core.measure.model import Measurement, load_sidecar, sidecar_path
     from derot.core.measure.synth import SynthOptions, render
-    from derot.ui.measure_tab import MeasureWidget, measure_files
+    from derot.ui.measure_tab import MeasureWidget, measure_pairs
 
     pl = Planet.JUPITER
     for minute in (40, 45, 50):
@@ -87,7 +87,7 @@ def test_measure_tab_auto_measure_and_manual_edit(app: QApplication, tmp_path) -
     w = MeasureWidget()
     w.open_folder(str(tmp_path))
     assert len(w.files) == 3 and not w.meas
-    w._done(measure_files(w.files))  # synchronously in the test
+    w._done(measure_pairs([w.pairs[f] for f in w.files]))  # synchronously in the test
     assert len(w.meas) == 3 and all(sidecar_path(f).exists() for f in w.files)
     w.list.setCurrentRow(1)
     m = w.view.m
@@ -197,3 +197,36 @@ def test_process_tab_auto_and_manual_edit(app: QApplication, tmp_path) -> None:
     assert w.result.mean() > first.mean()
     w.save_image()
     assert (tmp_path / "x-Jupiter_proc.tif").exists()
+
+
+@pytest.mark.skipif(not HAVE_KERNELS, reason="kernels missing")
+def test_pairs_in_measure_and_derotate_tabs(app: QApplication, tmp_path) -> None:
+    import time as _time
+
+    from derot.ui.derotate_tab import DerotateWidget
+    from derot.ui.measure_tab import MeasureWidget
+    from tests.test_pairs import _measured_pairs
+
+    _measured_pairs(tmp_path)
+    m = MeasureWidget()
+    m.open_folder(str(tmp_path))
+    assert len(m.files) == 4 and all(f.name.endswith("_conv.tif") for f in m.files)
+    assert "[raw + conv]" in m.list.item(0).text()
+    m.list.setCurrentRow(0)
+    assert m.raw_toggle.isEnabled()
+    m.raw_toggle.setChecked(True)  # the same frame over the raw twin
+    assert m.view.m is not None
+
+    w = DerotateWidget()
+    w.open_folder(str(tmp_path))
+    assert len(w.images) == 4 and w.frames.item(0, 4).text() == "raw + conv"
+    w.preview()
+    for _ in range(600):
+        app.processEvents()
+        if w._thread is None:
+            break
+        _time.sleep(0.02)
+    assert w._result is not None and set(w._result.results) == {"raw", "preview"}
+    assert w.show_raw.isEnabled() and not w.show_raw.isChecked()  # preview shown first
+    w.show_raw.setChecked(True)
+    assert not w.viewer.pix.pixmap().isNull()

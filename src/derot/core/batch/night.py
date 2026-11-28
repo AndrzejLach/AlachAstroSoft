@@ -30,16 +30,20 @@ from derot.core.derotate.session import (
     choose_frames,
     find_measured,
     parse_reference,
+    preview_name,
     run_derotation,
     series_epochs,
+    write_png,
 )
 from derot.core.ephem.bodies import Planet
 from derot.core.ephem.rotation import default_systems
 from derot.core.ephem.table import guess_planet
 from derot.core.io.images import IMAGE_SUFFIXES
+from derot.core.io.pairs import StackPair, conv_suffix, is_derived, pair_stacks
 from derot.core.io.timestamps import TimeSource, capture_time
-from derot.core.measure.batch import ImageJob, measure_session
+from derot.core.measure.batch import measure_session
 from derot.core.measure.model import save_sidecar, sidecar_path
+from derot.core.measure.pairing import pair_jobs, transfer_to_raw
 from derot.core.measure.session import SessionSettings, is_winjupos_derotated
 
 Event = dict[str, Any]
@@ -52,8 +56,17 @@ class Group:
     planet: Planet
     family: str
     size: tuple[int, int]
-    files: list[Path]
+    files: list[Path]  # primary file of each stack (raw if present)
     span_min: float
+    pairs: list[StackPair] = field(default_factory=list)
+
+    def stack_pairs(self) -> list[StackPair]:
+        if self.pairs:
+            return self.pairs
+        return pair_stacks(self.files, conv_suffix(self.folder)).pairs
+
+    def all_files(self) -> list[Path]:
+        return [f for pr in self.stack_pairs() for f in (pr.raw, pr.conv) if f is not None]
 
     @property
     def key(self) -> str:
@@ -66,6 +79,7 @@ class NightReport:
     preset: str
     groups: list[dict[str, Any]] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # skipped groups, unpaired stacks
     started: str = ""
     finished: str = ""
     cancelled: bool = False
@@ -85,12 +99,11 @@ def _excluded(path: Path, root: Path, patterns: tuple[str, ...]) -> bool:
 
 
 def discover(roots: list[Path], preset: Preset) -> tuple[list[Group], list[str]]:
-    """Find stack groups under the given night folders (or stack folders). Returns groups and
-    human-readable notes about what was skipped."""
-    from derot.core.io.images import read_image
-
+    """Find stack groups under the given night folders (or stack folders). Raw stacks and their
+    sharpened twins (``<name>_conv.tif``) form one stack. Returns groups and human-readable
+    notes about what was skipped or could not be paired."""
     notes: list[str] = []
-    buckets: dict[tuple[Path, Planet, str], list[Path]] = {}
+    by_folder: dict[Path, list[Path]] = {}
     for root in roots:
         files = (
             [root]
@@ -102,37 +115,43 @@ def discover(roots: list[Path], preset: Preset) -> tuple[list[Group], list[str]]
         for f in files:
             if root.is_dir() and _excluded(f, root, preset.exclude_dirs):
                 continue
-            if f.name.endswith("_derot.tif") or f.name.endswith("_derot.png"):
-                continue
-            if is_winjupos_derotated(f):
+            if is_derived(f) or is_winjupos_derotated(f):
                 continue
             ts = capture_time(f)
             if ts.source is not TimeSource.FILENAME:
                 continue  # stacks carry their capture time in the name
-            planet = guess_planet(f)
-            if planet is None:
+            if guess_planet(f) is None:
                 continue
-            buckets.setdefault((f.parent, planet, family_of(f.name)), []).append(f)
+            by_folder.setdefault(f.parent, []).append(f)
+    buckets: dict[tuple[Path, Planet, str], list[StackPair]] = {}
+    for folder, files in by_folder.items():
+        suffix = conv_suffix(folder)
+        pairing = pair_stacks(files, suffix)
+        notes += [f"{folder.name}: {n}" for n in pairing.notes]
+        for pr in pairing.pairs:
+            planet = guess_planet(pr.primary)
+            assert planet is not None
+            stem = pr.raw.stem if pr.raw else pr.measure_path.stem[: -len(suffix)]
+            buckets.setdefault((folder, planet, family_of(stem + ".tif")), []).append(pr)
     groups: list[Group] = []
-    for (folder, planet, fam), files in sorted(buckets.items(), key=lambda kv: str(kv[0])):
-        times = sorted(capture_time(f).time for f in files)
+    for (folder, planet, fam), prs in sorted(buckets.items(), key=lambda kv: str(kv[0])):
+        times = sorted(capture_time(pr.primary).time for pr in prs)
         span = (times[-1] - times[0]).sec / 60.0 if len(times) > 1 else 0.0
-        if len(files) < preset.min_frames or span < preset.min_span_min:
+        if len(prs) < preset.min_frames or span < preset.min_span_min:
             notes.append(
-                f"skipped {folder.name}/{fam or planet.value}: {len(files)} frames, {span:.1f} min"
+                f"skipped {folder.name}/{fam or planet.value}: {len(prs)} frames, {span:.1f} min"
             )
             continue
-        sizes: dict[tuple[int, int], list[Path]] = {}
-        for f in files:
-            try:
-                shape = read_image(f).data.shape
-            except (ValueError, OSError) as exc:
-                notes.append(f"unreadable {f.name}: {exc}")
+        sizes: dict[tuple[int, int], list[StackPair]] = {}
+        for pr in prs:
+            if pr.size is None:
+                notes.append(f"unreadable {pr.primary.name}")
                 continue
-            sizes.setdefault((int(shape[1]), int(shape[0])), []).append(f)
-        for size, fs in sizes.items():
-            if len(fs) >= preset.min_frames:
-                groups.append(Group(folder, planet, fam, size, sorted(fs), span))
+            sizes.setdefault(pr.size, []).append(pr)
+        for size, ps in sizes.items():
+            if len(ps) >= preset.min_frames:
+                ps = sorted(ps, key=lambda pr: str(pr.primary))
+                groups.append(Group(folder, planet, fam, size, [pr.primary for pr in ps], span, ps))
     return groups, notes
 
 
@@ -168,6 +187,7 @@ def process_night(
     )
     if groups is None:
         groups, notes = discover(roots, preset)
+        report.notes += notes
         for n in notes:
             say(kind="note", text=n)
     say(
@@ -196,7 +216,22 @@ def process_night(
         }
         try:
             settings = SessionSettings.load(g.folder)
-            todo = [f for f in g.files if preset.overwrite or not sidecar_path(f).exists()]
+            pairs = g.stack_pairs()
+            entry["stacks"] = {
+                b: sum(pr.badge == b for pr in pairs)
+                for b in ("raw + conv", "raw only", "conv only")
+            }
+            entry["unpaired"] = [
+                f"{pr.primary.name} ({pr.badge})"
+                for pr in pairs
+                if not pr.paired and any(q.paired for q in pairs)
+            ]
+            todo = [
+                pr
+                for pr in pairs
+                if preset.overwrite
+                or any(f is not None and not sidecar_path(f).exists() for f in (pr.raw, pr.conv))
+            ]
             if preset.measure and todo:
                 say(
                     kind="step",
@@ -206,7 +241,7 @@ def process_night(
                     index=gi,
                     total=len(groups),
                 )
-                jobs = [ImageJob(f, g.planet, capture_time(f).time, "filename") for f in todo]
+                jobs, _bad = pair_jobs(todo, g.planet, guess_planet)
 
                 def report_progress(text: str, key: str = g.key) -> None:
                     say(kind="progress", group=key, text=text)
@@ -214,10 +249,14 @@ def process_night(
                 res = measure_session(
                     jobs, settings, workers=preset.workers, progress=report_progress, cancel=cancel
                 )
+                for note in transfer_to_raw(res, todo):
+                    entry.setdefault("warnings", []).append(note)
+                    say(kind="note", text=f"{g.key}: {note}")
                 for p, m in res.measurements.items():
                     save_sidecar(m, p)
-                entry["measured"] = len(res.measurements)
-                entry["flagged"] = sum(m.needs_review for m in res.measurements.values())
+                fresh = [m for m in res.measurements.values() if not m.measured_on]
+                entry["measured"] = len(fresh)
+                entry["flagged"] = sum(m.needs_review for m in fresh)
                 entry["orientation"] = res.orientation.get("source")
                 entry["px_per_arcsec"] = res.px_per_arcsec
                 for p, why in res.failures.items():
@@ -226,14 +265,18 @@ def process_night(
             # report what is measured now (incl. earlier runs), not only this run's work
             from derot.core.measure.model import load_sidecar
 
-            done = [load_sidecar(sidecar_path(f)) for f in g.files if sidecar_path(f).exists()]
+            done = [
+                load_sidecar(sidecar_path(pr.measure_path))
+                for pr in pairs
+                if sidecar_path(pr.measure_path).exists()
+            ]
             entry["measured"] = len(done)
             entry["flagged"] = sum(m.needs_review for m in done)
             if done and "orientation" not in entry:
                 entry["orientation"] = done[0].fit.get("orientation_source")
                 entry["px_per_arcsec"] = done[0].fit.get("session_px_per_arcsec")
             if preset.derotate and not (cancel and cancel.is_set()):
-                images, _missing = find_measured(g.files)
+                images, _missing = find_measured(g.all_files())
                 apply_selection(images, FrameSelection.load(g.folder))
                 entry["left_out"] = [f"{mi.tag}: {mi.why}" for mi in images if not mi.selected]
                 if len(images) >= 2:
@@ -265,27 +308,45 @@ def process_night(
                             continue
                         from derot.core.derotate.session import output_name
 
-                        target = out_dir / output_name(g.planet.value, ep)
-                        if target.exists() and not preset.overwrite:
-                            entry["outputs"].append(str(target))
+                        name = output_name(g.planet.value, ep)
+                        existing = [
+                            out_dir / n
+                            for n in (name, preview_name(name))
+                            if (out_dir / n).exists()
+                        ]
+                        if existing and not preset.overwrite:
+                            entry["outputs"] += [str(t) for t in existing]
                             continue
-                        path, _res = run_derotation(chosen, ep, opts, out_dir)
-                        if "png" in preset.formats:
-                            _write_png(path)
-                        if "tif" not in preset.formats:
-                            path.unlink()
-                            path = path.with_suffix(".png")
-                        entry["outputs"].append(str(path))
-                        if preset.postprocess:
-                            from derot.core.postprocess.run import load_recipe, process_file
+                        r = run_derotation(chosen, ep, opts, out_dir, outputs=preset.outputs)
+                        for w in r.warnings:
+                            if w not in entry.setdefault("warnings", []):
+                                entry["warnings"].append(w)
+                                say(kind="note", text=f"{g.key}: {w}")
+                        produced = []
+                        if r.main is not None:
+                            path = r.main
+                            if "png" in preset.formats:
+                                write_png(path)
+                            if "tif" not in preset.formats:
+                                path.unlink()
+                                path = path.with_suffix(".png")
+                            produced.append(path)
+                            if preset.postprocess:  # sharpen the raw result once, at the end
+                                from derot.core.postprocess.run import load_recipe, process_file
 
-                            process_file(
-                                path, load_recipe(preset.postprocess), png="png" in preset.formats
-                            )
+                                process_file(
+                                    r.main if r.main.exists() else path,
+                                    load_recipe(preset.postprocess),
+                                    png="png" in preset.formats,
+                                )
+                        if r.preview is not None:
+                            produced.append(r.preview)
+                        entry["outputs"] += [str(p_) for p_ in produced]
                         say(
                             kind="progress",
                             group=g.key,
-                            text=f"[{ei + 1}/{len(epochs)}] {path.name} ({len(chosen)} frames)",
+                            text=f"[{ei + 1}/{len(epochs)}] "
+                            f"{' + '.join(p_.name for p_ in produced)} ({len(chosen)} frames)",
                         )
         except Exception as exc:  # one bad group never stops the night
             report.errors.append(f"{g.key}: {exc}")
@@ -296,16 +357,6 @@ def process_night(
     _write_report(report)
     say(kind="done", report=report.__dict__ | {"night": str(report.night)})
     return report
-
-
-def _write_png(tif: Path) -> None:
-    import cv2
-    import tifffile
-
-    data = tifffile.imread(tif)
-    if data.ndim == 3:
-        data = data[..., ::-1]
-    cv2.imwrite(str(tif.with_suffix(".png")), data)
 
 
 def _write_report(report: NightReport) -> None:

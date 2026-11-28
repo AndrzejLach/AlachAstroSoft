@@ -9,6 +9,7 @@ import numpy as np
 from astropy.time import Time
 from PySide6.QtCore import QRectF, Qt, QThread
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -24,12 +25,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from derot.core.derotate.engine import DerotateOptions, Frame, derotate
+from derot.core.derotate.engine import DerotateOptions
 from derot.core.derotate.session import (
+    Derotated,
     FrameSelection,
     MeasuredImage,
     apply_selection,
     choose_frames,
+    derotate_outputs,
     find_measured,
     run_derotation,
     series_epochs,
@@ -68,6 +71,19 @@ class DerotateWidget(QWidget):
         self.view = QComboBox()
         self.view.addItem("Corrected (unmirrored, axis up)", "corrected")
         self.view.addItem("As captured", "captured")
+        self.outputs = QComboBox()
+        self.outputs.addItem("Raw + preview", ("raw", "preview"))
+        self.outputs.addItem("Raw only (main)", ("raw",))
+        self.outputs.addItem("Preview only (_conv)", ("preview",))
+        self.outputs.setToolTip(
+            "Raw: derotated unsharpened stacks, for your final processing.\n"
+            "Preview: the same derotation of the sharpened _conv stacks, to judge it right away."
+        )
+        self.show_raw = QCheckBox("Show raw result")
+        self.show_raw.setToolTip("Compare the preview (sharpened inputs) with the raw result")
+        self.show_raw.setEnabled(False)
+        self.show_raw.toggled.connect(self._show_result)
+        self._result: Derotated | None = None
         preview = QPushButton("Preview")
         preview.setDefault(True)
         preview.clicked.connect(self.preview)
@@ -87,13 +103,14 @@ class DerotateWidget(QWidget):
         form.addRow("Series step", self.every_min)
         form.addRow("System", self.system)
         form.addRow("View", self.view)
+        form.addRow("Outputs", self.outputs)
         row = QHBoxLayout()
         for b in (preview, save, series):
             row.addWidget(b)
         form.addRow(row)
         form.addRow(self.status)
-        self.frames = QTableWidget(0, 4)
-        self.frames.setHorizontalHeaderLabels(["Use", "Frame (UT)", "Sharpness", "Fit"])
+        self.frames = QTableWidget(0, 5)
+        self.frames.setHorizontalHeaderLabels(["Use", "Frame (UT)", "Sharpness", "Fit", "Stacks"])
         self.frames.verticalHeader().setVisible(False)
         self.frames.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.frames.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -122,7 +139,10 @@ class DerotateWidget(QWidget):
 
         self.viewer = ZoomView()
         right = QVBoxLayout()
-        right.addWidget(zoom_bar(self.viewer))
+        bar = QHBoxLayout()
+        bar.addWidget(zoom_bar(self.viewer), 1)
+        bar.addWidget(self.show_raw)
+        right.addLayout(bar)
         right.addWidget(self.viewer, 1)
         lay = QHBoxLayout(self)
         lay.addWidget(side)
@@ -181,6 +201,11 @@ class DerotateWidget(QWidget):
             self.frames.setItem(r, 2, QTableWidgetItem(f"{mi.meas.fit.get('sharpness', 0):.0%}"))
             q = mi.meas.quality
             self.frames.setItem(r, 3, QTableWidgetItem("—" if q is None else f"{q:.2f}"))
+            badge = QTableWidgetItem(mi.badge)
+            badge.setToolTip(
+                "\n".join(f"{k}: {p.name}" for k, p in (("raw", mi.raw), ("conv", mi.conv)) if p)
+            )
+            self.frames.setItem(r, 4, badge)
         self.frames.resizeColumnsToContents()
         self._filling = False
         n = sum(mi.selected for mi in self.images)
@@ -227,13 +252,10 @@ class DerotateWidget(QWidget):
     def options(self) -> DerotateOptions:
         return DerotateOptions(view=self.view.currentData(), system=self.system.currentData())
 
-    def _frames(self, chosen: list[MeasuredImage]) -> list[Frame]:
-        out = []
-        for mi in chosen:
-            if mi.path not in self._cache:
-                self._cache[mi.path] = read_image(mi.path).data
-            out.append(Frame(self._cache[mi.path], mi.meas, mi.path.name))
-        return out
+    def _load(self, path: Path) -> Any:
+        if path not in self._cache:
+            self._cache[path] = read_image(path).data
+        return self._cache[path]
 
     def _run(self, fn: Any, done: Any) -> None:
         if self._thread is not None:
@@ -255,19 +277,20 @@ class DerotateWidget(QWidget):
     def preview(self) -> None:
         if not self.images:
             return
-        ep, opts = self.epoch(), self.options()
+        ep, opts, outs = self.epoch(), self.options(), self.outputs.currentData()
         chosen = choose_frames(self.images, ep, window_min=self.window_min.value())
 
         def work(progress: Any) -> Any:
-            return derotate(self._frames(chosen), ep, opts, progress), len(chosen)
+            return derotate_outputs(chosen, ep, opts, outs, progress, self._load), len(chosen)
 
         def show(r: Any) -> None:
-            res, n = r
-            self.show_array(res.image, res.measurement)
+            d, n = r
+            self._set_result(d)
+            res = next(iter(d.results.values()))
             self.status.setText(
                 f"{n} frames · {res.log['system']} · limb darkening "
                 f"k={res.log['limb_darkening_k']} · reference frame "
-                f"{res.log['reference_frame']}"
+                f"{res.log['reference_frame']}" + "".join(f"\n⚠ {w}" for w in d.warnings)
             )
 
         self._run(work, show)
@@ -275,33 +298,72 @@ class DerotateWidget(QWidget):
     def save_one(self) -> None:
         if not self.images or self.folder is None:
             return
-        ep, opts = self.epoch(), self.options()
+        ep, opts, outs = self.epoch(), self.options(), self.outputs.currentData()
         chosen = choose_frames(self.images, ep, window_min=self.window_min.value())
         out = self.folder / "derotated"
 
-        def shown(r: Any) -> None:
-            self.show_array(r[1].image, r[1].measurement)
-            self.status.setText(f"Saved {r[0]}")
+        def work(progress: Any) -> Any:
+            return run_derotation(chosen, ep, opts, out, progress, outs, self._load)
 
-        self._run(lambda progress: run_derotation(chosen, ep, opts, out, progress), shown)
+        def shown(r: Any) -> None:
+            d = Derotated(warnings=r.warnings)
+            if r.main_result is not None:
+                d.results["raw"] = r.main_result
+            if r.preview_result is not None:
+                d.results["preview"] = r.preview_result
+            self._set_result(d)
+            self.status.setText(
+                "Saved "
+                + ", ".join(p.name for p in r.paths)
+                + "".join(f"\n⚠ {w}" for w in r.warnings)
+            )
+
+        self._run(work, shown)
 
     def save_series(self) -> None:
         if not self.images or self.folder is None:
             return
         opts, out = self.options(), self.folder / "derotated"
+        outs = self.outputs.currentData()
         epochs = series_epochs(self.images, self.window_min.value(), self.every_min.value())
         win = self.window_min.value()
 
         def work(progress: Any) -> Any:
-            paths = []
+            paths, warnings = [], set()
             for i, ep in enumerate(epochs):
                 progress(f"image {i + 1}/{len(epochs)}")
                 chosen = choose_frames(self.images, ep, window_min=win)
                 if chosen:
-                    paths.append(run_derotation(chosen, ep, opts, out)[0])
-            return paths
+                    r = run_derotation(chosen, ep, opts, out, outputs=outs, load=self._load)
+                    paths += r.paths
+                    warnings |= set(r.warnings)
+            return paths, sorted(warnings)
 
-        self._run(work, lambda paths: self.status.setText(f"Saved {len(paths)} images to {out}"))
+        def done(r: Any) -> None:
+            paths, warnings = r
+            self.status.setText(
+                f"Saved {len(paths)} images to {out}" + "".join(f"\n⚠ {w}" for w in warnings)
+            )
+
+        self._run(work, done)
+
+    def _set_result(self, d: Derotated) -> None:
+        """Show the preview first (it is the one to judge); the toggle compares the raw one."""
+        self._result = d
+        both = "raw" in d.results and "preview" in d.results
+        self.show_raw.blockSignals(True)
+        self.show_raw.setEnabled(both)
+        self.show_raw.setChecked("preview" not in d.results)
+        self.show_raw.blockSignals(False)
+        self._show_result()
+
+    def _show_result(self) -> None:
+        d = self._result
+        if d is None or not d.results:
+            return
+        kind = "raw" if (self.show_raw.isChecked() or "preview" not in d.results) else "preview"
+        res = d.results.get(kind) or next(iter(d.results.values()))
+        self.show_array(res.image, res.measurement)
 
     def show_array(self, img: Any, meas: Any = None) -> None:
         disp = to_display(np.asarray(img))[..., ::-1].copy()

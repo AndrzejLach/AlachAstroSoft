@@ -14,18 +14,46 @@ from typing import Any
 import numpy as np
 from astropy.time import Time, TimeDelta
 
-from derot.core.derotate.engine import DerotateOptions, DerotateResult, Frame, derotate, to_uint16
+from derot.core.derotate.engine import (
+    Calibration,
+    DerotateOptions,
+    DerotateResult,
+    DerotationPlan,
+    plan_derotation,
+    render,
+    to_uint16,
+)
 from derot.core.io.images import IMAGE_SUFFIXES, read_image
+from derot.core.io.pairs import conv_suffix, pair_stacks
 from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, sidecar_path
 from derot.core.measure.session import is_winjupos_derotated
 
 
 @dataclass
 class MeasuredImage:
+    """One measured stack - or a raw + sharpened pair sharing one measurement. ``path`` is the
+    primary file (raw if present); ``raw``/``conv`` are set when known."""
+
     path: Path
     meas: Measurement
     selected: bool = True
     why: str = ""  # reason a frame is left out (or "included by you")
+    raw: Path | None = None
+    conv: Path | None = None
+
+    def __post_init__(self) -> None:
+        if self.raw is None and self.conv is None:
+            self.raw = self.path  # a plain stack counts as raw (the main output)
+
+    @property
+    def measured_path(self) -> Path:
+        return self.conv or self.path
+
+    @property
+    def badge(self) -> str:
+        if self.raw and self.conv:
+            return "raw + conv"
+        return "conv only" if self.conv else "raw only"
 
     @property
     def tag(self) -> str:
@@ -104,7 +132,7 @@ def apply_selection(images: list[MeasuredImage], sel: FrameSelection) -> None:
         from derot.core.measure.sharpness import sharpness
 
         for mi in missing:
-            mi.meas.fit["sharpness_raw"] = sharpness(read_image(mi.path).data, mi.meas)
+            mi.meas.fit["sharpness_raw"] = sharpness(read_image(mi.measured_path).data, mi.meas)
     best = max((float(mi.meas.fit["sharpness_raw"]) for mi in images), default=0.0)
     for mi in images:
         rel = float(mi.meas.fit["sharpness_raw"]) / best if best > 0 else 0.0
@@ -124,27 +152,45 @@ def apply_selection(images: list[MeasuredImage], sel: FrameSelection) -> None:
 
 
 def find_measured(
-    paths: list[Path], sidecar_dir: Path | None = None
+    paths: list[Path],
+    sidecar_dir: Path | None = None,
+    suffix: str | None = None,
+    notes: list[str] | None = None,
 ) -> tuple[list[MeasuredImage], list[Path]]:
-    """Images with a .derot.json sidecar (next to them or in sidecar_dir); returns (found, missing).
-    WinJUPOS derotated outputs are ignored."""
+    """Measured stacks (sidecar next to them or in sidecar_dir); returns (found, missing).
+    Raw stacks and their sharpened twins become one MeasuredImage (the twin's measurement wins).
+    WinJUPOS derotated outputs and our own outputs are ignored; pairing notes go to ``notes``."""
     files: list[Path] = []
     for p in paths:
         if p.is_dir():
             files += sorted(f for f in p.iterdir() if f.suffix.lower() in IMAGE_SUFFIXES)
         else:
             files.append(p)
-    found, missing = [], []
-    for f in files:
-        if is_winjupos_derotated(f):
-            continue
+    files = [f for f in files if not is_winjupos_derotated(f)]
+    if not files:
+        return [], []
+    pairing = pair_stacks(files, conv_suffix(files[0].parent, suffix))
+    if notes is not None:
+        notes.extend(pairing.notes)
+
+    def sidecar_of(f: Path | None) -> Path | None:
+        if f is None:
+            return None
         sc = (sidecar_dir / sidecar_path(f).name) if sidecar_dir else sidecar_path(f)
-        if sc.exists():
-            m = load_sidecar(sc)
-            if m.method != "derotated":
-                found.append(MeasuredImage(f, m))
-        else:
-            missing.append(f)
+        return sc if sc.exists() else None
+
+    found, missing = [], []
+    for pr in pairing.pairs:
+        sc = sidecar_of(pr.conv) or sidecar_of(pr.raw)
+        if sc is None:
+            missing.append(pr.primary)
+            continue
+        m = load_sidecar(sc)
+        if m.method == "derotated":
+            continue
+        if pr.raw is not None:
+            m.image = pr.raw.name  # the measurement applies to both files of the pair
+        found.append(MeasuredImage(pr.primary, m, raw=pr.raw, conv=pr.conv))
     found.sort(key=lambda mi: mi.meas.time.jd)
     return found, missing
 
@@ -209,22 +255,159 @@ def output_name(planet: str, epoch: Time) -> str:
     return f"{dt:%Y-%m-%d-%H%M}_{tenth}-{planet.capitalize()}_derot.tif"
 
 
+OUTPUTS = ("raw", "preview")
+PREVIEW_SUFFIX = "_derot_preview.tif"
+
+
+@dataclass
+class DerotationOutputs:
+    main: Path | None = None  # from raw stacks: for final processing
+    preview: Path | None = None  # from sharpened stacks: a quick look
+    main_result: DerotateResult | None = None
+    preview_result: DerotateResult | None = None
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def path(self) -> Path:
+        p = self.main or self.preview
+        assert p is not None
+        return p
+
+    @property
+    def result(self) -> DerotateResult:
+        r = self.main_result or self.preview_result
+        assert r is not None
+        return r
+
+    @property
+    def paths(self) -> list[Path]:
+        return [p for p in (self.main, self.preview) if p is not None]
+
+
+def parse_outputs(text: str | None) -> tuple[str, ...]:
+    if not text:
+        return OUTPUTS
+    out = tuple(x.strip().lower() for x in text.split(",") if x.strip())
+    bad = [x for x in out if x not in OUTPUTS]
+    if bad or not out:
+        raise ValueError(f"--outputs takes raw, preview or both, not {text!r}")
+    return out
+
+
+def preview_name(main_name: str) -> str:
+    return main_name.removesuffix("_derot.tif") + PREVIEW_SUFFIX
+
+
+def write_png(tif: Path) -> Path:
+    import cv2
+    import tifffile
+
+    data = tifffile.imread(tif)
+    if data.ndim == 3:
+        data = data[..., ::-1]
+    png = tif.with_suffix(".png")
+    cv2.imwrite(str(png), data)
+    return png
+
+
+def _write(res: DerotateResult, like: Any, path: Path) -> None:
+    import tifffile
+
+    data = to_uint16(res.image, like)
+    tifffile.imwrite(path, data, photometric="rgb" if data.ndim == 3 else "minisblack")
+    res.measurement.image = path.name
+    save_sidecar(res.measurement, path)
+    path.with_name(path.name + ".derot-log.json").write_text(json.dumps(res.log, indent=1))
+
+
+@dataclass
+class Derotated:
+    """In-memory results of one derotation epoch: 'raw' (main) and/or 'preview'."""
+
+    results: dict[str, DerotateResult] = field(default_factory=dict)
+    like: dict[str, Any] = field(default_factory=dict)  # a source image per kind (dtype)
+    warnings: list[str] = field(default_factory=list)
+
+
+def derotate_outputs(
+    chosen: list[MeasuredImage],
+    epoch: Time,
+    opts: DerotateOptions,
+    outputs: tuple[str, ...] = OUTPUTS,
+    progress: Callable[[str], None] | None = None,
+    load: Callable[[Path], Any] | None = None,
+) -> Derotated:
+    """Derotate the raw stacks (main) and their sharpened twins (preview) with ONE plan: same
+    measurements, reference frame, weights, moons and rings, limb darkening and brightness
+    gains (fitted on the raw stacks). No sharpening happens here; the preview is sharp only
+    because its inputs are."""
+    load = load or (lambda p: read_image(p).data)
+    out = Derotated()
+    want_raw, want_prev = "raw" in outputs, "preview" in outputs
+    raws = [mi for mi in chosen if mi.raw is not None]
+    convs = [mi for mi in chosen if mi.conv is not None]
+    if want_raw and not raws:
+        out.warnings.append("main output missing: no raw (unsharpened) stacks, preview only")
+        want_raw, want_prev = False, bool(convs)
+    if want_prev and not convs:
+        if not want_raw:
+            out.warnings.append("no sharpened stacks to preview: main output instead")
+            want_raw = bool(raws)
+        want_prev = False
+    if want_raw and len(raws) < len(chosen):
+        out.warnings.append(f"main output from {len(raws)} of {len(chosen)} frames (raw missing)")
+    if want_prev and len(convs) < len(chosen):
+        out.warnings.append(f"preview from {len(convs)} of {len(chosen)} frames (conv missing)")
+    if not (want_raw or want_prev):
+        raise ValueError("nothing to derotate")
+
+    def plan_for(items: list[MeasuredImage], datas: list[Any]) -> DerotationPlan:
+        return plan_derotation(
+            [mi.meas for mi in items],
+            [(int(d.shape[0]), int(d.shape[1])) for d in datas],
+            epoch,
+            opts,
+            [mi.path.name for mi in items],
+        )
+
+    raw_data = [load(mi.raw) for mi in raws if mi.raw is not None] if want_raw else []
+    conv_data = [load(mi.conv) for mi in convs if mi.conv is not None] if want_prev else []
+    calib: Calibration | None = None
+    plan: DerotationPlan | None = None
+    if want_raw:
+        plan = plan_for(raws, raw_data)
+        out.results["raw"], calib = render(plan, raw_data, progress=progress)
+        out.like["raw"] = raw_data[0]
+    if want_prev:
+        if plan is None or len(raws) != len(convs):  # another frame set: its own geometry
+            plan, calib = plan_for(convs, conv_data), None
+        out.results["preview"], _ = render(plan, conv_data, calib)
+        out.like["preview"] = conv_data[0]
+    return out
+
+
 def run_derotation(
     chosen: list[MeasuredImage],
     epoch: Time,
     opts: DerotateOptions,
     out_dir: Path,
     progress: Callable[[str], None] | None = None,
-) -> tuple[Path, DerotateResult]:
-    import tifffile
-
-    frames = [Frame(read_image(mi.path).data, mi.meas, mi.path.name) for mi in chosen]
-    res = derotate(frames, epoch, opts, progress)
+    outputs: tuple[str, ...] = OUTPUTS,
+    load: Callable[[Path], Any] | None = None,
+) -> DerotationOutputs:
+    """derotate_outputs + write: <time>-<Planet>_derot.tif (raw) and
+    <time>-<Planet>_derot_preview.tif with a PNG next to it (sharpened twins)."""
+    d = derotate_outputs(chosen, epoch, opts, outputs, progress, load)
+    out = DerotationOutputs(warnings=d.warnings)
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / output_name(chosen[0].meas.target.value, epoch)
-    data = to_uint16(res.image, frames[0].data)
-    tifffile.imwrite(path, data, photometric="rgb" if data.ndim == 3 else "minisblack")
-    res.measurement.image = path.name
-    save_sidecar(res.measurement, path)
-    path.with_name(path.name + ".derot-log.json").write_text(json.dumps(res.log, indent=1))
-    return path, res
+    main_name = output_name(chosen[0].meas.target.value, epoch)
+    if "raw" in d.results:
+        out.main = out_dir / main_name
+        _write(d.results["raw"], d.like["raw"], out.main)
+        out.main_result = d.results["raw"]
+    if "preview" in d.results:
+        out.preview = out_dir / preview_name(main_name)
+        _write(d.results["preview"], d.like["preview"], out.preview)
+        write_png(out.preview)
+        out.preview_result = d.results["preview"]
+    return out

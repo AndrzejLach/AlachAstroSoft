@@ -10,8 +10,10 @@ import typer
 from derot.core.ephem.bodies import Planet
 from derot.core.ephem.table import guess_planet
 from derot.core.io.images import IMAGE_SUFFIXES, read_image
-from derot.core.measure.batch import make_jobs, measure_session
+from derot.core.io.pairs import conv_suffix, pair_stacks
+from derot.core.measure.batch import measure_session
 from derot.core.measure.model import save_sidecar, sidecar_path
+from derot.core.measure.pairing import pair_jobs, transfer_to_raw
 from derot.core.measure.review import contact_sheet
 from derot.core.measure.session import SessionSettings, import_winjupos, is_winjupos_derotated
 
@@ -67,26 +69,47 @@ def measure(
     include_derotated: Annotated[
         bool, typer.Option(help="Also measure WinJUPOS derotated outputs")
     ] = False,
+    conv_suffix_opt: Annotated[
+        str | None,
+        typer.Option(
+            "--conv-suffix", help="Sharpened-twin suffix (default: derot.toml [pairing] or _conv)"
+        ),
+    ] = None,
 ) -> None:
-    """Fit the planet's outline in every image and write <image>.derot.json sidecars."""
+    """Fit the planet's outline in every image and write <image>.derot.json sidecars.
+    Raw stacks with a sharpened twin (<name>_conv.tif) are measured on the twin; both get a
+    sidecar."""
     files = _images(paths, recursive, include_derotated)
-    if not overwrite:
-        skipped = [
-            f for f in files if (out / sidecar_path(f).name if out else sidecar_path(f)).exists()
-        ]
-        files = [f for f in files if f not in skipped]
-        if skipped:
-            typer.echo(f"{len(skipped)} already measured (use --overwrite to redo)")
     if not files:
         typer.echo("Nothing to measure.")
         raise typer.Exit(0)
+    pairing = pair_stacks(files, conv_suffix(files[0].parent, conv_suffix_opt))
+    for note in pairing.notes:
+        typer.echo(f"pairing: {note}", err=True)
+    n_pairs = sum(p.paired for p in pairing.pairs)
+    if n_pairs:
+        typer.echo(f"{n_pairs} raw + sharpened pairs (measured on the sharpened twin)")
+
+    def has_sidecar(f: Path | None) -> bool:
+        return f is None or (out / sidecar_path(f).name if out else sidecar_path(f)).exists()
+
+    pairs = pairing.pairs
+    if not overwrite:
+        done = [p for p in pairs if has_sidecar(p.raw) and has_sidecar(p.conv)]
+        pairs = [p for p in pairs if p not in done]
+        if done:
+            typer.echo(f"{len(done)} already measured (use --overwrite to redo)")
+    if not pairs:
+        typer.echo("Nothing to measure.")
+        raise typer.Exit(0)
+    files = [p.measure_path for p in pairs]
     settings = SessionSettings.load(files[0].parent)
     if mirrored is not None:
         settings.mirrored = mirrored
     if rotation is not None:
         settings.rotation_deg = rotation
     pl = Planet.parse(planet) if planet else settings.planet
-    jobs, bad = make_jobs(files, pl, guess_planet)
+    jobs, bad = pair_jobs(pairs, pl, guess_planet)
     for f, why in bad.items():
         typer.echo(f"{f.name}: {why}", err=True)
     fixed = None if radius in ("auto", "free") else float(radius)
@@ -97,6 +120,8 @@ def measure(
         radius_px=fixed,
         progress=lambda s: typer.echo(s, err=True),
     )
+    for note in transfer_to_raw(res, pairs):
+        typer.echo(f"time: {note}", err=True)
     typer.echo(f'\nscale: {1 / res.px_per_arcsec:.4f}"/px' if res.px_per_arcsec else "")
     o = res.orientation
     typer.echo(
@@ -118,6 +143,8 @@ def measure(
     for p, m in sorted(res.measurements.items()):
         save_sidecar(m, p, out)
         flag = "  review" if m.needs_review else ""
+        if m.measured_on:
+            flag += f"  (from {m.measured_on})"
         if m.fit.get("orientation_note"):
             flag += f"  ({m.fit['orientation_note']})"
         flagged += m.needs_review
@@ -131,7 +158,11 @@ def measure(
         f"\n{len(res.measurements)} measured, {flagged} to review, {len(res.failures)} failed"
     )
     if review and res.measurements:
-        items = [(read_image(p).data, m) for p, m in sorted(res.measurements.items())]
+        items = [
+            (read_image(p).data, m)
+            for p, m in sorted(res.measurements.items())
+            if not m.measured_on
+        ]
         tag = "_".join(files[0].parent.parts[-3:])
         sheet = contact_sheet(items, Path("out/compare") / f"measure_{tag}.png", res.px_per_arcsec)
         typer.echo(f"review sheet: {sheet}")

@@ -13,6 +13,7 @@ from derot.core.derotate.session import (
     apply_selection,
     choose_frames,
     find_measured,
+    parse_outputs,
     parse_reference,
     run_derotation,
     series_epochs,
@@ -58,9 +59,29 @@ def derotate_cmd(
     sidecars: Annotated[
         Path | None, typer.Option(help="Folder holding the .derot.json files")
     ] = None,
+    outputs: Annotated[
+        str,
+        typer.Option(
+            help="raw (main, from unsharpened stacks), preview (from _conv stacks) or raw,preview"
+        ),
+    ] = "raw,preview",
+    conv_suffix_opt: Annotated[
+        str | None,
+        typer.Option(
+            "--conv-suffix", help="Sharpened-twin suffix (default: derot.toml [pairing] or _conv)"
+        ),
+    ] = None,
 ) -> None:
     """Derotate and stack measured images to a reference time (WinJUPOS-style derotation)."""
-    images, missing = find_measured(paths, sidecars)
+    try:
+        wanted = parse_outputs(outputs)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    notes: list[str] = []
+    images, missing = find_measured(paths, sidecars, conv_suffix_opt, notes)
+    for note in notes:
+        typer.echo(f"pairing: {note}", err=True)
     if images:
         folder = images[0].path.parent
         sel = FrameSelection.load(folder)
@@ -117,10 +138,13 @@ def derotate_cmd(
         if not chosen:
             typer.echo(f"{epoch.utc.isot[:19]}: no frames in range", err=True)
             continue
-        path, res = run_derotation(chosen, epoch, opts, out_dir)
+        r = run_derotation(chosen, epoch, opts, out_dir, outputs=wanted)
+        for w in r.warnings:
+            typer.echo(f"{epoch.utc.isot[:19]}: warning: {w}", err=True)
+        res = r.result
         span = res.measurement.fit["span_min"]
         typer.echo(
-            f"{path.name}: {len(chosen)} frames over {span:.1f} min, "
+            f"{' + '.join(p.name for p in r.paths)}: {len(chosen)} frames over {span:.1f} min, "
             f"system {res.log['system']}, limb darkening k={res.log['limb_darkening_k']}"
         )
     typer.echo(f"output in {out_dir}")

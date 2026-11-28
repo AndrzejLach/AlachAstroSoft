@@ -32,6 +32,7 @@ class Preset:
     exclude_dirs: tuple[str, ...] = ("processed", "animation", "derotated", "logs", "derot-night")
     workers: int | None = None  # None: all cores but one
     postprocess: str | None = None  # recipe for the derotated images (e.g. "auto"); None: off
+    outputs: tuple[str, ...] = ("raw", "preview")  # raw: main (unsharpened); preview: _conv
     overwrite: bool = False
 
     def to_dict(self) -> dict[str, Any]:
