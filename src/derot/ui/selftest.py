@@ -66,6 +66,14 @@ def run(screenshot: Path | None = None) -> int:
             print(
                 f"night: {len(report.groups)} group(s), outputs {len(outs)}, errors {report.errors}"
             )
+            if ok:  # post-processing with the bundled palettes
+                from derot.core.postprocess.palette import builtin_palettes
+                from derot.core.postprocess.run import load_recipe, process_file
+
+                proc = process_file(Path(outs[0]), load_recipe("auto"))[0]
+                pals = sorted(builtin_palettes())
+                ok = proc.exists() and "jupiter" in pals
+                print(f"postprocess: {proc.name}, palettes {pals}")
         if screenshot is not None:
             from PySide6.QtWidgets import QApplication
 
