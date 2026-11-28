@@ -98,7 +98,10 @@ def read_ims(path: str | Path) -> WinJuposMeasurement:
         center_y=d(108) - 0.5,
         equatorial_radius=d(116),
         rotation_deg=math.degrees(d(124)),
-        mirrored=None,  # the candidate field (offset 144) is not confirmed yet
+        # Bytes 145-147: all 0xFF in measurements of the owner's (mirrored) stacks, all 0 in the
+        # non-mirrored derotated outputs (XML: MirroredInvertedImage False). Mirroring of the
+        # stacks is independently confirmed by the ephemeris (Titan's position, 2026-11-08).
+        mirrored=raw[145:148] != b"\x00\x00\x00",
         image_path=_ims_image_path(raw),
     )
 

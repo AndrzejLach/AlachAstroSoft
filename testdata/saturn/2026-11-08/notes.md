@@ -10,14 +10,15 @@ Files under `raw/` and `winjupos/` here are **symlinks** to that folder.
 - Observer location: 54.56° N, 18.54° E (rounded to 0.01°, which is plenty for planetary work).
   WinJUPOS used a placeholder (15.0° E, 50.0° N). For Saturn the topocentric difference is under 1″.
 - Optical train: telescope → ZWO ADC → barlow ≈ 1.5× → camera. **No diagonal.**
-- Image scale: nominal 1.5 × 2436 ≈ 3650 mm → ≈ 0.164″/px (native ≈ 0.246″/px). The real barlow factor
-  depends on spacing, so derive the true scale in Phase 1 from the exact Saturn diameter and R = 61.587 px.
-- Orientation: the optics should **not** mirror the image (two telescope mirrors + ADC prisms = even
-  number of reflections). The image is only rotated, by the camera angle; WinJUPOS measured −0.25°.
-  ⚠ Conflict: the derotated output shows the moon on the opposite side (E-W flipped), and the decoded
-  `.ims` flag at offset 144 differs between the stacks and the outputs. Either the WinJUPOS "mirrored" option
-  was ticked by mistake, or that field means something else. Resolve in Phase 1 by computing which moon this is
-  and its expected position angle. That fixes the true E-W handedness of the stacks.
+- Image scale (Phase 1): Saturn's equatorial diameter at 20:45 UT is 19.281″; with WinJUPOS'
+  R = 61.587 px this gives **0.1565″/px**, i.e. an effective focal length ≈ 3820 mm, barlow ≈ **1.57×**.
+- Orientation (resolved, Phase 1): the stacks are **mirrored E-W** (north up, east right). Proof:
+  Titan is predicted 32.6″ E / 20.7″ N of Saturn and sits upper-right in the stacks; the ring
+  shadow side agrees. The optics alone cannot mirror, so the flip happens in software (ASICap flip
+  setting? PIPP/AS!3 row order?). WinJUPOS measured the stacks with "mirrored" on, so its outputs
+  are the correct sky view. See `out/compare/phase1_orientation_check.png`.
+- Rotation (open, Phase 2): rings are level in the stacks, so Saturn's axis is ~vertical and celestial
+  north is ~3.5–4° from image-up (P = 3.44°). WinJUPOS stored −0.25°.
 - Original SER captures: OPEN. Location unknown. ASICap SER files should carry per-frame timestamps.
 
 ## Pipeline (inferred from file names)

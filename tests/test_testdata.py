@@ -77,6 +77,7 @@ def test_ims_and_xml_agree() -> None:
         assert b.equatorial_radius == pytest.approx(a.equatorial_radius, abs=0.05)
         assert b.rotation_deg == pytest.approx(a.rotation_deg, abs=1e-3)
         assert (b.geo_lon_deg, b.geo_lat_deg) == (a.geo_lon_deg, a.geo_lat_deg)
+        assert b.mirrored is a.mirrored is False
         assert a.body == "Saturn"
 
 
@@ -95,6 +96,7 @@ def test_stack_measurements_match_notes() -> None:
     assert m.center_y + 0.5 == pytest.approx(240.36, abs=0.01)
     assert m.equatorial_radius == pytest.approx(61.587, abs=1e-3)
     assert m.rotation_deg == pytest.approx(-0.250, abs=1e-3)
+    assert all(read_ims(p).mirrored for p in stack_ims)  # stacks are E-W mirrored
     assert m.image_path is not None and m.image_path.endswith(
         "2044_8-Saturn_pipp_lapl6_ap42_conv.tif"
     )

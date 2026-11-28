@@ -115,6 +115,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Lint/format: `uv run ruff check . && uv run ruff format .`
 - CLI: `uv run derot --help`
   - `uv run derot info <files|folders> [-r]` — size, bit depth, frames, UTC time and its source
+  - `uv run derot kernels download` — DE440s + 1990–2040 moon kernels (~110 MB, outside the repo)
+  - `uv run derot ephem saturn --time 2026-11-08T20:45:50 [--moons] [--site lat,lon] [-f csv]`
+  - `uv run derot ephem --files <folder>` — geometry at each file's capture time
+- Refresh Horizons fixtures (rarely): `uv run python scripts/fetch_horizons.py`
 - UI: `uv run derot-ui`
 
 ## Working agreements for Claude
@@ -127,7 +131,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 
 ## Status
 - [x] Phase 0 — Groundwork (2026-11-28; SER reader validated on synthetic files only — real ASICap SER still needed, see docs/validation/phase-0.md)
-- [ ] Phase 1 — Ephemerides
+- [x] Phase 1 — Ephemerides (2026-11-28; all planets match Horizons far inside tolerance, see docs/validation/phase-1.md)
 - [ ] Phase 2 — Image measurement
 - [ ] Phase 3 — Image derotation
 - [ ] Phase 4 — Video measurement & derotation
@@ -141,3 +145,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   against XML exports (docs/formats/winjupos-ims.md). Never written.
 - 2026-11-28: Large test files live outside the repo and are symlinked into `testdata/` (git-ignored);
   only notes.md and the small .ims/.ims.xml files are committed.
+- 2026-11-28: Ephemeris conventions follow JPL Horizons (sub-observer point without aberration,
+  P from true-of-date north, De/Ds reported planetocentric with planetographic alongside).
+- 2026-11-28: Satellite kernels are 1990–2040 excerpts; extend the range in kernels.py if needed.
+- 2026-11-28: Owner's stacks are E-W mirrored (software flip somewhere in the chain); measurement
+  must support the mirror flag, and WinJUPOS outputs are the true sky view.
