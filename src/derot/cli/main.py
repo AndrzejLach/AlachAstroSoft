@@ -16,6 +16,13 @@ app = typer.Typer(help="Planetary ephemerides, measurement and derotation.", no_
 MEDIA_SUFFIXES = IMAGE_SUFFIXES | {".ser"}
 
 
+def _register() -> None:
+    from derot.cli.ephem import ephem, kernels_app
+
+    app.command()(ephem)
+    app.add_typer(kernels_app, name="kernels")
+
+
 @app.callback()
 def _main() -> None:
     """Planetary ephemerides, measurement and derotation."""
@@ -68,6 +75,8 @@ def info(
     if errors:
         raise typer.Exit(2)
 
+
+_register()
 
 if __name__ == "__main__":
     app()
