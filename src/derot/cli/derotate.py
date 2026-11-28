@@ -65,6 +65,29 @@ def derotate_cmd(
             help="raw (main, from unsharpened stacks), preview (from _conv stacks) or raw,preview"
         ),
     ] = "raw,preview",
+    rolling: Annotated[
+        int | None,
+        typer.Option(
+            help="Animation series: derotate every N consecutive frames (1-N, 2-N+1, ...)"
+        ),
+    ] = None,
+    step: Annotated[int, typer.Option(help="Rolling: move the batch by this many frames")] = 1,
+    recipe: Annotated[
+        str | None,
+        typer.Option(help="Rolling: post-process each image with this recipe (e.g. auto)"),
+    ] = None,
+    animate: Annotated[
+        str | None,
+        typer.Option(help="Rolling: animation of the processed images: apng, gif, webp"),
+    ] = None,
+    fps: Annotated[float, typer.Option(help="Rolling: animation frames per second")] = 8.0,
+    align_rgb: Annotated[
+        bool,
+        typer.Option(
+            "--align-rgb/--no-align-rgb",
+            help="Align red and blue to green in every stack before derotating (dispersion)",
+        ),
+    ] = True,
     preset: Annotated[
         str | None,
         typer.Option(help="'recommended': use the session's recommended preset (derot recommend)"),
@@ -135,7 +158,7 @@ def derotate_cmd(
         raise typer.Exit(1)
     if len({mi.meas.image_size for mi in images}) > 1:
         typer.echo("Note: images of different sizes; each keeps its own measurement.", err=True)
-    opts = DerotateOptions(view=view)
+    opts = DerotateOptions(view=view, align_rgb=align_rgb)
     if system:
         planet = images[0].meas.target
         match = [s for s in default_systems(planet) if s.name.upper() == system.upper()]
@@ -145,6 +168,9 @@ def derotate_cmd(
         opts.system = match[0]
     win = parse_step(window).sec / 60.0 if window else None
     out_dir = out or (images[0].path.parent / "derotated")
+    if rolling is not None:
+        _rolling(images, rolling, step, opts, out_dir, wanted, recipe, animate, fps)
+        return
 
     if every:
         if win is None:
@@ -168,3 +194,50 @@ def derotate_cmd(
             f"system {res.log['system']}, limb darkening k={res.log['limb_darkening_k']}"
         )
     typer.echo(f"output in {out_dir}")
+
+
+def _rolling(
+    images: list,  # type: ignore[type-arg]
+    size: int,
+    step: int,
+    opts: DerotateOptions,
+    out_dir: Path,
+    wanted: tuple[str, ...],
+    recipe: str | None,
+    animate: str | None,
+    fps: float,
+) -> None:
+    from derot.core.derotate.session import ANIMATION_FORMATS, run_rolling
+    from derot.core.postprocess.run import load_recipe
+
+    formats = tuple(x.strip().lower() for x in (animate or "").split(",") if x.strip())
+    bad = [f for f in formats if f not in ANIMATION_FORMATS]
+    if bad:
+        typer.echo(f"--animate takes {', '.join(ANIMATION_FORMATS)}", err=True)
+        raise typer.Exit(1)
+    if formats and recipe is None:
+        recipe = "auto"
+        typer.echo("animations are made from processed images: using recipe 'auto'", err=True)
+    try:
+        r = run_rolling(
+            images,
+            size,
+            step,
+            opts,
+            out_dir,
+            wanted,
+            load_recipe(recipe) if recipe else None,
+            formats,
+            fps,
+            progress=lambda t: typer.echo(t, err=True),
+        )
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    for w in r.warnings:
+        typer.echo(f"warning: {w}", err=True)
+    typer.echo(f"{len(r.derotated)} derotated images in {r.folder}")
+    if r.processed:
+        typer.echo(f"{len(r.processed)} processed")
+    for a in r.animations:
+        typer.echo(f"animation: {a}")

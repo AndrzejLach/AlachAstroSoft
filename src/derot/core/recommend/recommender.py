@@ -342,6 +342,20 @@ class RuleRecommender:
                 f"(max {max(alts):.0f}°): expect colour dispersion — is an ADC / RGB "
                 "alignment applied?"
             )
+        spreads = [st.rgb_spread_px for st in stacks if st.rgb_spread_px is not None]
+        if spreads and max(spreads) > float(wr["rgb_spread_px"]):
+            warnings.append(
+                f"Colour dispersion up to {max(spreads):.1f} px between red and blue "
+                f"(limit {wr['rgb_spread_px']} px) — is the ADC set? Each stack's channels are "
+                "aligned before derotation"
+            )
+        judged = [st.rgb_along_vertical for st in stacks if st.rgb_along_vertical is not None]
+        off = sum(1 for v in judged if v is False)
+        if judged and off / len(judged) > float(wr["rgb_off_vertical_share"]):
+            warnings.append(
+                f"Red/blue shift is not toward the zenith in {off} of {len(judged)} stacks — "
+                "an ADC set too strong, or check the image orientation"
+            )
         for g in analysis.summary.gaps:
             if float(g["minutes"]) >= float(wr["min_gap_min"]):
                 warnings.append(

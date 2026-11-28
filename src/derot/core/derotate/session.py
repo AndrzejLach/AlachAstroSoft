@@ -136,8 +136,13 @@ def apply_selection(images: list[MeasuredImage], sel: FrameSelection) -> None:
         or (mi.meas.fit.get("sharpness_v") != METRIC_VERSION and mi.measured_path.exists())
     ]
     for mi in missing:
-        mi.meas.fit["sharpness_raw"] = sharpness(read_image(mi.measured_path).data, mi.meas)
+        data = read_image(mi.measured_path).data
+        mi.meas.fit["sharpness_raw"] = sharpness(data, mi.meas)
         mi.meas.fit["sharpness_v"] = METRIC_VERSION
+        if "rgb_shift" not in mi.meas.fit:
+            from derot.core.measure.batch import store_rgb_shift
+
+            store_rgb_shift(mi.meas, data)
     best = max((float(mi.meas.fit["sharpness_raw"]) for mi in images), default=0.0)
     for mi in images:
         rel = float(mi.meas.fit["sharpness_raw"]) / best if best > 0 else 0.0
@@ -346,8 +351,46 @@ def derotate_outputs(
     measurements, reference frame, weights, moons and rings, limb darkening and brightness
     gains (fitted on the raw stacks). No sharpening happens here; the preview is sharp only
     because its inputs are."""
-    load = load or (lambda p: read_image(p).data)
+    base_load = load or (lambda p: read_image(p).data)
     out = Derotated()
+    shifts_used: dict[str, list[list[float]]] = {}
+
+    def shifts_for(mi: MeasuredImage) -> list[list[float]] | None:
+        sh = mi.meas.fit.get("rgb_shift")
+        if sh is None:  # older sidecars: measure on the measured (sharpened) image now
+            from derot.core.measure.batch import store_rgb_shift
+
+            store_rgb_shift(mi.meas, base_load(mi.measured_path))
+            sh = mi.meas.fit.get("rgb_shift")
+        return [list(map(float, s)) for s in sh] if sh else None
+
+    smooth: dict[str, list[list[float]] | None] = {}
+
+    def smoothed_for(mi: MeasuredImage) -> list[list[float]] | None:
+        """Running median over the chosen frames: dispersion changes slowly, one soft
+        frame's own measurement can be off by pixels."""
+        if not smooth:
+            from derot.core.analysis.rgb import running_median_shifts
+
+            t0 = chosen[0].meas.time
+            vals = running_median_shifts(
+                [float((c.meas.time - t0).sec) for c in chosen], [shifts_for(c) for c in chosen]
+            )
+            smooth.update({c.tag: v for c, v in zip(chosen, vals, strict=True)})
+        return smooth.get(mi.tag)
+
+    def load_for(mi: MeasuredImage, path: Path) -> Any:
+        data = base_load(path)
+        if not opts.align_rgb or data.ndim != 3:
+            return data
+        sh = smoothed_for(mi)
+        if not sh:
+            return data
+        from derot.core.postprocess.ops import align_stack
+
+        shifts_used[mi.tag] = sh
+        return align_stack(data, sh)
+
     want_raw, want_prev = "raw" in outputs, "preview" in outputs
     raws = [mi for mi in chosen if mi.raw is not None]
     convs = [mi for mi in chosen if mi.conv is not None]
@@ -375,8 +418,8 @@ def derotate_outputs(
             [mi.path.name for mi in items],
         )
 
-    raw_data = [load(mi.raw) for mi in raws if mi.raw is not None] if want_raw else []
-    conv_data = [load(mi.conv) for mi in convs if mi.conv is not None] if want_prev else []
+    raw_data = [load_for(mi, mi.raw) for mi in raws if mi.raw is not None] if want_raw else []
+    conv_data = [load_for(mi, mi.conv) for mi in convs if mi.conv is not None] if want_prev else []
     calib: Calibration | None = None
     plan: DerotationPlan | None = None
     if want_raw:
@@ -388,6 +431,9 @@ def derotate_outputs(
             plan, calib = plan_for(convs, conv_data), None
         out.results["preview"], _ = render(plan, conv_data, calib)
         out.like["preview"] = conv_data[0]
+    for res in out.results.values():
+        res.log["rgb_aligned"] = bool(opts.align_rgb)
+        res.log["rgb_shifts"] = shifts_used
     return out
 
 
@@ -416,3 +462,154 @@ def run_derotation(
         write_png(out.preview)
         out.preview_result = d.results["preview"]
     return out
+
+
+# --- rolling batches (animations) -----------------------------------------------------------------
+
+ANIMATION_FORMATS = ("apng", "gif", "webp")
+
+
+def rolling_batches(
+    images: list[MeasuredImage], size: int, step: int = 1
+) -> list[list[MeasuredImage]]:
+    """Consecutive batches of the selected frames in time order: with size 5 and step 1,
+    frames 1-5, 2-6, 3-7, ... Frames left out (unticked or by the rules) are skipped, so the
+    sequence stays continuous. Fewer selected frames than ``size``: one batch of all of them."""
+    if size < 2:
+        raise ValueError("a batch needs at least 2 frames")
+    if step < 1:
+        raise ValueError("step must be at least 1")
+    sel = sorted((mi for mi in images if mi.selected), key=lambda mi: mi.meas.time.jd)
+    if not sel:
+        return []
+    if len(sel) <= size:
+        return [sel]
+    return [sel[i : i + size] for i in range(0, len(sel) - size + 1, step)]
+
+
+def batch_epoch(batch: list[MeasuredImage]) -> Time:
+    """Reference time of a batch: its middle frame's time (an even batch: halfway between the
+    two middle frames)."""
+    n = len(batch)
+    if n % 2:
+        return batch[n // 2].meas.time
+    a, b = batch[n // 2 - 1].meas.time, batch[n // 2].meas.time
+    return a + (b - a) * 0.5
+
+
+@dataclass
+class RollingResult:
+    folder: Path
+    derotated: list[DerotationOutputs] = field(default_factory=list)
+    processed: list[Path] = field(default_factory=list)
+    frames: list[Path] = field(default_factory=list)  # numbered 8-bit PNGs of processed images
+    animations: list[Path] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+def rolling_folder(out_root: Path, size: int, step: int) -> Path:
+    return out_root / (f"rolling-N{size}" + (f"-s{step}" if step > 1 else ""))
+
+
+def write_animation(frames: list[Path], path: Path, fps: float) -> Path:
+    """APNG, GIF or WebP (from the extension) with OpenCV - no extra libraries."""
+    import cv2
+
+    anim = cv2.Animation()
+    imgs = [cv2.imread(str(f), cv2.IMREAD_COLOR) for f in frames]
+    if any(im is None for im in imgs):
+        raise OSError("could not read an animation frame")
+    anim.frames = [im for im in imgs if im is not None]
+    anim.durations = [max(10, round(1000.0 / fps))] * len(frames)
+    anim.loop_count = 0
+    if not cv2.imwriteanimation(str(path), anim):
+        raise OSError(f"could not write {path.name}")
+    return path
+
+
+def run_rolling(
+    images: list[MeasuredImage],
+    size: int,
+    step: int,
+    opts: DerotateOptions,
+    out_root: Path,
+    outputs: tuple[str, ...] = OUTPUTS,
+    recipe: Any = None,
+    animate: tuple[str, ...] = (),
+    fps: float = 8.0,
+    progress: Callable[[str], None] | None = None,
+    cancel: Any = None,
+    load: Callable[[Path], Any] | None = None,
+) -> RollingResult:
+    """Derotate every rolling batch (raw + preview as usual). With a recipe, process each
+    result (the raw one, else the preview) and, if asked, make animations of the processed
+    images: animations are made only from processed frames."""
+    import cv2
+    import tifffile
+
+    bad = [f for f in animate if f not in ANIMATION_FORMATS]
+    if bad:
+        raise ValueError(f"animation formats: {', '.join(ANIMATION_FORMATS)} (not {bad})")
+    if animate and recipe is None:
+        raise ValueError("animations are made from processed frames: give a recipe")
+    batches = rolling_batches(images, size, step)
+    folder = rolling_folder(out_root, size, step)
+    res = RollingResult(folder)
+    if not batches:
+        res.warnings.append("no selected frames")
+        return res
+    if len(batches) == 1 and len(batches[0]) < size:
+        res.warnings.append(
+            f"only {len(batches[0])} selected frames (batch size {size}): one image of all"
+        )
+    cache: dict[Path, Any] = {}
+    reader = load or (lambda p: read_image(p).data)
+
+    def cached(p: Path) -> Any:  # consecutive batches share size-1 frames: read each once
+        if p not in cache:
+            cache[p] = reader(p)
+        return cache[p]
+
+    for k, batch in enumerate(batches):
+        if cancel is not None and cancel.is_set():
+            res.warnings.append("cancelled")
+            break
+        keep = {p for mi in batch for p in (mi.raw, mi.conv) if p is not None}
+        for p in [p for p in cache if p not in keep]:
+            del cache[p]  # frames behind the window are not needed again
+        r = run_derotation(batch, batch_epoch(batch), opts, folder, outputs=outputs, load=cached)
+        res.derotated.append(r)
+        for w in r.warnings:
+            if w not in res.warnings:
+                res.warnings.append(w)
+        if progress:
+            progress(f"[{k + 1}/{len(batches)}] {batch[0].tag}..{batch[-1].tag} -> {r.path.name}")
+    if recipe is not None:
+        from derot.core.postprocess.run import process_file
+
+        anim_dir = folder / "animation"
+        if animate:
+            anim_dir.mkdir(parents=True, exist_ok=True)
+        for i, r in enumerate(res.derotated):
+            src = r.main or r.preview
+            if src is None:
+                continue
+            proc = process_file(src, recipe)[0]
+            res.processed.append(proc)
+            if animate:
+                data = tifffile.imread(proc)
+                eight = (data >> 8).astype("uint8") if data.dtype != "uint8" else data
+                if eight.ndim == 3:
+                    eight = eight[..., ::-1]
+                fp = anim_dir / f"frame_{i + 1:04d}.png"
+                cv2.imwrite(str(fp), eight)
+                res.frames.append(fp)
+            if progress:
+                progress(f"processed {i + 1}/{len(res.derotated)}")
+        for fmt in animate:
+            if len(res.frames) >= 2:
+                name = f"{folder.name}.{fmt}"
+                res.animations.append(write_animation(res.frames, folder / name, fps))
+        if animate and len(res.frames) < 2:
+            res.warnings.append("an animation needs at least 2 images")
+    return res

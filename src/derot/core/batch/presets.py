@@ -20,7 +20,7 @@ class Preset:
     description: str = "A derotated image every 2 min from a 20-min window (animations)"
     measure: bool = True
     derotate: bool = True
-    mode: str = "series"  # series | mid | count
+    mode: str = "series"  # series | mid | count | rolling
     window_min: float = 20.0
     every_min: float = 2.0
     count: int = 8  # mode = count: the N frames nearest mid-session
@@ -37,6 +37,11 @@ class Preset:
     reference: str | None = None  # ISO UTC or HH:MM[:SS]; None: from mode
     exclude: tuple[str, ...] = ()  # frame tags left out
     weights: dict[str, float] = field(default_factory=dict)  # frame tag -> stacking weight
+    align_rgb: bool = True  # align R/B to G in every stack before derotation
+    batch_size: int = 5  # mode = rolling: frames per image (1-5, 2-6, ...)
+    batch_step: int = 1  # mode = rolling: move the batch by this many frames
+    animate: tuple[str, ...] = ()  # rolling: apng / gif / webp of the processed images
+    fps: float = 8.0
     fit_mode: str = "auto"  # auto | standard | phase-aware | robust | phase-aware+robust
     moons: bool | None = None  # moon correction (None: engine default = on)
     rings: bool | None = None  # Saturn ring handling (None: on for Saturn)
@@ -51,6 +56,20 @@ BUILTIN: dict[str, Preset] = {
         name="recommended",
         mode="mid",
         description="Per session: the recommender's stacks, weights, reference time and window",
+    ),
+    "rolling-5": Preset(
+        name="rolling-5",
+        mode="rolling",
+        batch_size=5,
+        description="Animation frames: every 5 consecutive stacks (1-5, 2-6, ...), raw + preview",
+    ),
+    "rolling-5-anim": Preset(
+        name="rolling-5-anim",
+        mode="rolling",
+        batch_size=5,
+        postprocess="auto",
+        animate=("apng", "gif", "webp"),
+        description="Rolling 5 + auto post-processing + APNG/GIF/WebP animations",
     ),
     "series-20m": Preset(),
     "single-mid": Preset(
@@ -84,12 +103,14 @@ def _coerce(raw: dict[str, Any], base: Preset) -> Preset:
     if unknown:
         raise ValueError(f"unknown preset keys: {', '.join(sorted(unknown))}")
     vals = dict(raw)
-    for k in ("formats", "exclude_dirs", "outputs", "exclude"):
+    for k in ("formats", "exclude_dirs", "outputs", "exclude", "animate"):
         if k in vals:
             vals[k] = tuple(vals[k])
     p = replace(base, **vals)
-    if p.mode not in ("series", "mid", "count"):
-        raise ValueError(f"mode must be series, mid or count, not {p.mode!r}")
+    if p.mode not in ("series", "mid", "count", "rolling"):
+        raise ValueError(f"mode must be series, mid, count or rolling, not {p.mode!r}")
+    if not set(p.animate) <= {"apng", "gif", "webp"}:
+        raise ValueError("animate may contain apng, gif and webp")
     if not set(p.formats) <= {"tif", "png"}:
         raise ValueError("formats may contain tif and png")
     return p

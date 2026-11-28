@@ -298,7 +298,7 @@ def process_night(
                 entry["left_out"] = [f"{mi.tag}: {mi.why}" for mi in images if not mi.selected]
                 if len(images) >= 2:
                     out_dir = g.folder / "derotated"
-                    opts = DerotateOptions(view=preset.view)
+                    opts = DerotateOptions(view=preset.view, align_rgb=preset.align_rgb)
                     if preset.system:
                         opts.system = next(
                             (
@@ -308,6 +308,9 @@ def process_night(
                             ),
                             None,
                         )
+                    if preset.mode == "rolling":
+                        _night_rolling(g, images, preset, opts, out_dir, entry, say, cancel)
+                        raise _GroupDone
                     epochs = (
                         [
                             (
@@ -374,6 +377,8 @@ def process_night(
                             text=f"[{ei + 1}/{len(epochs)}] "
                             f"{' + '.join(p_.name for p_ in produced)} ({len(chosen)} frames)",
                         )
+        except _GroupDone:
+            pass
         except Exception as exc:  # one bad group never stops the night
             report.errors.append(f"{g.key}: {exc}")
             say(kind="error", group=g.key, text=str(exc))
@@ -383,6 +388,45 @@ def process_night(
     _write_report(report)
     say(kind="done", report=report.__dict__ | {"night": str(report.night)})
     return report
+
+
+class _GroupDone(Exception):
+    pass
+
+
+def _night_rolling(
+    g: Group,
+    images: list[MeasuredImage],
+    preset: Preset,
+    opts: DerotateOptions,
+    out_dir: Path,
+    entry: dict[str, Any],
+    say: Callable[..., None],
+    cancel: threading.Event | None,
+) -> None:
+    from derot.core.derotate.session import run_rolling
+    from derot.core.postprocess.run import load_recipe
+
+    recipe = preset.postprocess or ("auto" if preset.animate else None)
+    say(kind="step", group=g.key, step="rolling", n=len(images), index=0, total=1)
+    r = run_rolling(
+        images,
+        preset.batch_size,
+        preset.batch_step,
+        opts,
+        out_dir,
+        preset.outputs,
+        load_recipe(recipe) if recipe else None,
+        preset.animate,
+        preset.fps,
+        progress=lambda t: say(kind="progress", group=g.key, text=t),
+        cancel=cancel,
+    )
+    entry["outputs"] += [str(p) for d in r.derotated for p in d.paths]
+    entry["processed"] = [str(p) for p in r.processed]
+    entry["animations"] = [str(p) for p in r.animations]
+    for w in r.warnings:
+        entry.setdefault("warnings", []).append(w)
 
 
 def _write_report(report: NightReport) -> None:

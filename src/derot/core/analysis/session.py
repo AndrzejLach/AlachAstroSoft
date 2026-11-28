@@ -27,6 +27,7 @@ from derot.core.analysis.metrics import (
     image_metrics,
     quick_disc,
 )
+from derot.core.analysis.rgb import dispersion_check, running_median_shifts
 from derot.core.ephem.bodies import Planet
 from derot.core.ephem.geometry import planet_geometry
 from derot.core.ephem.table import guess_planet
@@ -60,6 +61,10 @@ class StackAnalysis:
     arcsec_per_px: float | None
     position_source: str  # measurement | quick
     sky: SkyContext
+    rgb_shift: list[list[float]] | None = None  # R and B vs G (dx, dy), px, session-smoothed
+    rgb_shift_measured: list[list[float]] | None = None  # this frame alone (can be noisy)
+    rgb_spread_px: float | None = None  # |B - R|
+    rgb_along_vertical: bool | None = None  # spread toward the zenith, as dispersion must be
 
     @property
     def time(self) -> Time:
@@ -290,7 +295,7 @@ def analyse_session(
             "no observer location (derot.toml [site] or notes.md): altitude rules skipped"
         )
 
-    def work(pr: StackPair) -> tuple[StackPair, Measurement | None, Any, ImageMetrics, Any]:
+    def work(pr: StackPair) -> tuple[StackPair, Measurement | None, Any, ImageMetrics, Any, Any]:
         m = _measurement(pr)
         sharp = read_image(pr.measure_path).data
         raw = read_image(pr.raw).data if pr.raw is not None and pr.conv is not None else sharp
@@ -300,7 +305,14 @@ def analyse_session(
         else:
             g = planet_geometry(pl, ts.time) if pl is not None else None
             d = quick_disc(sharp, pl, g.apparent_flattening if g else 0.0)
-        return pr, m, ts, image_metrics(sharp, raw, d), d
+        shifts = None
+        if sharp.ndim == 3:
+            from derot.core.postprocess import ops
+
+            img, _ = ops.to_float(sharp)
+            sh = ops.rgb_shifts(img, ops.planet_mask(img, m))
+            shifts = [[round(v, 3) for v in sh["r"]], [round(v, 3) for v in sh["b"]]]
+        return pr, m, ts, image_metrics(sharp, raw, d), d, shifts
 
     rows = []
     with ThreadPoolExecutor(max_workers=workers or 8) as ex:
@@ -311,8 +323,13 @@ def analyse_session(
     rows.sort(key=lambda r: r[2].time.jd)
     best = max((r[3].sharpness_abs for r in rows), default=0.0)
     stacks: list[StackAnalysis] = []
-    for pr, _m, ts, im, d in rows:
+    t_first = rows[0][2].time
+    smoothed = running_median_shifts(
+        [float((r[2].time - t_first).sec) for r in rows], [r[5] for r in rows]
+    )
+    for (pr, m, ts, im, d, measured), shifts in zip(rows, smoothed, strict=True):
         sky = sky_context(pl, ts.time, site)
+        disp = dispersion_check(shifts, m, sky.parallactic_deg) if shifts is not None else None
         stacks.append(
             StackAnalysis(
                 file=pr.primary.name,
@@ -334,6 +351,10 @@ def analyse_session(
                 else None,
                 position_source=d.source,
                 sky=sky,
+                rgb_shift=shifts,
+                rgb_shift_measured=measured,
+                rgb_spread_px=disp["spread_px"] if disp else None,
+                rgb_along_vertical=disp["along_vertical"] if disp else None,
             )
         )
     t0 = stacks[0].time

@@ -73,6 +73,7 @@ class SkyContext:
     cm_deg: dict[str, float]
     ring_tilt_deg: float | None
     moons: list[MoonState] = field(default_factory=list)
+    parallactic_deg: float | None = None
 
     @property
     def moon_on_disc(self) -> bool:
@@ -87,6 +88,16 @@ def airmass(alt_deg: float) -> float | None:
     if alt_deg <= 0:
         return None
     return float(1.0 / (math.sin(math.radians(alt_deg)) + 0.50572 * (alt_deg + 6.07995) ** -1.6364))
+
+
+def parallactic_angle(ra_deg: float, dec_deg: float, time: Time, site: Site) -> float:
+    """Position angle (deg, from north through east) of the direction to the zenith at the
+    object: atmospheric dispersion spreads colours along it (blue toward the zenith)."""
+    gast_h = float(timescale().from_astropy(time).gast)
+    ha = math.radians((gast_h * 15.0 + site.lon_deg - ra_deg) % 360.0)
+    lat, dec = math.radians(site.lat_deg), math.radians(dec_deg)
+    q = math.atan2(math.sin(ha), math.tan(lat) * math.cos(dec) - math.sin(dec) * math.cos(ha))
+    return math.degrees(q)
 
 
 def alt_az(ra_deg: float, dec_deg: float, time: Time, site: Site) -> tuple[float, float]:
@@ -105,10 +116,11 @@ def alt_az(ra_deg: float, dec_deg: float, time: Time, site: Site) -> tuple[float
 
 def sky_context(planet: Planet, time: Time, site: Site | None) -> SkyContext:
     g = planet_geometry(planet, time, site)
-    alt = az = am = None
+    alt = az = am = q = None
     if site is not None:
         alt, az = alt_az(g.ra_deg, g.dec_deg, time, site)
         am = airmass(alt)
+        q = round(parallactic_angle(g.ra_deg, g.dec_deg, time, site), 2)
     ring = None
     if planet is Planet.SATURN:
         from derot.core.ephem.rings import saturn_rings
@@ -133,4 +145,5 @@ def sky_context(planet: Planet, time: Time, site: Site | None) -> SkyContext:
         cm_deg={k: round(v, 2) for k, v in g.cm_deg.items()},
         ring_tilt_deg=ring,
         moons=moons,
+        parallactic_deg=q,
     )

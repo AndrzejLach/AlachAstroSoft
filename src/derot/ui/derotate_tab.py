@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSlider,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -42,7 +43,7 @@ from derot.core.derotate.session import (
 )
 from derot.core.ephem.rotation import default_systems
 from derot.core.io.images import read_image
-from derot.core.measure.review import to_display, to_display_moons
+from derot.core.measure.review import to_display, to_display_edges, to_display_moons
 from derot.ui.session_chart import SessionChart
 from derot.ui.theme import current_tokens
 from derot.ui.worker import start_job
@@ -92,6 +93,11 @@ class DerotateWidget(QWidget):
         self.moons = QCheckBox("Moons")
         self.moons.setToolTip("Brighten faint moons in the view; the planet is left as is")
         self.moons.toggled.connect(lambda _on: self._reshow())
+        self.edges = QCheckBox("RGB edges")
+        self.edges.setToolTip(
+            "Each colour channel's edges in its own colour: white = aligned, fringes = shift"
+        )
+        self.edges.toggled.connect(lambda _on: self._reshow())
         self._shown: tuple[Any, Any, bool] | None = None
         preview = QPushButton("Preview")
         preview.setDefault(True)
@@ -113,13 +119,41 @@ class DerotateWidget(QWidget):
         form.addRow("System", self.system)
         form.addRow("View", self.view)
         form.addRow("Outputs", self.outputs)
+        self.batch = QSpinBox()
+        self.batch.setRange(2, 60)
+        self.batch.setValue(5)
+        self.batch.setPrefix("batch ")
+        self.batch.setToolTip("Rolling: each image from N consecutive frames (1-N, 2-N+1, ...)")
+        self.batch_step = QSpinBox()
+        self.batch_step.setRange(1, 30)
+        self.batch_step.setPrefix("step ")
+        self.anim = QComboBox()
+        self.anim.addItem("No animation", ())
+        self.anim.addItem("APNG", ("apng",))
+        self.anim.addItem("GIF", ("gif",))
+        self.anim.addItem("WebP", ("webp",))
+        self.anim.addItem("APNG + GIF + WebP", ("apng", "gif", "webp"))
+        self.anim.setToolTip("Animations are made from processed images (recipe auto)")
+        rolling_btn = QPushButton("Save rolling")
+        rolling_btn.setToolTip(
+            "Derotate every batch of consecutive selected frames, for an animation"
+        )
+        rolling_btn.clicked.connect(self.save_rolling)
+        rrow = QHBoxLayout()
+        rrow.addWidget(self.batch)
+        rrow.addWidget(self.batch_step)
+        rrow.addWidget(self.anim, 1)
+        form.addRow("Rolling", rrow)
+        form.addRow("", rolling_btn)
         row = QHBoxLayout()
         for b in (preview, save, series):
             row.addWidget(b)
         form.addRow(row)
         form.addRow(self.status)
-        self.frames = QTableWidget(0, 5)
-        self.frames.setHorizontalHeaderLabels(["Use", "Frame (UT)", "Score", "Fit", "Stacks"])
+        self.frames = QTableWidget(0, 6)
+        self.frames.setHorizontalHeaderLabels(
+            ["Use", "Frame (UT)", "Score", "Fit", "RGB", "Stacks"]
+        )
         self.frames.verticalHeader().setVisible(False)
         self.frames.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.frames.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -158,6 +192,7 @@ class DerotateWidget(QWidget):
         right = QVBoxLayout()
         bar = QHBoxLayout()
         bar.addWidget(zoom_bar(self.viewer), 1)
+        bar.addWidget(self.edges)
         bar.addWidget(self.moons)
         bar.addWidget(self.show_raw)
         right.addLayout(bar)
@@ -439,11 +474,22 @@ class DerotateWidget(QWidget):
             )
             q = mi.meas.quality
             self.frames.setItem(r, 3, QTableWidgetItem("—" if q is None else f"{q:.2f}"))
+            sh = mi.meas.fit.get("rgb_shift")
+            spread = (
+                ((sh[1][0] - sh[0][0]) ** 2 + (sh[1][1] - sh[0][1]) ** 2) ** 0.5 if sh else None
+            )
+            rgb = QTableWidgetItem("—" if spread is None else f"{spread:.1f}")
+            if sh:
+                rgb.setToolTip(
+                    f"red {sh[0][0]:+.2f}, {sh[0][1]:+.2f} px · blue {sh[1][0]:+.2f}, "
+                    f"{sh[1][1]:+.2f} px (vs green; aligned before derotation)"
+                )
+            self.frames.setItem(r, 4, rgb)
             badge = QTableWidgetItem(mi.badge)
             badge.setToolTip(
                 "\n".join(f"{k}: {p.name}" for k, p in (("raw", mi.raw), ("conv", mi.conv)) if p)
             )
-            self.frames.setItem(r, 4, badge)
+            self.frames.setItem(r, 5, badge)
         self.frames.resizeColumnsToContents()
         self._filling = False
         if self.analysis is not None:
@@ -606,6 +652,55 @@ class DerotateWidget(QWidget):
 
         self._run(work, done)
 
+    def save_rolling(self) -> None:
+        if not self.images or self.folder is None:
+            return
+        from derot.core.derotate.session import run_rolling
+        from derot.core.postprocess.run import load_recipe
+
+        opts, outs = self.options(), self.outputs.currentData()
+        size, step, formats = self.batch.value(), self.batch_step.value(), self.anim.currentData()
+        out = self.folder / "derotated"
+        images = list(self.images)
+        recipe = load_recipe("auto") if formats else None
+
+        def work(progress: Any) -> Any:
+            return run_rolling(
+                images,
+                size,
+                step,
+                opts,
+                out,
+                outs,
+                recipe,
+                formats,
+                progress=progress,
+                load=self._load,
+            )
+
+        def done(r: Any) -> None:
+            paths = [p for d in r.derotated for p in d.paths]
+            self._saved(paths)
+            if r.derotated:
+                last = r.derotated[-1]
+                d = Derotated(warnings=r.warnings)
+                if last.main_result is not None:
+                    d.results["raw"] = last.main_result
+                if last.preview_result is not None:
+                    d.results["preview"] = last.preview_result
+                self._set_result(d)
+            self.status.setText(
+                f"{len(r.derotated)} rolling images (batch {size}, step {step}) in {r.folder}"
+                + (
+                    f" · animations: {', '.join(a.name for a in r.animations)}"
+                    if r.animations
+                    else ""
+                )
+                + "".join(f"\n⚠ {w}" for w in r.warnings)
+            )
+
+        self._run(work, done)
+
     def _saved(self, paths: list[Path]) -> None:
         """A result exists: log the final choice and let it be rated."""
         self._last_outputs = list(paths)
@@ -634,7 +729,12 @@ class DerotateWidget(QWidget):
     def show_array(self, img: Any, meas: Any = None, outline: bool = False) -> None:
         self._shown = (img, meas, outline)
         arr = np.asarray(img)
-        disp = to_display_moons(arr, meas) if self.moons.isChecked() else to_display(arr)
+        if self.edges.isChecked():
+            disp = to_display_edges(arr)
+        elif self.moons.isChecked():
+            disp = to_display_moons(arr, meas)
+        else:
+            disp = to_display(arr)
         disp = disp[..., ::-1].copy()
         rect = None
         if meas is not None:  # zoom to the planet (and Saturn's rings)

@@ -17,6 +17,7 @@ MEDIA_SUFFIXES = IMAGE_SUFFIXES | {".ser"}
 
 
 def _register() -> None:
+    from derot.cli.align import align_rgb_cmd
     from derot.cli.analyze import analyze_cmd, rate_cmd, recommend_cmd
     from derot.cli.derotate import derotate_cmd
     from derot.cli.ephem import ephem, kernels_app
@@ -35,6 +36,7 @@ def _register() -> None:
     app.command("recommend")(recommend_cmd)
     app.command("rate")(rate_cmd)
     app.command("serve")(serve_cmd)
+    app.command("align-rgb")(align_rgb_cmd)
     app.add_typer(presets_app, name="presets")
     app.add_typer(kernels_app, name="kernels")
 
