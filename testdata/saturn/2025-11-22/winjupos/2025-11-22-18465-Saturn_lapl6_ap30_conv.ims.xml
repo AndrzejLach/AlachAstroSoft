@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<WinJUPOS Version="12.4.0">
+  <ImageMeasurementSettings Version="1">
+    <FileName>Y:\Documents\Astrophotgraphy\2025\11-22\raw\saturnTytan\2025-11-22-1846_5-Saturn_lapl6_ap30_conv.tif</FileName>
+    <Body>Saturn</Body>
+    <JulianDateUT>2461002.28229</JulianDateUT>
+    <ObservingPlace>Earth</ObservingPlace>
+    <GeoLongDeg>15.00000</GeoLongDeg>
+    <GeoLatDeg>50.00000</GeoLatDeg>
+    <Observer>Saturn_lapl6_ap30_conv</Observer>
+    <ImageInfo></ImageInfo>
+    <ColorChannel>Color</ColorChannel>
+    <CenterXPixel>239.5</CenterXPixel>
+    <CenterYPixel>239.9</CenterYPixel>
+    <EquatorialRadiusPixel>58.9</EquatorialRadiusPixel>
+    <RotationAngleDeg>177.259</RotationAngleDeg>
+    <DistanceRatioXToYOfSensorElements>1.000000</DistanceRatioXToYOfSensorElements>
+    <MirroredInvertedImage>False</MirroredInvertedImage>
+    <InverseLongitudes>False</InverseLongitudes>
+    <CM1Deg>121.22</CM1Deg>
+    <CM2Deg>170.27</CM2Deg>
+    <CM3Deg>218.02</CM3Deg>
+    <q>0.9020375495</q>
+    <DeclinationOfEarthOnPlanetDeg>-0.37</DeclinationOfEarthOnPlanetDeg>
+  </ImageMeasurementSettings>
+</WinJUPOS>

@@ -1,0 +1,94 @@
+"""Synthetic planet images with exactly known geometry, for tests and demos.
+
+Renders an oblate disc with limb darkening, optional phase (terminator), latitude bands,
+Saturn-style rings with globe/ring occlusion, point-like moons, seeing blur and noise.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+from numpy.typing import NDArray
+from scipy import ndimage
+
+from derot.core.measure.model import Measurement
+
+
+@dataclass
+class SynthOptions:
+    width: int = 640
+    height: int = 480
+    limb_darkening: float = 0.45  # I = mu ** k
+    bands: int = 0  # number of latitude band pairs (Jupiter ~ 6)
+    band_contrast: float = 0.25
+    phase_angle_deg: float = 0.0
+    bright_limb_pa_deg: float = 90.0  # sky PA of the sunlit limb
+    minnaert_k: float = 0.7  # solar-incidence exponent of the shading (1 = Lambert)
+    ring_b_deg: float | None = None  # Saturn ring opening (None = no rings)
+    ring_inner: float = 1.24  # in equatorial radii
+    ring_outer: float = 2.27
+    moons: list[tuple[float, float]] = field(default_factory=list)  # (east, north) in radii
+    blur_sigma_px: float = 1.5
+    noise: float = 0.01  # gaussian sigma relative to peak
+    background: float = 0.02
+    seed: int = 0
+
+
+def render(m: Measurement, opt: SynthOptions) -> NDArray[np.uint16]:
+    h, w = opt.height, opt.width
+    ys, xs = np.mgrid[0:h, 0:w].astype(float)
+    # supersample 2x2 for clean edges
+    img = np.zeros((h, w))
+    for dy in (-0.25, 0.25):
+        for dx in (-0.25, 0.25):
+            img += _shade(m, opt, xs + dx, ys + dy)
+    img /= 4.0
+    for e, n in opt.moons:
+        mx, my = m.sky_to_image(e, n, m.eq_radius_px)
+        img += 0.5 * np.exp(-((xs - mx) ** 2 + (ys - my) ** 2) / (2 * 1.2**2))
+    img = ndimage.gaussian_filter(img, opt.blur_sigma_px) if opt.blur_sigma_px > 0 else img
+    rng = np.random.default_rng(opt.seed)
+    img = img + opt.background + rng.normal(0, opt.noise, img.shape)
+    img = np.clip(img / 1.2, 0, 1)
+    gray = (img * 65535).astype(np.uint16)
+    rgb: NDArray[np.uint16] = np.stack([gray, gray, gray], axis=-1)
+    return rgb
+
+
+def _shade(
+    m: Measurement, opt: SynthOptions, xs: NDArray[np.float64], ys: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    px, py = m.image_to_planet(xs, ys)  # planet frame, equatorial radii
+    k = 1.0 - m.apparent_flattening
+    r2 = px**2 + (py / k) ** 2
+    disc = r2 < 1.0
+    mu = np.sqrt(np.clip(1.0 - r2, 0, 1))
+    globe = np.where(disc, mu**opt.limb_darkening, 0.0)
+    if opt.bands:
+        lat = np.arcsin(np.clip(py / k, -1, 1))
+        globe *= 1.0 - opt.band_contrast * 0.5 * (1 + np.cos(2 * opt.bands * lat))
+    if opt.phase_angle_deg > 0:
+        # sky-aligned unit-sphere normal (east, north, toward observer)
+        p = math.radians(m.pole_pa_deg)
+        e = px * math.cos(p) + py * math.sin(p)
+        n = -px * math.sin(p) + py * math.cos(p)
+        z = np.sqrt(np.clip(1 - e**2 - n**2, 0, 1))
+        a, chi = math.radians(opt.phase_angle_deg), math.radians(opt.bright_limb_pa_deg)
+        s = (math.sin(a) * math.sin(chi), math.sin(a) * math.cos(chi), math.cos(a))
+        lit = e * s[0] + n * s[1] + z * s[2]
+        # Minnaert-like shading relative to full phase: (mu0 / mu) ** k, so limb darkening
+        # (mu ** limb_darkening) is unchanged at zero phase and the disc dims toward the
+        # terminator where the solar incidence cosine mu0 -> 0
+        globe *= np.clip(lit / np.maximum(z, 1e-6), 0, 1) ** opt.minnaert_k
+    if opt.ring_b_deg is None:
+        return globe
+    sb = abs(math.sin(math.radians(opt.ring_b_deg)))
+    rho = np.sqrt(px**2 + (py / max(sb, 1e-6)) ** 2)
+    ring = (rho > opt.ring_inner) & (rho < opt.ring_outer)
+    ring_i = np.where(ring, 0.75, 0.0)
+    near = py * np.sign(opt.ring_b_deg) < 0  # the half of the ring between globe and observer
+    out = np.where(disc & ~(ring & near), globe, 0.0)
+    out = np.where(ring & (near | ~disc), ring_i, out)
+    return out

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<WinJUPOS Version="12.4.1">
+  <ImageMeasurementSettings Version="1">
+    <FileName>C:\users\crossover\Documents\Astrophotgraphy\2026\04-24\raw\Venus\IR\2026-04-24-1835_5-Venus_pipp_lapl6_ap26_conv.tif</FileName>
+    <Body>Venus</Body>
+    <JulianDateUT>2461155.27465</JulianDateUT>
+    <ObservingPlace>Earth</ObservingPlace>
+    <GeoLongDeg>15.00000</GeoLongDeg>
+    <GeoLatDeg>50.00000</GeoLatDeg>
+    <Observer>Venus_pipp_lapl6_ap26_conv</Observer>
+    <ImageInfo></ImageInfo>
+    <ColorChannel>Color</ColorChannel>
+    <CenterXPixel>120.2</CenterXPixel>
+    <CenterYPixel>119.3</CenterYPixel>
+    <EquatorialRadiusPixel>28.5</EquatorialRadiusPixel>
+    <RotationAngleDeg>-157.993</RotationAngleDeg>
+    <DistanceRatioXToYOfSensorElements>1.000000</DistanceRatioXToYOfSensorElements>
+    <MirroredInvertedImage>False</MirroredInvertedImage>
+    <InverseLongitudes>True</InverseLongitudes>
+    <CM1Deg>273.99</CM1Deg>
+    <CM2Deg>134.81</CM2Deg>
+    <q>1.0000000000</q>
+    <DeclinationOfEarthOnPlanetDeg>-1.69</DeclinationOfEarthOnPlanetDeg>
+  </ImageMeasurementSettings>
+</WinJUPOS>

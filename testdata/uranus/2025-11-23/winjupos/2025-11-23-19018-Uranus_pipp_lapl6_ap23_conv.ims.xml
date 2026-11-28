@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<WinJUPOS Version="12.4.0">
+  <ImageMeasurementSettings Version="1">
+    <FileName>Y:\Documents\Astrophotgraphy\2025\11-23\raw\uranus\2025-11-23-1901_8-Uranus_pipp_lapl6_ap23_conv.tif</FileName>
+    <Body>Uranus</Body>
+    <JulianDateUT>2461003.29292</JulianDateUT>
+    <ObservingPlace>Earth</ObservingPlace>
+    <GeoLongDeg>15.00000</GeoLongDeg>
+    <GeoLatDeg>50.00000</GeoLatDeg>
+    <Observer>Uranus_pipp_lapl6_ap23_conv</Observer>
+    <ImageInfo></ImageInfo>
+    <ColorChannel>Color</ColorChannel>
+    <CenterXPixel>239.4</CenterXPixel>
+    <CenterYPixel>239.3</CenterYPixel>
+    <EquatorialRadiusPixel>19.3</EquatorialRadiusPixel>
+    <RotationAngleDeg>-1361.208</RotationAngleDeg>
+    <DistanceRatioXToYOfSensorElements>1.000000</DistanceRatioXToYOfSensorElements>
+    <MirroredInvertedImage>True</MirroredInvertedImage>
+    <InverseLongitudes>True</InverseLongitudes>
+    <CM1Deg>298.05</CM1Deg>
+    <q>0.9770726961</q>
+    <DeclinationOfEarthOnPlanetDeg>69.94</DeclinationOfEarthOnPlanetDeg>
+  </ImageMeasurementSettings>
+</WinJUPOS>
