@@ -150,3 +150,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-28: Satellite kernels are 1990–2040 excerpts; extend the range in kernels.py if needed.
 - 2026-11-28: Owner's stacks are E-W mirrored (software flip somewhere in the chain); measurement
   must support the mirror flag, and WinJUPOS outputs are the true sky view.
+- 2026-11-28: UI follows the "Alach" design system (shared with alach.pl), artifact
+  https://claude.ai/artifact/VVWoHEGVjPYjqyWTdTALEG: Geist, dark-first tokens (bg #121518, panel #171b1f,
+  ink #e7eaec, muted #93a0a8, line #2a3036), accent `astro` teal (#33d1c1 dark / #0b7f74 light),
+  chips that invert when pressed, 2px `sel` focus ring. Light theme follows the system setting.
