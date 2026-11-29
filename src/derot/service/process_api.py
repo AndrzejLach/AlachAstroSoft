@@ -23,6 +23,7 @@ from derot.service.api import ApiError
 
 # recipe fields measured in pixels (scaled for downscaled previews)
 PX_FIELDS = (
+    ("background", "protect_px"),
     ("deconv", "sigma"),
     ("dering", "width_px"),
     ("local_contrast", "radius_px"),
