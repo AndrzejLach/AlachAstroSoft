@@ -142,6 +142,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Rolling series (unprocessed, `rolling-N5/raw` + `/conv`): `uv run derot derotate <folder> --rolling 5 [--step 1]`;
   then `uv run derot process <folder>/derotated/rolling-N5/raw` and
   `uv run derot animate <that folder> [--fps 8] [--reverse] [--formats gif,apng,webp]`; night presets `rolling-5`, `rolling-5-anim`
+- Phase 6 ingest (PIPP replacement): `uv run derot ingest <captures|folders> [--crop N] [--bayer RGGB] [--ser] [--out DIR] [--workers 4]`
+  → `<capture folder>/stacks/ingest/<capture>.ingest.json` (+ cropped SER with timestamps); `derot info` reads AVI too
+- Link ASICap captures + their PIPP/AS!3 results into testdata (symlinks): `uv run python scripts/link_captures.py ~/ASICAP/Saturn/2026-11-27Z/<capture>.AVI ...`
 - Recommender validation report: `uv run python scripts/recommend_report.py` → docs/validation/recommend.md
 - Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--outputs raw,preview] [--dry-run]`
 - Local service for native/browser UIs: `uv run derot serve [--port 0] [--parent-stdin]` (prints a JSON handshake, localhost + token)
@@ -171,6 +174,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [x] Extras (2026-11-28): frame selection + sharpness scores, zoom in all previews, post-processing (Process tab, `derot process`, recipes, NASA palettes), see docs/validation/postprocess.md
 
 - [ ] Phase 6 — Capture pre-processing + lucky-imaging stacking (replace PIPP and AutoStakkert!3), see the 2026-11-29 decision
+  - [x] 6a Ingest (2026-11-30): AVI reader (ASICap's >2 GB files), ASICap log times, centre/crop/reject, `derot ingest`; see docs/validation/phase-6.md
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -313,3 +317,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   core/analysis/chart.py (OpenCV), Geist fonts to native/AlachAstroMac/Resources/fonts (now also copied into the
   release bundle). Tests needing testdata/ or the JPL kernels skip cleanly; CI on GitHub Actions.
 
+- 2026-11-30: Phase 6a: the owner's captures are ASICap AVI (+ .txt log), not SER. ASICap AVI > 2 GB is malformed (third part
+  without its RIFF header, wrong first movi size): frames are found by walking chunks from the first movi to EOF, never by
+  RIFF sizes. ASICap log times are local despite "Z": the reading matching the file name's UT stamp wins, else local is
+  assumed. Frames are read with pread (memmap faulting was ~9x slower than the SSD). Ingest results go to
+  <capture folder>/stacks/ingest/. Captures and PIPP/AS!3 references are symlinked into testdata/<planet>/<date>/captures/
+  and references/ (git-ignored); capture notes live in docs/validation/phase-6.md (testdata/ stays read-only).

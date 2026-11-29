@@ -13,6 +13,7 @@ caller overrides ``byteorder``.
 
 from __future__ import annotations
 
+import os
 import struct
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
@@ -20,6 +21,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, BinaryIO, Literal
 
+import cv2
 import numpy as np
 from astropy.time import Time
 from numpy.typing import NDArray
@@ -98,6 +100,7 @@ class SerReader:
             raise SerError(f"{self.path}: unsupported ColorID {self.color_id}")
         layout = _COLOR_ID_TO_LAYOUT[self.color_id]
         self._bgr = self.color_id == 101
+        self._fd: int | None = None
         self.observer = _cstr(observer)
         self.instrument = _cstr(instrument)
         self.telescope = _cstr(telescope)
@@ -160,18 +163,28 @@ class SerReader:
 
     def close(self) -> None:
         self._frames = None
+        if getattr(self, "_fd", None) is not None:
+            os.close(self._fd)  # type: ignore[arg-type]
+            self._fd = None
 
     # -- frames ----------------------------------------------------------------------------
     def __len__(self) -> int:
         return self.meta.frame_count
 
     def frame(self, index: int) -> Frame:
-        """Return frame ``index`` as an in-memory copy in native byte order, RGB channel order."""
+        """Return frame ``index`` as an in-memory copy in native byte order, RGB channel order.
+
+        One pread per frame (streaming through the memory map faulted page by page, several
+        times slower than the disk)."""
         if self._frames is None or not 0 <= index < len(self):
             raise IndexError(f"frame {index} out of range (0..{len(self) - 1})")
-        data = np.array(self._frames[index], dtype=self.meta.dtype)
+        fr = self._frames
+        if self._fd is None:
+            self._fd = os.open(self.path, os.O_RDONLY)
+        buf = os.pread(self._fd, self.frame_size, HEADER_SIZE + index * self.frame_size)
+        data = np.frombuffer(buf, dtype=fr.dtype).reshape(fr.shape[1:]).astype(self.meta.dtype)
         if self._bgr:
-            data = data[..., ::-1].copy()
+            data = np.asarray(cv2.cvtColor(data, cv2.COLOR_BGR2RGB))
         return Frame(data=data, meta=self.meta, index=index)
 
     def __iter__(self) -> Iterator[Frame]:

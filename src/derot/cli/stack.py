@@ -1,0 +1,87 @@
+"""`derot ingest` (Phase 6a): find, centre and crop the planet in SER/AVI captures, reject
+unusable frames with a reason, and time every frame in UTC (what PIPP does)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from derot.core.io.video import VIDEO_SUFFIXES
+
+
+def capture_files(paths: list[Path]) -> list[Path]:
+    """SER/AVI files given directly or found in the given folders (not in our own outputs)."""
+    out: list[Path] = []
+    for p in paths:
+        if p.is_dir():
+            out += sorted(
+                f
+                for f in p.iterdir()
+                if f.suffix.lower() in VIDEO_SUFFIXES and not f.name.startswith(".")
+            )
+        else:
+            out.append(p)
+    return out
+
+
+def ingest_dir(capture: Path, out: Path | None) -> Path:
+    """Where a capture's ingest results go: <capture folder>/stacks/ingest/ (or ``out``)."""
+    return out if out is not None else capture.parent / "stacks" / "ingest"
+
+
+def _one(args: tuple[Path, Path | None, int | None, str | None, bool, int | None]) -> str:
+    from derot.core.stack.ingest import IngestOptions, ingest, write_cropped_ser
+
+    cap, out, crop, bayer, ser, max_frames = args
+    r = ingest(cap, IngestOptions(crop=crop, bayer=bayer, max_frames=max_frames))
+    folder = ingest_dir(cap, out)
+    r.save(folder / f"{cap.name}.ingest.json")
+    extra = ""
+    if ser:
+        target = write_cropped_ser(r, folder / f"{cap.stem}_crop.ser", bayer)
+        extra = f", SER {target.name}"
+    rej = ", ".join(f"{v} {k}" for k, v in r.rejected_counts.items()) or "none"
+    return (
+        f"{cap.name}: {len(r.used)}/{len(r.frames)} frames used (rejected: {rej}), "
+        f"crop {r.crop} px, "
+        f"mid {r.mid_utc[:23] if r.mid_utc else '?'} UT [{r.times_source}], "
+        f"{r.frames_per_s:.0f} frames/s{extra}"
+    )
+
+
+def ingest_cmd(
+    paths: Annotated[list[Path], typer.Argument(help="SER/AVI captures or folders", exists=True)],
+    crop: Annotated[int | None, typer.Option(help="Crop side in px (default: auto)")] = None,
+    bayer: Annotated[
+        str | None, typer.Option(help="Bayer pattern override (RGGB, GRBG, GBRG, BGGR)")
+    ] = None,
+    ser: Annotated[
+        bool, typer.Option("--ser/--no-ser", help="Also write the cropped frames as SER")
+    ] = False,
+    out: Annotated[
+        Path | None, typer.Option(help="Output folder (default: <capture folder>/stacks/ingest)")
+    ] = None,
+    workers: Annotated[int, typer.Option(help="Captures processed in parallel")] = 4,
+    max_frames: Annotated[int | None, typer.Option(help="Only the first N frames")] = None,
+) -> None:
+    """Find, centre and crop the planet in every frame; reject frames (planet missing, partly
+    outside the frame, brightness drop, extreme blur) with a reason; UTC per frame. Writes
+    <capture>.ingest.json (and with --ser a cropped SER with timestamps)."""
+    caps = capture_files(paths)
+    if not caps:
+        typer.echo("No SER/AVI captures found.", err=True)
+        raise typer.Exit(1)
+    jobs = [(c, out, crop, bayer, ser, max_frames) for c in caps]
+    lines: Iterator[str]
+    if workers <= 1 or len(caps) == 1:
+        lines = map(_one, jobs)
+    else:
+        pool = ProcessPoolExecutor(max_workers=min(workers, len(caps)))
+        lines = pool.map(_one, jobs)
+    for line in lines:
+        typer.echo(line)
+    typer.echo(f"results in {ingest_dir(caps[0], out)}")
