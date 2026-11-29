@@ -32,8 +32,15 @@ def measurement_for(path: Path) -> Measurement | None:
     return load_sidecar(sc) if sc.exists() else None
 
 
-def output_path(path: Path, out_dir: Path | None = None) -> Path:
-    target = (out_dir or path.parent) / f"{path.stem}{PROC_SUFFIX}.tif"
+def output_path(path: Path, out_dir: Path | None = None, new_version: bool = False) -> Path:
+    """<name>_proc.tif; with ``new_version`` the first free of <name>_proc.tif,
+    <name>_proc_v2.tif, <name>_proc_v3.tif, ... so an earlier result is never overwritten."""
+    folder = out_dir or path.parent
+    target = folder / f"{path.stem}{PROC_SUFFIX}.tif"
+    k = 2
+    while new_version and target.exists():
+        target = folder / f"{path.stem}{PROC_SUFFIX}_v{k}.tif"
+        k += 1
     return target
 
 
@@ -43,6 +50,7 @@ def process_file(
     out_dir: Path | None = None,
     png: bool = False,
     planet: Planet | None = None,
+    new_version: bool = False,
 ) -> tuple[Path, Recipe, dict[str, Any]]:
     import cv2
     import tifffile
@@ -53,7 +61,7 @@ def process_file(
     pl = planet or (m.target if m else guess_planet(path))
     resolved, facts = resolve(recipe, img, m, pl)
     out = apply(resolved, img, m, pl)
-    target = output_path(path, out_dir)
+    target = output_path(path, out_dir, new_version)
     target.parent.mkdir(parents=True, exist_ok=True)
     arr = ops.from_float(out, 65535.0)
     tifffile.imwrite(target, arr, photometric="rgb" if arr.ndim == 3 else "minisblack")

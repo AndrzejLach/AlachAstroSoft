@@ -1,8 +1,8 @@
 """Post-processing recipe: ordered steps, each manual or automatic, applied non-destructively.
 
-Order: RGB alignment -> denoise -> deconvolution -> wavelets -> deringing -> levels ->
-local contrast ("HDR") -> colour (white balance, saturation/hue, reference palette) ->
-moons (asinh lift of everything off the planet; off by default).
+Order: background & glow -> RGB balance (both off by default) -> RGB alignment -> denoise ->
+deconvolution -> wavelets -> deringing -> levels -> local contrast ("HDR") -> colour (white
+balance, saturation/hue, reference palette) -> moons (lift faint moons; off by default).
 ``resolve()`` fills every step marked auto from the image (noise per wavelet layer, seeing blur
 from the limb profile, channel shifts, sky/planet levels, planet type) and returns a fully
 numeric recipe, which is what gets saved next to the output so a result can be reproduced.
@@ -22,6 +22,23 @@ from derot.core.ephem.bodies import Planet
 from derot.core.measure.model import Measurement
 from derot.core.postprocess import ops
 from derot.core.postprocess.palette import builtin_palettes, match_palette
+
+
+@dataclass
+class Background:
+    enabled: bool = False
+    auto: bool = True
+    gradient: float = 1.0  # share of the fitted sky gradient removed
+    glow: float = 0.8  # share of the glow around the planet removed ("ghost" halo)
+    protect_px: float = 6.0  # untouched band around the planet's edge (its own soft limb)
+
+
+@dataclass
+class RgbBalance:
+    enabled: bool = False
+    auto: bool = True
+    black: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])  # per channel R, G, B
+    white: list[float] = field(default_factory=lambda: [1.0, 1.0, 1.0])
 
 
 @dataclass
@@ -104,6 +121,8 @@ class Moons:
 @dataclass
 class Recipe:
     name: str = "auto"
+    background: Background = field(default_factory=Background)
+    rgb_balance: RgbBalance = field(default_factory=RgbBalance)
     align: Align = field(default_factory=Align)
     denoise: Denoise = field(default_factory=Denoise)
     deconv: Deconv = field(default_factory=Deconv)
@@ -221,6 +240,15 @@ def resolve(
         "planet": pl.value if pl else None,
     }
 
+    work = img
+    if r.background.enabled and r.background.auto:
+        r.background.protect_px = round(max(3.0, 2.0 * sigma, 0.05 * radius), 1)
+        r.background.gradient, r.background.glow = 1.0, 0.8
+    if r.background.enabled:  # later steps are measured on the cleaned image
+        bg = r.background
+        work = ops.remove_background(work, m, bg.gradient, bg.glow, bg.protect_px)
+    if r.rgb_balance.enabled and r.rgb_balance.auto and img.ndim == 3:
+        r.rgb_balance.black, r.rgb_balance.white = ops.rgb_balance_levels(work, m)
     if r.align.enabled and r.align.auto:
         r.align.shifts = [list(s) for s in ops.channel_shifts(img, mask)] or [[0, 0], [0, 0]]
     if r.denoise.enabled and r.denoise.auto:
@@ -250,7 +278,12 @@ def resolve(
         else:
             r.local_contrast.radius_px = round(0.12 * radius, 1)
     if r.color.enabled and r.color.auto and img.ndim == 3:
-        r.color.gains = [round(g, 4) for g in ops.gray_world_gains(img, globe)]
+        # with the RGB balance on, the channels are already matched: no second white balance
+        r.color.gains = (
+            [1.0, 1.0, 1.0]
+            if r.rgb_balance.enabled
+            else [round(g, 4) for g in ops.gray_world_gains(img, globe)]
+        )
         r.color.saturation = 1.15
         r.color.palette_strength = 0.85
     if r.moons.enabled and r.moons.auto:
@@ -275,6 +308,11 @@ def apply(
     sharp_mask = ops.planet_mask(img, m, inner=True)
     surface = ops.surface_mask(img, m)  # globe minus Saturn's rings in front of it
     out = img
+    if recipe.background.enabled:  # linear corrections of the stacked data come first
+        bg = recipe.background
+        out = ops.remove_background(out, m, bg.gradient, bg.glow, bg.protect_px)
+    if recipe.rgb_balance.enabled and out.ndim == 3:
+        out = ops.apply_rgb_balance(out, recipe.rgb_balance.black, recipe.rgb_balance.white)
     if recipe.align.enabled:
         out = ops.align_channels(out, [tuple(s) for s in recipe.align.shifts])  # type: ignore[misc]
     before_sharp = out

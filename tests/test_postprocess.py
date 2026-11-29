@@ -268,3 +268,83 @@ def test_local_contrast_leaves_saturns_rings_alone() -> None:
     r = np.hypot(px, py / (1 - m.apparent_flattening))
     rim = (r > 0.93) & (r < 1.0) & ~front
     assert np.mean(lum1[rim]) > 0.97 * np.mean(lum0[rim])  # no dark rim along the limb
+
+
+def test_saving_makes_a_new_version_instead_of_overwriting(tmp_path: Path) -> None:
+    from derot.core.postprocess.run import output_path
+
+    src = tmp_path / "x-Jupiter.tif"
+    assert output_path(src, new_version=True).name == "x-Jupiter_proc.tif"
+    (tmp_path / "x-Jupiter_proc.tif").write_bytes(b"1")
+    assert output_path(src, new_version=True).name == "x-Jupiter_proc_v2.tif"
+    (tmp_path / "x-Jupiter_proc_v2.tif").write_bytes(b"2")
+    assert output_path(src, new_version=True).name == "x-Jupiter_proc_v3.tif"
+    assert output_path(src).name == "x-Jupiter_proc.tif"  # batch runs keep their own rule
+
+
+def _glowing_planet() -> tuple[np.ndarray, np.ndarray, tuple[int, int]]:
+    n = 240
+    ys, xs = np.mgrid[0:n, 0:n].astype(np.float32)
+    d = np.hypot(xs - 120, ys - 120)
+    disc = (d < 50).astype(np.float32) * 0.6
+    glow = 0.06 * np.exp(-np.clip(d - 50, 0, None) / 12.0) * (d >= 50)
+    gradient = 0.03 * (xs / n) + 0.01 * (ys / n)
+    moon = 0.25 * np.exp(-((xs - 205) ** 2 + (ys - 60) ** 2) / (2 * 1.5**2))
+    lum = cv2.GaussianBlur(disc, (0, 0), 1.5) + glow + gradient + moon
+    img = np.repeat(np.clip(lum, 0, 1)[..., None], 3, axis=2).astype(np.float32)
+    return img, d, (205, 60)
+
+
+def test_background_removal_takes_out_gradient_and_glow_but_keeps_planet_and_moon() -> None:
+    img, d, (mx, my) = _glowing_planet()
+    out = ops.remove_background(img, None, gradient=1.0, glow=1.0, protect_px=4.0)
+    lum0, lum1 = ops.luminance(img), ops.luminance(out)
+    far = d > 110
+    assert np.median(lum1[far]) < 0.003 < np.median(lum0[far])  # gradient gone
+    near = (
+        (d > 60)
+        & (d < 75)
+        & (np.hypot(*np.mgrid[0:240, 0:240][::-1] - np.array([[[mx]], [[my]]])) > 8)
+    )
+    assert np.median(lum1[near]) < 0.35 * np.median(lum0[near])  # glow mostly gone
+    core = d < 40
+    assert abs(float(np.median(lum1[core]) - np.median(lum0[core]))) < 0.03  # planet kept
+    assert lum1[my, mx] > 0.15  # the moon is still there
+
+
+def test_rgb_auto_balance_neutralises_a_colour_cast() -> None:
+    img = planet_image()  # warm planet on black
+    cast = img.copy()
+    cast[..., 2] = cast[..., 2] * 0.7 + 0.05  # weak, lifted blue: a blue sky, a yellow planet
+    black, white = ops.rgb_balance_levels(cast, None)
+    assert black[2] == pytest.approx(0.05, abs=0.01) and black[0] < 0.01
+    out = ops.apply_rgb_balance(cast, black, white)
+    sky = ops.planet_mask(out) < 0.01
+    assert np.abs(out[sky].mean(axis=0)).max() < 0.01  # neutral black background
+    top = [float(np.percentile(out[..., c][ops.planet_mask(out) > 0.5], 99.5)) for c in range(3)]
+    assert max(top) - min(top) < 0.02  # highlights matched
+
+
+def test_histogram_and_hints() -> None:
+    from derot.core.postprocess.controls import CONTROL_HINTS, CONTROLS, STEP_HINTS, TITLES
+
+    h = ops.histogram(planet_image(), bins=64)
+    assert set(h) >= {"r", "g", "b", "l", "clipped_white_pct", "clipped_black_pct"}
+    assert len(h["r"]) == 64 and sum(h["l"]) == 200 * 200
+    assert set(STEP_HINTS) == set(CONTROLS) == set(TITLES)
+    labels = {c[2] for ctrls in CONTROLS.values() for c in ctrls}
+    assert labels <= set(CONTROL_HINTS) and all(CONTROL_HINTS[k] for k in labels)
+
+
+def test_new_steps_in_recipes_and_auto() -> None:
+    img = cv2.GaussianBlur(planet_image(), (0, 0), 1.5)
+    r = Recipe()
+    assert not r.background.enabled and not r.rgb_balance.enabled  # opt-in
+    r.background.enabled = r.rgb_balance.enabled = True
+    rec, _ = resolve(r, img, None, Planet.JUPITER)
+    assert rec.background.protect_px >= 3 and rec.color.gains == [1.0, 1.0, 1.0]
+    assert len(rec.rgb_balance.white) == 3
+    back = Recipe.from_dict(rec.to_dict())
+    assert back.rgb_balance.white == rec.rgb_balance.white
+    out = apply(rec, img, None, Planet.JUPITER)
+    assert out.shape == img.shape

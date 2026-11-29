@@ -560,3 +560,154 @@ def align_stack(data: NDArray[Any], shifts: list[list[float]] | list[tuple[float
         top = np.iinfo(data.dtype).max
         return np.clip(np.round(out), 0, top).astype(data.dtype)
     return out.astype(data.dtype)
+
+
+# --- background & glow ---------------------------------------------------------------------------
+
+
+def _object_mask(img: F32, m: Measurement | None, grow_px: float) -> NDArray[np.bool_]:
+    """The planet (with Saturn's rings), grown by ``grow_px``: never treated as sky."""
+    inside = (planet_mask(img, m, rings=True) > 0.5).astype(np.uint8)
+    r = max(1, round(grow_px))
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    return np.asarray(cv2.dilate(inside, k) > 0)
+
+
+def sky_gradient(img: F32, m: Measurement | None, grow_px: float = 8.0) -> F32:
+    """A smooth background (2nd-order polynomial per channel) fitted to the sky around the
+    planet - light pollution, moonlight, a tilted sky after stacking."""
+    h, w = img.shape[:2]
+    sky = ~_object_mask(img, m, grow_px)
+    ys, xs = np.nonzero(sky)
+    if ys.size < 200:
+        return np.zeros_like(img)
+    step = max(1, ys.size // 20000)  # a sample is plenty for 6 coefficients
+    ys, xs = ys[::step], xs[::step]
+    u, v = xs / w - 0.5, ys / h - 0.5
+    design = np.stack([np.ones_like(u), u, v, u * u, u * v, v * v], axis=1)
+    gy, gx = np.mgrid[0:h, 0:w]
+    gu, gv = gx / w - 0.5, gy / h - 0.5
+    full = np.stack([np.ones_like(gu), gu, gv, gu * gu, gu * gv, gv * gv], axis=-1)
+    chans = [img] if img.ndim == 2 else [img[..., c] for c in range(img.shape[2])]
+    out = []
+    for ch in chans:
+        vals = ch[ys, xs].astype(np.float64)
+        # robust: two passes, dropping stars/moons and noise spikes above the first fit
+        coef, *_ = np.linalg.lstsq(design, vals, rcond=None)
+        resid = vals - design @ coef
+        keep = resid < 2.5 * 1.4826 * float(np.median(np.abs(resid - np.median(resid))) + 1e-9)
+        coef, *_ = np.linalg.lstsq(design[keep], vals[keep], rcond=None)
+        out.append((full @ coef).astype(np.float32))
+    grad = out[0] if img.ndim == 2 else np.stack(out, axis=-1)
+    return np.asarray(grad, dtype=np.float32)
+
+
+def glow_profile(
+    img: F32, m: Measurement | None, protect_px: float, max_px: float
+) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
+    """Glow around the planet ("ghost", scattered light, a stacking halo) as brightness vs
+    distance from the planet's edge: the median per 1-px ring (moons are too small to move a
+    median), made to fall monotonically. Returns (distance map, glow image to subtract)."""
+    inside = (planet_mask(img, m, rings=True) > 0.5).astype(np.uint8)
+    dist = cv2.distanceTransform(1 - inside, cv2.DIST_L2, 5).astype(np.float32)
+    lum = luminance(img)
+    chans = [img] if img.ndim == 2 else [img[..., c] for c in range(img.shape[2])]
+    edges = np.arange(0.0, max_px + 1.0, 1.0)
+    glows = []
+    for ch in chans:
+        prof = np.zeros(edges.size)
+        for i, d0 in enumerate(edges):
+            sel = (dist > d0) & (dist <= d0 + 1.0)
+            prof[i] = float(np.median(ch[sel])) if sel.sum() > 30 else 0.0
+        far = float(np.median(ch[dist > max_px])) if (dist > max_px).sum() > 100 else 0.0
+        prof = np.maximum(prof - far, 0.0)
+        prof = np.minimum.accumulate(prof)  # glow only falls with distance
+        glow = np.interp(dist, edges, prof, right=0.0).astype(np.float32)
+        glow[dist <= 0] = 0.0
+        glows.append(glow)
+    del lum
+    g = glows[0] if img.ndim == 2 else np.stack(glows, axis=-1)
+    return dist, np.asarray(g, dtype=np.float32)
+
+
+def remove_background(
+    img: F32,
+    m: Measurement | None,
+    gradient: float = 1.0,
+    glow: float = 0.8,
+    protect_px: float = 6.0,
+) -> F32:
+    """Subtract the sky gradient everywhere (scaled by ``gradient``) and the glow around the
+    planet outside it (``glow``), fading the glow removal in from ``protect_px`` to twice that
+    beyond the edge so the planet's own soft limb is kept. The far sky ends up at zero."""
+    out = img.astype(np.float32)
+    grow = max(protect_px, 2.0)
+    if gradient > 0:
+        out = out - gradient * sky_gradient(out, m, grow)
+    if glow > 0:
+        h, w = img.shape[:2]
+        max_px = 0.35 * min(h, w)
+        dist, g = glow_profile(out, m, protect_px, max_px)
+        t = np.clip((dist - protect_px) / max(protect_px, 1.0), 0.0, 1.0)
+        fade = t * t * (3 - 2 * t)
+        out = out - glow * (g * (fade[..., None] if out.ndim == 3 else fade))
+    return np.asarray(np.clip(out, 0.0, 1.0), dtype=np.float32)
+
+
+# --- RGB balance (per-channel levels) -------------------------------------------------------------
+
+
+def rgb_balance_levels(
+    img: F32, m: Measurement | None, grow_px: float = 8.0
+) -> tuple[list[float], list[float]]:
+    """Per-channel black and white points: black = the sky's median in that channel (a neutral
+    black background), white = the planet's 99.5th percentile in that channel, so the
+    channels' histograms line up (as WaveSharp's automatic RGB balance does)."""
+    if img.ndim != 3:
+        return [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]
+    obj = _object_mask(img, m, grow_px)
+    planet = planet_mask(img, m, rings=True) > 0.5
+    sky = ~obj
+    black, white = [], []
+    for c in range(3):
+        ch = img[..., c]
+        b = float(np.median(ch[sky])) if sky.sum() > 100 else 0.0
+        wv = float(np.percentile(ch[planet], 99.5)) if planet.sum() > 50 else float(ch.max())
+        black.append(round(b, 4))
+        white.append(round(max(wv, b + 0.02), 4))
+    return black, white
+
+
+def apply_rgb_balance(img: F32, black: list[float], white: list[float]) -> F32:
+    """Map each channel's [black, white] onto [0, the channels' mean white]: the background
+    becomes neutral black and the highlights match, without changing overall brightness."""
+    if img.ndim != 3:
+        return img
+    top = float(np.mean([w - b for b, w in zip(black, white, strict=True)]))
+    out = np.empty_like(img)
+    for c in range(3):
+        span = max(white[c] - black[c], 1e-4)
+        out[..., c] = (img[..., c] - black[c]) / span * top
+    return np.asarray(np.clip(out, 0.0, 1.0), dtype=np.float32)
+
+
+# --- histogram ------------------------------------------------------------------------------------
+
+
+def histogram(img: F32, bins: int = 256) -> dict[str, Any]:
+    """Counts per bin (0..1) for R, G, B and luminance, plus the share of clipped pixels at
+    each end - for the Process tab's histogram."""
+    a = np.clip(img, 0.0, 1.0)
+    out: dict[str, Any] = {"bins": bins}
+    chans = (
+        {"l": luminance(a)}
+        if a.ndim == 2
+        else {"r": a[..., 0], "g": a[..., 1], "b": a[..., 2], "l": luminance(a)}
+    )
+    for k, ch in chans.items():
+        counts, _ = np.histogram(ch, bins=bins, range=(0.0, 1.0))
+        out[k] = counts.astype(int).tolist()
+    lum = chans["l"]
+    out["clipped_black_pct"] = round(100.0 * float(np.mean(lum <= 0.0)), 3)
+    out["clipped_white_pct"] = round(100.0 * float(np.mean(a >= 1.0)), 3)
+    return out

@@ -38,13 +38,14 @@ class ProcSession:
     planet: Any
     small: dict[float, tuple[Any, Any]] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
+    last: Any = None  # the last rendered result (for its histogram)
 
 
 SESSIONS: dict[str, ProcSession] = {}
 
 
 def meta() -> dict[str, Any]:
-    from derot.core.postprocess.controls import CONTROLS, TITLES
+    from derot.core.postprocess.controls import CONTROL_HINTS, CONTROLS, STEP_HINTS, TITLES
     from derot.core.postprocess.palette import builtin_palettes
     from derot.core.postprocess.recipe import BUILTINS, Recipe
 
@@ -52,11 +53,13 @@ def meta() -> dict[str, Any]:
         {
             "key": step,
             "title": TITLES[step],
+            "hint": STEP_HINTS.get(step, ""),
             "controls": [
                 {
                     "field": fld,
                     "index": idx,
                     "label": label,
+                    "hint": CONTROL_HINTS.get(label, ""),
                     "min": lo,
                     "max": hi,
                     "step": stp,
@@ -219,7 +222,18 @@ def render(path: str, recipe: dict[str, Any], scale: float = 1.0) -> bytes:
         manual.align.shifts = [[v * scale for v in xy] for xy in manual.align.shifts]
     elif scale != 1:
         raise ApiError(400, "scale is in (0, 1]")
-    return _png(apply(manual, img, m, s.planet))
+    result = apply(manual, img, m, s.planet)
+    s.last = result  # for the histogram of what is on screen
+    return _png(result)
+
+
+def histogram(path: str, which: str = "result", bins: int = 256) -> dict[str, Any]:
+    """R/G/B/luminance histogram of the last rendered result (or the original image)."""
+    from derot.core.postprocess import ops
+
+    s = _session(path)
+    src = s.img if which == "original" or s.last is None else s.last
+    return ops.histogram(src, max(16, min(int(bins), 1024)))
 
 
 def original(path: str) -> bytes:
@@ -234,7 +248,7 @@ def save(path: str, recipe: dict[str, Any]) -> dict[str, Any]:
     from derot.core.postprocess.run import process_file
 
     s = _session(path)
-    target, _, _ = process_file(s.path, _recipe(recipe).manual(), png=True)
+    target, _, _ = process_file(s.path, _recipe(recipe).manual(), png=True, new_version=True)
     return {"target": str(target), "status": f"Saved {target.name} (+ PNG and settings)"}
 
 
@@ -291,6 +305,8 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return auto(body.get("path"), body.get("recipe") or {}, bool(body.get("keep_manual")))
     if method == "POST" and path == "/api/process/render":
         return render(str(body["path"]), body.get("recipe") or {}, float(body.get("scale", 1)))
+    if method == "GET" and path == "/api/process/histogram":
+        return histogram(q.get("path", ""), q.get("which", "result"), int(q.get("bins", "256")))
     if method == "GET" and path == "/api/process/original":
         return original(q["path"])
     if method == "POST" and path == "/api/process/save":

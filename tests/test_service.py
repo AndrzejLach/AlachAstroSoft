@@ -534,7 +534,10 @@ def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Pat
     assert [s["key"] for s in m["steps"]] == list(CONTROLS) and "moons" in [
         s["key"] for s in m["steps"]
     ]
-    assert m["steps"][0]["controls"][0]["parts"] == 2 and "auto" in m["builtins"]
+    align = next(st for st in m["steps"] if st["key"] == "align")
+    assert align["controls"][0]["parts"] == 2 and "auto" in m["builtins"]
+    assert all(st["hint"] for st in m["steps"])  # hints for every step and control
+    assert all(c["hint"] for st in m["steps"] for c in st["controls"])
     assert {"planet", "none", "file"} <= {p["value"] for p in m["palettes"]}
     f = session / CONV
     info = json.load(_req(server, "/api/process/open", "POST", {"path": str(f)}))
@@ -570,10 +573,14 @@ def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Pat
     assert cv2.imdecode(np.frombuffer(small, np.uint8), cv2.IMREAD_COLOR).shape[:2] == (120, 160)
     q = urllib.parse.urlencode({"path": str(f)})
     assert _req(server, f"/api/process/original?{q}").read()[:4] == b"\x89PNG"
+    hist = json.load(_req(server, f"/api/process/histogram?{q}&bins=64"))
+    assert len(hist["r"]) == 64 and sum(hist["l"]) == 120 * 160  # the last render (half size)
     saved = json.load(_req(server, "/api/process/save", "POST", {"path": str(f), "recipe": r}))
     target = Path(saved["target"])
     assert target.exists() and target.with_suffix(".png").exists()
     assert target.with_name(target.name + ".process.json").exists()
+    again = json.load(_req(server, "/api/process/save", "POST", {"path": str(f), "recipe": r}))
+    assert Path(again["target"]).name.endswith("_proc_v2.tif") and target.exists()  # no overwrite
     rf = tmp_path / "mine.json"
     json.load(_req(server, "/api/process/recipe/save", "POST", {"file": str(rf), "recipe": kept}))
     loaded = json.load(_req(server, "/api/process/recipe/load", "POST", {"file": str(rf)}))[

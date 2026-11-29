@@ -255,3 +255,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-28: Local contrast (and the palette) act on the planet's surface only: globe minus Saturn's rings in front of it,
   local mean over that surface (masked blur), boost faded out over two radii toward its edges. Fixes the globe outline on
   the rings and the dark/bright rim at the limb (owner's report).
+- 2026-11-29: Process additions (owner): Save image writes a new version (_proc, _proc_v2, ...; batch runs unchanged);
+  "Background & glow" step (2nd-order sky gradient fit + glow = monotone median-by-distance profile outside the planet,
+  faded in beyond an edge guard; moons survive the median) and "RGB balance" step (WaveSharp-like per-channel black =
+  sky median, white = planet 99.5th percentile, mapped to the channels' mean span; colour auto gains then 1). Both
+  opt-in, before alignment. Histogram (R/G/B/L + clipping) of the last render: GET /api/process/histogram. Hints for
+  every step and control in core/postprocess/controls.py (STEP_HINTS, CONTROL_HINTS), served in /api/process/meta.

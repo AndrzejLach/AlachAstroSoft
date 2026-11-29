@@ -8,6 +8,19 @@ from __future__ import annotations
 
 # (step, field, index or None, label, min, max, single step, decimals)
 CONTROLS: dict[str, list[tuple[str, int | None, str, float, float, float, int]]] = {
+    "background": [
+        ("gradient", None, "Gradient removal", 0, 1, 0.05, 2),
+        ("glow", None, "Glow removal", 0, 1, 0.05, 2),
+        ("protect_px", None, "Edge guard (px)", 0, 40, 0.5, 1),
+    ],
+    "rgb_balance": [
+        ("black", 0, "Red black point", 0, 0.5, 0.001, 3),
+        ("black", 1, "Green black point", 0, 0.5, 0.001, 3),
+        ("black", 2, "Blue black point", 0, 0.5, 0.001, 3),
+        ("white", 0, "Red white point", 0.02, 1, 0.005, 3),
+        ("white", 1, "Green white point", 0.02, 1, 0.005, 3),
+        ("white", 2, "Blue white point", 0.02, 1, 0.005, 3),
+    ],
     "align": [
         ("shifts", 0, "R shift x/y", -5, 5, 0.05, 2),
         ("shifts", 1, "B shift x/y", -5, 5, 0.05, 2),
@@ -48,6 +61,8 @@ CONTROLS: dict[str, list[tuple[str, int | None, str, float, float, float, int]]]
     ],
 }
 TITLES = {
+    "background": "Background & glow",
+    "rgb_balance": "RGB balance",
     "align": "RGB alignment",
     "denoise": "Denoise",
     "deconv": "Deconvolution",
@@ -58,3 +73,60 @@ TITLES = {
     "color": "Colour",
     "moons": "Highlight moons",
 }
+
+# One-line hints shown on hover: what a step does, and what a control changes.
+STEP_HINTS = {
+    "background": "Removes a smooth sky gradient and the glow (ghost halo) around the planet; "
+    "the planet's own edge and the moons are kept.",
+    "rgb_balance": "Automatic colour balance like WaveSharp's: each channel's sky becomes black "
+    "and its highlights match the others, so the background is neutral.",
+    "align": "Shifts red and blue onto green to remove colour fringes from atmospheric dispersion.",
+    "denoise": "Smooths fine noise before sharpening, so sharpening does not amplify it.",
+    "deconv": "Undoes the seeing blur (Richardson-Lucy with a Gaussian PSF).",
+    "wavelets": "Sharpens detail layer by layer, from the finest (1) to the coarsest (6).",
+    "dering": "Removes dark and bright rings that sharpening leaves along the limb and ring edges.",
+    "levels": "Sets black and white points, gamma, brightness and contrast.",
+    "local_contrast": "Brings out belts and zones on the planet's surface (rings and sky stay "
+    "as they are).",
+    "color": "White balance, saturation, hue, and the planet's colours from NASA reference images.",
+    "moons": "Brightens faint moons without touching the planet.",
+}
+CONTROL_HINTS = {
+    "Gradient removal": "How much of the fitted sky gradient to subtract (1 = all of it).",
+    "Glow removal": "How much of the glow around the planet to subtract (1 = all of it).",
+    "Edge guard (px)": "Width of the band around the planet left untouched, so its soft limb "
+    "is not cut.",
+    "Red black point": "Red level that becomes black (the sky's red).",
+    "Green black point": "Green level that becomes black (the sky's green).",
+    "Blue black point": "Blue level that becomes black (the sky's blue).",
+    "Red white point": "Red level of the planet's highlights; higher = less red.",
+    "Green white point": "Green level of the planet's highlights; higher = less green.",
+    "Blue white point": "Blue level of the planet's highlights; higher = less blue.",
+    "R shift x/y": "Red channel shift in pixels (x right, y down) relative to green.",
+    "B shift x/y": "Blue channel shift in pixels (x right, y down) relative to green.",
+    "Strength": "How strong the effect is.",
+    "PSF width (px)": "Width of the blur to undo; too large gives rings and noise.",
+    "Iterations": "More iterations sharpen more, and amplify noise more.",
+    "Damping": "Holds back deconvolution in flat, noisy areas.",
+    "Edge width (px)": "How far from edges the deringing works.",
+    "Black point": "Brightness that becomes black.",
+    "White point": "Brightness that becomes white.",
+    "Gamma": "Above 1 brightens mid-tones, below 1 darkens them.",
+    "Brightness": "Shifts all tones up or down.",
+    "Contrast": "Spreads tones apart (positive) or together (negative).",
+    "Radius (px)": "Size of the features to bring out: small for fine detail, large for belts.",
+    "Red": "Red gain.",
+    "Green": "Green gain.",
+    "Blue": "Blue gain.",
+    "Saturation": "Colour intensity (1 = unchanged).",
+    "Hue (°)": "Rotates all colours.",
+    "Palette strength": "How far colours move toward the NASA reference palette.",
+    "Lift": "How much faint moons are brightened.",
+    "Limb guard (px)": "Band around the planet where moons are not brightened.",
+}
+for _i in range(6):
+    CONTROL_HINTS[f"Layer {_i + 1} gain"] = (
+        f"Sharpening of detail layer {_i + 1} "
+        f"({'finest' if _i == 0 else 'coarsest' if _i == 5 else 'mid-size'} detail); "
+        "1 = unchanged."
+    )

@@ -28,7 +28,7 @@ from derot.core.ephem.table import guess_planet
 from derot.core.io.images import IMAGE_SUFFIXES, read_image
 from derot.core.measure.model import Measurement
 from derot.core.postprocess import ops
-from derot.core.postprocess.controls import CONTROLS, TITLES
+from derot.core.postprocess.controls import CONTROL_HINTS, CONTROLS, STEP_HINTS, TITLES
 from derot.core.postprocess.palette import builtin_palettes
 from derot.core.postprocess.recipe import BUILTINS, Recipe, apply, builtin, resolve
 from derot.core.postprocess.run import (
@@ -81,6 +81,7 @@ class ProcessWidget(QWidget):
         self.spins: dict[tuple[str, str, int | None, int], SliderSpin] = {}
         for step, ctrls in CONTROLS.items():
             box = QGroupBox(TITLES[step])
+            box.setToolTip(STEP_HINTS.get(step, ""))
             box.setCheckable(True)
             box.toggled.connect(lambda on, st=step: self._enable(st, on))
             form = QFormLayout(box)
@@ -98,6 +99,9 @@ class ProcessWidget(QWidget):
                     self.spins[(step, fld, idx, k)] = sp
                     col.addWidget(sp)
                 form.addRow(label, col)
+                lbl = form.labelForField(col)
+                if lbl is not None:
+                    lbl.setToolTip(CONTROL_HINTS.get(label, ""))
             if step == "color":
                 self.palette_box = QComboBox()
                 self.palette_box.addItem("Planet's own", "planet")
@@ -344,7 +348,7 @@ class ProcessWidget(QWidget):
     def save_image(self) -> None:
         if self.path is None:
             return
-        target, _, _ = process_file(self.path, self.recipe.manual(), png=True)
+        target, _, _ = process_file(self.path, self.recipe.manual(), png=True, new_version=True)
         self.status.setText(f"Saved {target.name} (+ PNG and settings)")
 
     def apply_folder(self) -> None:
