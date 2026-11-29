@@ -1,14 +1,15 @@
 #!/bin/zsh
-# Build dist/AlachAstroSoft-Native.app: the SwiftUI (Liquid Glass) app with the derot service
+# Build dist/AlachAstroSoft.app (the only app build): the SwiftUI (Liquid Glass) app with the derot service
 # embedded, so it runs on its own (no repo, no uv). Signs ad hoc, runs the Swift self-test in a
 # clean environment against the embedded service, and zips it. Needs macOS 26 + Command Line Tools.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 VERSION=$(uv run python -c 'import derot; print(derot.__version__)')
-APP="dist/AlachAstroSoft-Native.app"
+APP="dist/AlachAstroSoft.app"
+rm -rf dist/AlachAstroSoft-Native.app  # the old name, before the Qt app was retired
 
-echo "== 1/4 derot service (PyInstaller, no Qt)"
+echo "== 1/4 derot service (PyInstaller)"
 rm -rf build/native-service build/native-work
 UV_PROJECT_ENVIRONMENT=.venv-build uv run --no-group dev --group build pyinstaller \
   packaging/derot_service.spec --noconfirm --distpath build/native-service --workpath build/native-work
@@ -19,6 +20,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp native/AlachAstroMac/.build/release/AlachAstroMac "$APP/Contents/MacOS/AlachAstroSoft"
 cp packaging/AlachAstroSoft.icns "$APP/Contents/Resources/AlachAstroSoft.icns"
+ditto native/AlachAstroMac/Resources/fonts "$APP/Contents/Resources/fonts"  # Geist (SIL OFL)
 ditto build/native-service/derot-service "$APP/Contents/Resources/derot-service"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -26,7 +28,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>AlachAstroSoft</string>
   <key>CFBundleDisplayName</key><string>AlachAstroSoft</string>
-  <key>CFBundleIdentifier</key><string>pl.alach.alachastrosoft.native</string>
+  <key>CFBundleIdentifier</key><string>pl.alach.alachastrosoft</string>
   <key>CFBundleExecutable</key><string>AlachAstroSoft</string>
   <key>CFBundleIconFile</key><string>AlachAstroSoft</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -61,5 +63,6 @@ if grep -q "^FAIL" "$LOG" || ! grep -q "^PASS" "$LOG"; then
 fi
 echo "SELFTEST OK ($(grep -c '^PASS' "$LOG") checks)"
 
-ditto -c -k --keepParent "$APP" "dist/AlachAstroSoft-Native-${VERSION}-arm64.zip"
-ls -la dist/AlachAstroSoft-Native-*.zip
+rm -f dist/AlachAstroSoft-Native-*.zip
+ditto -c -k --keepParent "$APP" "dist/AlachAstroSoft-${VERSION}-arm64.zip"
+ls -la "dist/AlachAstroSoft-${VERSION}-arm64.zip"

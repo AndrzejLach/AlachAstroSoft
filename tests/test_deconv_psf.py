@@ -9,9 +9,17 @@ import numpy as np
 import pytest
 import tifffile
 
+from derot.core.ephem import kernels
 from derot.core.postprocess import psf as P
 from derot.core.postprocess.deconv import deconvolve
 from derot.core.postprocess.recipe import Recipe, apply, build_psf, resolve
+
+try:
+    kernels.load_planetary()
+    HAVE_KERNELS = True
+except kernels.KernelMissing:
+    HAVE_KERNELS = False
+needs_kernels = pytest.mark.skipif(not HAVE_KERNELS, reason="JPL kernels missing")
 
 
 def coma_kernel(r: int = 9) -> np.ndarray:
@@ -189,6 +197,7 @@ def test_reorient_kernel_follows_rotation_mirror_and_scale() -> None:
         assert abs(float(P.reorient_kernel(k, src, out).sum()) - 1) < 1e-4
 
 
+@needs_kernels  # Saturn's ring mask
 def test_stacked_moon_psf_coadds_faint_moons_from_the_source_stacks(
     tmp_path: Path, monkeypatch
 ) -> None:

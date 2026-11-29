@@ -4,10 +4,14 @@ A native macOS (Apple Silicon) tool for planetary imagers: ephemerides, image me
 derotation, post-processing and whole-night batch runs. It replaces the parts of WinJUPOS a
 planetary imager uses day to day, with a modern UI and bulk processing.
 
-- App: `dist/AlachAstroSoft.app` (build with `./scripts/build_app.sh`), or `uv run derot-ui`
-- Native app (SwiftUI, Liquid Glass, macOS 26; Measure tab so far): `dist/AlachAstroSoft-Native.app`
-  (build with `./scripts/build_native_app.sh`)
+- App: `dist/AlachAstroSoft.app`, a SwiftUI app (Liquid Glass, macOS 26, Apple Silicon) with the
+  Python core embedded as a local service. Build it with `./scripts/build_native_app.sh` (the only
+  build script; it runs the app's self-test in a clean environment). Tabs: Night, Measure,
+  Derotate, Process, Ephemeris.
 - CLI: `uv run derot --help` (the package and command are called `derot`)
+- Development: `uv sync`, then `uv run pytest`. Tests that need the owner's images (`testdata/`) or
+  the JPL kernels (`uv run derot kernels download`) skip when those are missing; CI runs
+  `ruff`, `mypy` (strict on `core/`) and `pytest` on macOS for every push.
 
 ## Recommended workflow
 

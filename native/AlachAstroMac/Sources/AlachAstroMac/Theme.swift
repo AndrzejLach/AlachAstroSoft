@@ -2,7 +2,7 @@ import AppKit
 import CoreText
 import SwiftUI
 
-/// Alach design-system tokens, mirrored from `src/derot/ui/theme.py` (DARK / LIGHT).
+/// Alach design-system tokens (dark / light), see the CLAUDE.md decisions log (2026-11-28 UI).
 /// Each colour resolves per appearance, so Liquid Glass and system light/dark just work.
 enum Theme {
     struct Pair { let dark: UInt32; let light: UInt32 }
@@ -31,13 +31,13 @@ enum Theme {
         })
     }
 
-    /// Geist (SIL OFL) from `src/derot/ui/fonts` or the app bundle; falls back to SF.
+    /// Geist (SIL OFL) from the app bundle or `native/AlachAstroMac/Resources/fonts`; falls back to SF.
     static func registerFonts() {
         var dirs: [URL] = []
         if let res = Bundle.main.resourceURL { dirs.append(res.appendingPathComponent("fonts")) }
         if let repo = (ProcessInfo.processInfo.environment["DEROT_REPO"]
             ?? Bundle.main.object(forInfoDictionaryKey: "DerotRepo") as? String) {
-            dirs.append(URL(fileURLWithPath: repo).appendingPathComponent("src/derot/ui/fonts"))
+            dirs.append(URL(fileURLWithPath: repo).appendingPathComponent("native/AlachAstroMac/Resources/fonts"))
         }
         for d in dirs {
             let files = (try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? []

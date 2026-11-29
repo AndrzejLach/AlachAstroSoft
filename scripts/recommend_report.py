@@ -6,18 +6,14 @@ docs/validation/recommend.md with a chart per session (outputs in out/; testdata
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
+import cv2
 from astropy.time import Time
-from PySide6.QtWidgets import QApplication
 
+from derot.core.analysis.chart import session_chart
 from derot.core.recommend.recommender import recommend_folder
-from derot.ui import theme
-from derot.ui.session_chart import SessionChart
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "validation" / "recommend.md"
@@ -25,8 +21,6 @@ IMG = ROOT / "docs" / "validation" / "img"
 
 
 def main() -> int:
-    app = QApplication.instance() or QApplication([])
-    theme.apply(app)  # type: ignore[arg-type]
     sessions = sorted(p for p in (ROOT / "testdata").glob("*/*/raw") if p.is_dir())
     rows, sections = [], []
     for folder in sessions:
@@ -38,12 +32,14 @@ def main() -> int:
         except ValueError as exc:
             rows.append(f"| {target} {date} | — | — | — | — | {exc} |")
             continue
-        chart = SessionChart()
-        chart.resize(900, 240)
-        chart.set_session(an, {d.tag for d in rec.stacks if d.included})
-        chart.set_window(Time(rec.reference_utc, scale="utc"), rec.window_half_min)
+        chart = session_chart(
+            an,
+            {d.tag for d in rec.stacks if d.included},
+            Time(rec.reference_utc, scale="utc"),
+            rec.window_half_min,
+        )
         img = IMG / f"recommend_{target}_{date}.png"
-        chart.grab().save(str(img))
+        cv2.imwrite(str(img), chart)
         s = an.summary
         alt = (
             f"{s.altitude_range_deg[0]:.0f} to {s.altitude_range_deg[1]:.0f}°"

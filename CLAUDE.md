@@ -35,11 +35,14 @@ Drift charts, projection maps, observation planning, measurement CSV databases b
 - Core: `numpy`, `opencv-python`, `scipy`, `numba` (hot loops), `astropy` (FITS, time, units),
   `skyfield` + JPL `de440s.bsp` (planet positions). Satellite kernels (e.g. `jup365`, `sat441`)
   via `spiceypy` or Skyfield's SPK support.
-- UI: `PySide6` (Qt 6) desktop app.
+- UI: SwiftUI app (`native/AlachAstroMac`, macOS 26, Liquid Glass) talking to the Python core through
+  `derot serve` (local HTTP + token). The PySide6 app was retired on 2026-11-30.
 - CLI: `typer`.
 - Tests: `pytest`. Lint/format: `ruff`. Types: `mypy` (strict on `core/`).
-- Packaging (Phase 5): `.app` bundle via `briefcase` or `pyinstaller`. Optional signing and
-  notarization with an Apple Developer account.
+- Packaging: the SwiftUI app with the core embedded as a PyInstaller-built `derot-service`
+  (`scripts/build_native_app.sh` → `dist/AlachAstroSoft.app`). Optional signing and notarization
+  with an Apple Developer account.
+- CI: GitHub Actions (`.github/workflows/ci.yml`, macos-latest, uv): ruff, mypy on `core/`, pytest.
 
 ## Project layout
 ```
@@ -52,7 +55,8 @@ src/derot/
     video/        # frame tracking, per-frame measurement, derotated SER writer
     batch/        # job queue, folder scanning, presets
   cli/            # typer app: `derot ephem|measure|derotate|video ...`
-  ui/             # PySide6 app
+  service/        # `derot serve`: local HTTP API + jobs for the SwiftUI app
+native/AlachAstroMac/  # SwiftUI app (Swift package), fonts in Resources/fonts
 tests/
 testdata/         # owner-supplied samples + WinJUPOS reference outputs (read-only)
 out/              # generated output (git-ignored)
@@ -139,15 +143,13 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   then `uv run derot process <folder>/derotated/rolling-N5/raw` and
   `uv run derot animate <that folder> [--fps 8] [--reverse] [--formats gif,apng,webp]`; night presets `rolling-5`, `rolling-5-anim`
 - Recommender validation report: `uv run python scripts/recommend_report.py` → docs/validation/recommend.md
-- UI: `uv run derot-ui`
 - Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--outputs raw,preview] [--dry-run]`
 - Local service for native/browser UIs: `uv run derot serve [--port 0] [--parent-stdin]` (prints a JSON handshake, localhost + token)
-- Native SwiftUI app (macOS 26, Liquid Glass; Measure tab ported): `cd native/AlachAstroMac && ./build_app.sh`, then
+- Dev build of the app (spawns `uv run derot serve` in this repo): `cd native/AlachAstroMac && ./build_app.sh`, then
   `open .build/AlachAstroMac.app --args <session folder>`; end-to-end check on a scratch copy:
   `DEROT_SELFTEST=1 .build/AlachAstroMac.app/Contents/MacOS/AlachAstroMac out/<copy>`; design + status in docs/design/native-ui.md
-- Build the app: `./scripts/build_app.sh` → `dist/AlachAstroSoft.app` + zip (builds in `.venv-build`, runs `--selftest` in a clean env)
-- Build the native app: `./scripts/build_native_app.sh` → `dist/AlachAstroSoft-Native.app` + zip (SwiftUI + embedded `derot-service`,
-  no Qt; Swift self-test in a clean env against the embedded service). Dev build: `native/AlachAstroMac/build_app.sh`
+- Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
+  embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
 ## Working agreements for Claude
 - Before each phase, propose a short design (modules, data types, tests) and wait for an OK.
@@ -169,7 +171,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [x] Extras (2026-11-28): frame selection + sharpness scores, zoom in all previews, post-processing (Process tab, `derot process`, recipes, NASA palettes), see docs/validation/postprocess.md
 
 - [ ] Phase 6 — Capture pre-processing + lucky-imaging stacking (replace PIPP and AutoStakkert!3), see the 2026-11-29 decision
-- [ ] Retire the Qt UI (SwiftUI only), see the 2026-11-29 decision
+- [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
 - 2026-11-28: Python + PySide6 + typer chosen for speed of development and mature scientific libraries.
@@ -306,4 +308,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-29: Wavelets: default brightness-only sharpening (same change added to R, G, B) and edge-aware layers
   (edge-avoiding à trous, edge contrast 0.15 x planet brightness); classic B3 / per-channel still selectable;
   per-layer denoise sliders exposed. See docs/validation/postprocess.md.
+- 2026-11-30: Qt UI retired (owner, 2026-11-29 decision): the SwiftUI app is `AlachAstroSoft.app` (bundle id
+  pl.alach.alachastrosoft), built only by scripts/build_native_app.sh; the session chart for reports moved to
+  core/analysis/chart.py (OpenCV), Geist fonts to native/AlachAstroMac/Resources/fonts (now also copied into the
+  release bundle). Tests needing testdata/ or the JPL kernels skip cleanly; CI on GitHub Actions.
 

@@ -1,5 +1,5 @@
 # PyInstaller spec for the derot service embedded in the native app
-# (AlachAstroSoft-Native.app/Contents/Resources/derot-service/). No Qt. Built by
+# (AlachAstroSoft.app/Contents/Resources/derot-service/). Built by
 # scripts/build_native_app.sh.
 import os
 from pathlib import Path
@@ -20,7 +20,7 @@ datas = (
     + collect_data_files("erfa")
 )
 hidden = (
-    collect_submodules("derot", filter=lambda name: not name.startswith("derot.ui"))
+    collect_submodules("derot")
     + collect_submodules("astropy.io.fits")
     + ["jplephem.spk"]
 )
@@ -31,7 +31,7 @@ a = Analysis(
     datas=datas,
     hiddenimports=hidden,
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyQt5", "PyQt6", "PySide6",
-              "shiboken6", "derot.ui"],
+              "shiboken6"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
