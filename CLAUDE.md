@@ -162,11 +162,14 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [x] Phase 1 — Ephemerides (2026-11-28; all planets match Horizons far inside tolerance, see docs/validation/phase-1.md)
 - [x] Phase 2 — Image measurement (2026-11-28; 302 frames / 9 nights, see docs/validation/phase-2.md)
 - [x] Phase 3 — Image derotation (2026-11-28; parity or better vs WinJUPOS, no seams/ghosts, see docs/validation/phase-3.md)
-- [ ] Phase 4 — Video measurement & derotation — ON HOLD (owner, 2026-11-28): do Phase 5 first, then come back; needs a real ASICap SER capture
+- [ ] Phase 4 — Video measurement & derotation — DEFERRED (owner, 2026-11-29): replaced in priority by Phase 6 (PIPP + AS!3 replacement); may return later
 - [x] Phase 5 — Bulk & packaging (2026-11-28; `derot night`, Night tab, presets, AlachAstroSoft.app with clean-env self-test, see docs/validation/phase-5.md)
 - [x] Raw + _conv pairs (2026-11-28): measure on the sharpened twin, derotate both (main + preview), see README "Recommended workflow"
 - [x] Session analysis + rule-based recommendations, layers 1–2 (2026-11-28): see docs/validation/recommend.md; layer 3 (learning) only logged
 - [x] Extras (2026-11-28): frame selection + sharpness scores, zoom in all previews, post-processing (Process tab, `derot process`, recipes, NASA palettes), see docs/validation/postprocess.md
+
+- [ ] Phase 6 — Capture pre-processing + lucky-imaging stacking (replace PIPP and AutoStakkert!3), see the 2026-11-29 decision
+- [ ] Retire the Qt UI (SwiftUI only), see the 2026-11-29 decision
 
 ## Decisions log
 - 2026-11-28: Python + PySide6 + typer chosen for speed of development and mature scientific libraries.
@@ -293,4 +296,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-29: Denoise: method wavelet (original, unchanged with uniform noise and colour 0) | non-local means (OpenCV,
   strength 1 = h 2.5 sigma); noise model photon (sqrt stabilisation) | uniform; separate colour-noise reduction on
   (B-Y, R-Y). No new libraries (BM3D skipped for that reason). See docs/validation/postprocess.md.
-
+- 2026-11-29: Owner decisions: (1) SwiftUI is the only UI. The PySide6 app (`derot-ui`, `src/derot/ui`,
+  `AlachAstroSoft.app` Qt build) is retired; the Python core runs only behind `derot serve` and the CLI.
+  (2) Phase 4 (video derotation) deferred. (3) New Phase 6: one tool for the whole planetary workflow —
+  replace PIPP (SER/AVI ingest, debayer, centring/cropping, frame rejection, quality sort) and
+  AutoStakkert!3 (frame quality grading, global + multi-point alignment, stacking, raw + _conv output with
+  the same crop and AS!3-style naming so the existing pairing keeps working). Validate against PIPP and
+  AS!3 outputs of the same captures from ~/ASICAP.
