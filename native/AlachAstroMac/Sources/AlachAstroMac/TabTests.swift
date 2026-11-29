@@ -115,7 +115,11 @@ extension TabTests {
     static func process(_ app: AppModel, _ folder: String) async {
         let p = app.process
         await p.loadMeta()
-        check((p.meta?.steps.count ?? 0) == 9 && p.meta?.steps.last?.title == "Highlight moons", "process: 9 steps incl. Highlight moons")
+        let steps = p.meta?.steps ?? []
+        check(steps.count == 11 && steps.prefix(2).map(\.key) == ["background", "rgb_balance"] && steps.last?.title == "Highlight moons",
+              "process: \(steps.count) steps (Background & glow, RGB balance … Highlight moons)")
+        check(!steps.isEmpty && steps.allSatisfy { !$0.hint.isEmpty && $0.controls.allSatisfy { !$0.hint.isEmpty } },
+              "process: hints on every step and control")
         let allRows = (p.meta?.steps ?? []).flatMap(rows)
         let labelsDistinct = (p.meta?.steps ?? []).allSatisfy { st in Set(rows(st).map(\.label)).count == rows(st).count }
         check(Set(allRows.map(\.id)).count == allRows.count && labelsDistinct,
@@ -125,6 +129,15 @@ extension TabTests {
         await SelfTest.waitFor(60) { p.result != nil && !p.rendering }
         check(p.result != nil && !p.files.isEmpty, "process: open folder renders (\(p.files.count) images)")
         check(p.status.hasPrefix("Auto: S/N") || p.status.hasSuffix("ready"), "process: Auto all on open (\(p.status))")
+        await SelfTest.waitFor(10) { p.histogram != nil }
+        check(p.histogram?.l.count == 256 && p.histogram?.r?.count == 256, "process: histogram of the render")
+        p.showOriginal = true
+        await SelfTest.waitFor(10) { p.original != nil }
+        try? await Task.sleep(for: .milliseconds(300))
+        let ho = p.histogram
+        p.showOriginal = false
+        try? await Task.sleep(for: .milliseconds(300))
+        check(ho != nil && ho?.l != p.histogram?.l, "process: histogram follows Show original")
         let k = ProcKey(step: "levels", field: "gamma", index: nil, part: 0)
         let d = p.defaultValue(k)
         let before = p.result
@@ -192,6 +205,12 @@ extension TabTests {
             if let f = app.measure.folder {
                 let d = f + "/derotated"
                 await p.openFolder(FileManager.default.fileExists(atPath: d) ? d : f)
+            }
+            if env["DEROT_SNAPSHOT_STEPS"] == "1" {
+                await SelfTest.waitFor(30) { p.result != nil && !p.rendering && !p.autoing }
+                p.setEnabled("background", true)
+                p.setEnabled("rgb_balance", true)
+                await p.autoAll(keepManual: true)
             }
         default: break
         }

@@ -273,7 +273,7 @@ their behaviour is unchanged): `run_plan` → `core/batch/night.py`, `CONTROLS`/
 `core/measure/pairing.py`. All numbers still come from Python.
 
 **Self-test:** `DEROT_SELFTEST=1` now covers every tab (Measure 14, Ephemeris 5, Night 7,
-Derotate 13, Process 13 checks; 52 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one tab.
+Derotate 13, Process 16 checks; 55 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one tab.
 `scripts/build_native_app.sh` runs all of it in a clean environment against the embedded service.
 
 ### Parity by tab
@@ -320,6 +320,25 @@ Derotate 13, Process 13 checks; 52 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one
 - **Not at parity:** none known. The analysis's dispersion warnings appear in the recommendation
   card the same way as the others. `derot align-rgb` and the rolling CLI flags are CLI-only, as on
   `main`.
+
+### Round 4: Process histogram, hints, new steps (2026-11-29, follows `main` 73abd78)
+
+![Process with Background & glow and RGB balance on, histogram panel](img/native-process-histogram-dark.jpg)
+
+- **Histogram:** a glass panel over the Process stage (toolbar toggle **Histogram**) draws R, G, B
+  and luminance on a sqrt count scale, with the clipped-black and clipped-white percentages in
+  orange when they get large. It comes from `GET /api/process/histogram` and refreshes after every
+  render (half size while dragging, full size on release). With **Show original** on, it shows
+  `which=original`.
+- **Hints:** each step header and each control label shows its `hint` from `/api/process/meta`
+  on hover.
+- **New steps:** **Background & glow** and **RGB balance** come through the generic step UI as-is
+  (plain and indexed controls; 40 distinct slider rows in all). The half-size drag preview now
+  also scales `background.protect_px`.
+- **Versioned saves:** Save image reports the new version's file name (`_proc_v2.tif`, …),
+  which the self-test checks.
+- **Self-test:** Process adds checks for 11 steps, hints, the render histogram, and the histogram
+  following Show original (55 checks in all).
 
 ### Can the native app replace the Qt app?
 

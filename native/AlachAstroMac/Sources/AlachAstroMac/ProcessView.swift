@@ -4,11 +4,11 @@ import SwiftUI
 // MARK: - models (derot.service.process_api)
 
 struct ProcControl: Decodable, Hashable, Sendable {
-    let field: String; let index: Int?; let label: String
+    let field: String; let index: Int?; let label: String; let hint: String
     let min: Double; let max: Double; let step: Double; let decimals: Int; let parts: Int
 }
 struct ProcStep: Decodable, Identifiable, Sendable {
-    let key: String; let title: String; let controls: [ProcControl]
+    let key: String; let title: String; let hint: String; let controls: [ProcControl]
     var id: String { key }
 }
 struct ProcPalette: Decodable, Hashable, Sendable { let value: String; let label: String }
@@ -19,6 +19,12 @@ struct ProcOpen: Decodable, Sendable {
     struct Rect: Decodable, Sendable { let cx: Double; let cy: Double; let r: Double }
     let path: String; let width: Int; let height: Int; let planet: String?; let measured: Bool
     let planetRect: Rect?
+}
+
+/// `GET /api/process/histogram`: counts per bin for R, G, B and luminance (decoded snake_case).
+struct ProcHistogram: Decodable, Sendable {
+    let r: [Int]?; let g: [Int]?; let b: [Int]?; let l: [Int]
+    let bins: Int; let clippedBlackPct: Double; let clippedWhitePct: Double
 }
 
 /// One slider position in the recipe: step.field[index][part].
@@ -78,7 +84,14 @@ final class ProcessStore {
     var info: ProcOpen?
     var result: NSImage?
     var original: NSImage?
-    var showOriginal = false { didSet { if showOriginal && original == nil { Task { await loadOriginal() } } } }
+    var showOriginal = false {
+        didSet {
+            if showOriginal && original == nil { Task { await loadOriginal() } }
+            if showOriginal != oldValue { Task { await loadHistogram() } }
+        }
+    }
+    var histogram: ProcHistogram?
+    var showHistogram = true
     var status = "Open an image or a folder of derotated images."
     var rendering = false
     var job: JobState?
@@ -241,7 +254,17 @@ final class ProcessStore {
             guard path == p else { return }
             result = NSImage(data: data)
             status = "\(URL(fileURLWithPath: p).lastPathComponent): " + (scale < 1 ? "preview (half size)" : "ready")
+            await loadHistogram()
         } catch { self.error = error.localizedDescription }
+    }
+
+    /// The histogram of what is on screen: the last render, or the original.
+    func loadHistogram() async {
+        guard let p = path else { histogram = nil; return }
+        let which = showOriginal ? "original" : "result"
+        if let h: ProcHistogram = try? await service.getJSON("api/process/histogram", ["path": p, "which": which, "bins": "256"]) {
+            if path == p { histogram = h }
+        }
     }
 
     // MARK: output
@@ -341,6 +364,11 @@ struct ProcessView: View {
                     }
                 }
                 .overlay(alignment: .top) { if let e = store.error { ErrorBanner(text: e) { store.error = nil } } }
+                .overlay(alignment: .bottomLeading) {
+                    if store.showHistogram, let h = store.histogram {
+                        HistogramPanel(h: h, original: store.showOriginal).padding(14).padding(.bottom, 44)
+                    }
+                }
                 .inspector(isPresented: $showInspector) {
                     RecipeInspector().inspectorColumnWidth(min: 340, ideal: 400, max: 520)
                 }
@@ -362,6 +390,8 @@ struct ProcessView: View {
                     Button("Load recipe…") { Task { await store.loadRecipe() } }
                     Button("Save recipe…") { Task { await store.saveRecipe() } }
                 } label: { Label("Recipe", systemImage: "slider.horizontal.3") }
+                Toggle(isOn: $store.showHistogram) { Label("Histogram", systemImage: "chart.bar.xaxis") }
+                    .help("R, G, B and luminance histogram of what is shown (sqrt counts)")
                 Toggle(isOn: $store.showOriginal) { Label("Show original", systemImage: "rectangle.lefthalf.inset.filled") }
                     .disabled(store.path == nil)
                 Button { Task { await store.saveImage() } } label: { Label("Save image", systemImage: "square.and.arrow.down") }
@@ -385,6 +415,52 @@ struct ProcessView: View {
                 await store.openFolder(d)
             }
         }
+    }
+}
+
+/// R/G/B/luminance curves on a sqrt count scale, with the clipped shares at both ends.
+struct HistogramPanel: View {
+    let h: ProcHistogram
+    var original = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(original ? "Histogram · original" : "Histogram").font(Theme.brand(12, .semibold))
+                Spacer()
+                Text(String(format: "black %.2f %%  ·  white %.2f %%", h.clippedBlackPct, h.clippedWhitePct))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(h.clippedWhitePct > 0.5 ? Theme.run : .secondary)
+                    .help("Share of pixels clipped to black (luminance; mostly the sky) and to white (any channel; orange above 0.5 %)")
+            }
+            let series: [([Int], Color)] = [(h.r, Color(hex: 0xFF5A5F)), (h.g, Color(hex: 0x4CD964)), (h.b, Color(hex: 0x4A9DFF))]
+                .compactMap { a, c in a.map { ($0, c) } } + [(h.l, Theme.ink)]
+            let peak = sqrt(Double(series.flatMap { $0.0.dropFirst().dropLast() }.max() ?? 1))  // ends spike when clipped
+            Canvas { ctx, size in
+                for (i, (counts, color)) in series.enumerated() {
+                    guard counts.count > 1 else { continue }
+                    var p = Path()
+                    for (k, c) in counts.enumerated() {
+                        let x = size.width * CGFloat(k) / CGFloat(counts.count - 1)
+                        let y = size.height * (1 - min(1, CGFloat(sqrt(Double(c)) / max(peak, 1))))
+                        k == 0 ? p.move(to: CGPoint(x: x, y: y)) : p.addLine(to: CGPoint(x: x, y: y))
+                    }
+                    let isLum = i == series.count - 1
+                    if isLum {
+                        var fill = p
+                        fill.addLine(to: CGPoint(x: size.width, y: size.height))
+                        fill.addLine(to: CGPoint(x: 0, y: size.height))
+                        fill.closeSubpath()
+                        ctx.fill(fill, with: .color(color.opacity(0.12)))
+                    }
+                    ctx.stroke(p, with: .color(color.opacity(isLum ? 0.9 : 0.85)), lineWidth: isLum ? 1.4 : 1)
+                }
+            }
+            .frame(height: 96)
+        }
+        .frame(width: 300)
+        .padding(12)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -414,6 +490,7 @@ struct RecipeInspector: View {
                                                          set: { store.setEnabled(step.key, $0) }))
                             .toggleStyle(.switch).controlSize(.mini).tint(Theme.astro)
                             .font(Theme.brand(13, .semibold))
+                            .help(step.hint)
                         Spacer()
                         Toggle("Auto", isOn: Binding(get: { store.recipe[step.key]?["auto"]?.bool ?? false },
                                                      set: { store.setAuto(step.key, $0) }))
@@ -454,7 +531,7 @@ struct ProcSlider: View {
         let d = store.defaultValue(key)
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(label).font(.callout)
+                Text(label).font(.callout).help(control.hint)
                 Spacer()
                 TextField(label, value: Binding(get: { store.value(key) }, set: { store.edit(key, min(max($0, control.min), control.max), dragging: false) }),
                           format: .number.precision(.fractionLength(control.decimals)))
