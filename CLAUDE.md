@@ -144,6 +144,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   `uv run derot animate <that folder> [--fps 8] [--reverse] [--formats gif,apng,webp]`; night presets `rolling-5`, `rolling-5-anim`
 - Phase 6 ingest (PIPP replacement): `uv run derot ingest <captures|folders> [--crop N] [--bayer RGGB] [--ser] [--out DIR] [--workers 4]`
   → `<capture folder>/stacks/ingest/<capture>.ingest.json` (+ cropped SER with timestamps); `derot info` reads AVI too
+- Phase 6 grading (AS!3 analysis): `uv run derot grade <captures|folders> [--keep 25%|800] [--noise-robust 6] [--out DIR]` → `<capture>.grade.json`;
+  keep rules in recommend_rules.yaml `stack:`
 - Link ASICap captures + their PIPP/AS!3 results into testdata (symlinks): `uv run python scripts/link_captures.py ~/ASICAP/Saturn/2026-11-27Z/<capture>.AVI ...`
 - Recommender validation report: `uv run python scripts/recommend_report.py` → docs/validation/recommend.md
 - Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--outputs raw,preview] [--dry-run]`
@@ -175,6 +177,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 
 - [ ] Phase 6 — Capture pre-processing + lucky-imaging stacking (replace PIPP and AutoStakkert!3), see the 2026-11-29 decision
   - [x] 6a Ingest (2026-11-30): AVI reader (ASICap's >2 GB files), ASICap log times, centre/crop/reject, `derot ingest`; see docs/validation/phase-6.md
+  - [x] 6b Quality grading (2026-11-30): frame score (lapl<k> detail x edge, capture-normalised), keep rules, `derot grade`
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -323,3 +326,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   assumed. Frames are read with pread (memmap faulting was ~9x slower than the SSD). Ingest results go to
   <capture folder>/stacks/ingest/. Captures and PIPP/AS!3 references are symlinked into testdata/<planet>/<date>/captures/
   and references/ (git-ignored); capture notes live in docs/validation/phase-6.md (testdata/ stays read-only).
+- 2026-11-30: Phase 6b: frame scores are normalised by the capture's typical brightness, not each frame's (per-frame
+  normalisation ranked clouded frames' noise as detail). Ingest also rejects frames below 0.5 x the capture's clear
+  flux (90th percentile): a long cloud fools a running median (Saturn 2026-11-27 1958_2 was clouded for ~3000 frames).
+  Saved ingest results carry INGEST_VERSION and are made again when it changes.
+

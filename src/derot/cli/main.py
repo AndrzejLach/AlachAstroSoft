@@ -24,7 +24,7 @@ def _register() -> None:
     from derot.cli.night import night_cmd, presets_app
     from derot.cli.process import animate_cmd, process_cmd
     from derot.cli.serve import serve_cmd
-    from derot.cli.stack import ingest_cmd
+    from derot.cli.stack import grade_cmd, ingest_cmd
 
     app.command()(ephem)
     app.command()(measure)
@@ -39,6 +39,7 @@ def _register() -> None:
     app.command("serve")(serve_cmd)
     app.command("align-rgb")(align_rgb_cmd)
     app.command("ingest")(ingest_cmd)
+    app.command("grade")(grade_cmd)
     app.add_typer(presets_app, name="presets")
     app.add_typer(kernels_app, name="kernels")
 

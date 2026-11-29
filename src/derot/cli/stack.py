@@ -11,6 +11,7 @@ from typing import Annotated
 import typer
 
 from derot.core.io.video import VIDEO_SUFFIXES
+from derot.core.stack.ingest import INGEST_VERSION, IngestResult
 
 
 def capture_files(paths: list[Path]) -> list[Path]:
@@ -85,3 +86,74 @@ def ingest_cmd(
     for line in lines:
         typer.echo(line)
     typer.echo(f"results in {ingest_dir(caps[0], out)}")
+
+
+def ingested(
+    cap: Path, out: Path | None, crop: int | None = None, bayer: str | None = None
+) -> IngestResult:
+    """The capture's ingest result: the saved one when newer than the capture, else ingest now."""
+    from derot.core.stack.ingest import IngestOptions, ingest
+
+    saved = ingest_dir(cap, out) / f"{cap.name}.ingest.json"
+    if saved.exists() and saved.stat().st_mtime >= cap.stat().st_mtime and crop is None:
+        old = IngestResult.load(saved)
+        if old.version == INGEST_VERSION:
+            return old
+    r = ingest(cap, IngestOptions(crop=crop, bayer=bayer))
+    r.save(saved)
+    return r
+
+
+def _grade_one(args: tuple[Path, Path | None, float | None, int | None, int | None]) -> str:
+    from derot.core.stack.quality import GradeOptions, grade
+
+    cap, out, keep_pct, keep_frames, noise_robust = args
+    ing = ingested(cap, out)
+    g = grade(ing, GradeOptions(noise_robust, keep_pct, keep_frames))
+    g.save(ingest_dir(cap, out) / f"{cap.name}.grade.json")
+    c = g.curve
+    curve = " ".join(f"{c[int(i * (len(c) - 1) / 4)]:.0f}" for i in range(5)) if c else "-"
+    return (
+        f"{cap.name}: graded {len(g.indices)} frames (lapl{g.noise_robust}), quality curve "
+        f"best..worst {curve}; keep {len(g.keep)} ({g.keep_pct:.0f} %): {g.reason}; "
+        f"mid {g.mid_utc[:23] if g.mid_utc else '?'} UT; {g.frames_per_s:.0f} frames/s"
+    )
+
+
+def grade_cmd(
+    paths: Annotated[list[Path], typer.Argument(help="SER/AVI captures or folders", exists=True)],
+    keep: Annotated[
+        str | None, typer.Option(help="Frames to keep: '25%' or '800' (default: the rules)")
+    ] = None,
+    noise_robust: Annotated[
+        int | None, typer.Option(help="Quality metric smoothing k (lapl<k>, default 6)")
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option(help="Output folder (default: <capture folder>/stacks/ingest)")
+    ] = None,
+    workers: Annotated[int, typer.Option(help="Captures processed in parallel")] = 4,
+) -> None:
+    """Grade every frame (Phase 6b, the AS!3 analysis) and choose the frames to stack: best N %
+    or N frames, or the stack rules in recommend_rules.yaml. Writes <capture>.grade.json."""
+    caps = capture_files(paths)
+    if not caps:
+        typer.echo("No SER/AVI captures found.", err=True)
+        raise typer.Exit(1)
+    pct = frames = None
+    if keep:
+        try:
+            if keep.endswith("%"):
+                pct = float(keep[:-1])
+            else:
+                frames = int(keep)
+        except ValueError as exc:
+            typer.echo("--keep takes '25%' or a frame count", err=True)
+            raise typer.Exit(1) from exc
+    jobs = [(c, out, pct, frames, noise_robust) for c in caps]
+    lines: Iterator[str]
+    if workers <= 1 or len(caps) == 1:
+        lines = map(_grade_one, jobs)
+    else:
+        lines = ProcessPoolExecutor(max_workers=min(workers, len(caps))).map(_grade_one, jobs)
+    for line in lines:
+        typer.echo(line)

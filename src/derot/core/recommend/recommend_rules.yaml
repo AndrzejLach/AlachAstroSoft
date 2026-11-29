@@ -43,6 +43,16 @@ defaults:
   rings:
     auto: true                  # Saturn: ring handling on
 
+  stack:                        # Phase 6: frames kept per capture when stacking (core/stack/quality.py)
+    keep_pct: 25                # the default (the owner's AS!3 / PIPP setting)
+    poor_median_pct: 55         # quality curve falls fast: median frame below this % of the best ...
+    poor_keep_pct: 15           # ... then keep only this %
+    good_median_pct: 80         # flat curve: median frame at least this % of the best ...
+    good_keep_pct: 35           # ... then keep this %
+    min_frames: 200             # never fewer frames (when the capture has them)
+    max_frames: 3000            # never more
+    noise_robust: 6             # Laplacian smoothing of the quality metric: sigma = k / 4 px (name: lapl<k>)
+
   warnings:
     low_altitude_deg: 25        # whole session below this: dispersion warning
     min_stacks: 3               # fewer stacks left after filtering: warning

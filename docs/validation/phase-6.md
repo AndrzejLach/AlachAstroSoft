@@ -34,10 +34,16 @@ The capture notes live here rather than in `testdata/` (read-only by project rul
 |---|---|---|---|---|---|---|---|
 | Saturn 2026-11-27 2008_6 (best) | 5000 | 4986 | 14 partly outside | 13 partial | 448 | +1.44 s | 1244 |
 | Saturn 2026-11-27 2003_3 | 5000 | 4999 | 1 partly outside | 1 partial | 448 | +4.01 s | 1220 |
-| Saturn 2026-11-27 1958_2 (worst) | 5000 | 4734 | 266 partly outside | 193 no planet, 113 partial, 186 below min. diameter | 448 | +4.67 s | 1225 |
+| Saturn 2026-11-27 1958_2 (worst) | 5000 | 2191 | 266 partly outside, 2543 brightness drop | 193 no planet, 113 partial, 186 below min. diameter | 448 | +4.67 s | 1225 |
 | Saturn 2025-08-05 2239_8 (mono) | 10000 | 10000 | none | - | 240 | +2.55 s | 1733 |
 | Uranus 2026-11-08 2023_3 | 5000 | 4964 | 28 missing, 8 partly outside | (PIPP joined 3 captures) | 112 | +3.59 s | 2427 |
 
+- **1958_2 was clouded, not badly seen**: for its first ~3000 frames the planet's flux is 20-40 % of the
+  clear level, then the sky clears (2008_6 stays at 0.8-1.0 throughout). A running median follows a dip that
+  long, so frames are also rejected below 0.5 x the capture's clear level (90th percentile of the flux).
+- **Centring vs AS!3**: AS!3's `.as3` session file lists its planet position for every frame ("Planet
+  Stabilization"). Ours minus AS!3's: offset (0.03, 0.12) px and scatter (0.10, 0.05) px on 2008_6, max 0.4 px;
+  2003_3 the same; 1958_2 (clouds) scatter (0.45, 0.28) px. Same convention, same centre of brightness.
 - The name stamp is truncated to tenths of a minute (6 s), so the first frame falls 0-6 s after it.
 - PIPP then kept 25 % by quality (1250 frames); quality selection is 6b.
 - Rejections checked by eye (`out/compare/ingest-rejections.png`): rings cut by the frame edge on 1958_2; Uranus
@@ -49,3 +55,30 @@ The capture notes live here rather than in `testdata/` (read-only by project rul
   No Numba: detection runs in OpenCV at ~0.4 ms per 480 x 480 frame.
 - **Crop**: 1.5 x the planet's extent (95th percentile, rings included) + 32 px, a multiple of 16, at most the
   frame (PIPP/AS!3 kept the full 480 / 240 px on these nights; `--crop 480` reproduces that).
+
+## 6b Quality grading (2026-11-30)
+
+`derot grade <captures|folders> [--keep 25%|N] [--noise-robust 6] [--out DIR]` (`core/stack/quality.py`;
+rules in `recommend_rules.yaml`, `stack:`). Writes `<capture>.grade.json` (scores, quality curve, kept frames,
+reason, quality-weighted mid-time).
+
+- **Metric** (the app's sharpness family, on each frame's own planet region): detail = std of the Laplacian of
+  the brightness smoothed with sigma = k/4 px (`lapl<k>`, k = 6; AS!3's "Laplace, noise robust 6" on these
+  nights), inside the planet shrunk by 3 px, sky noise removed; edge = 90th percentile of the gradient along the
+  planet's edge; score = sqrt(detail x edge).
+- **Within a capture both are divided by the capture's typical brightness, not each frame's own.** The first
+  version normalised per frame and on 1958_2 ranked the faintest (clouded) frames best: their noise looked like
+  detail. Fixed; a test keeps dim frames below clear ones.
+- **Selection** (rules, each with a reason): 25 % by default; 15 % when the median frame is below 55 % of the
+  best; 35 % when it is at least 80 %; 200 to 3000 frames.
+
+| Capture | Graded | Kept | Rule | Rank corr. with PIPP | Our top-N in PIPP's kept N | Frames/s |
+|---|---|---|---|---|---|---|
+| Saturn 2008_6 | 4986 | 1246 (25 %) | default, median 73 % | 0.47 (its 1250 frames) | 65 % | 504 |
+| Saturn 2003_3 | 4999 | 1250 (25 %) | default, median 75 % | 0.47 | 63 % | 466 |
+| Saturn 1958_2 | 2191 (clouds out) | 548 (25 %) | default, median 72 % | 0.74 | 92 % | 573 |
+| Saturn 2025-08-05 (mono) | 10000 | 3000 (30 %) | flat (85 %), capped | - | - | 1301 |
+| Uranus 2023_3 | 4964 | 1241 (25 %) | default, median 65 % | (PIPP joined 3 captures) | - | 2174 |
+
+PIPP's ranking is a reference, not the truth: whose selection stacks better is decided by the stack sharpness
+in 6c. AS!3 does not write per-frame qualities (its `.as3` gives the median and quartiles only).

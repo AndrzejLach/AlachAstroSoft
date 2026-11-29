@@ -15,7 +15,8 @@ Rejections, each with its reason, decided after the pass against a centred runni
 accepted frames (so a slow brightness change over the capture is not a "cloud"):
   "planet missing" - no region of at least ``min_area_px``;
   "planet partly outside the frame" - the region touches the frame edge;
-  "brightness drop (clouds?)" - flux below ``cloud_drop`` x the running median;
+  "brightness drop (clouds?)" - flux below ``cloud_drop`` x the running median, or below
+      ``cloud_global`` x the capture's clear-sky level (90th percentile: long clouds);
   "extreme blur" - sharpness below ``blur_floor`` x the running median.
 
 Mid-time = sharpness-weighted mean time of the accepted frames (6b re-weights with the final
@@ -46,6 +47,8 @@ _DEBAYER = {
     ColorLayout.BAYER_GBRG: cv2.COLOR_BayerGBRG2RGB_EA,
     ColorLayout.BAYER_BGGR: cv2.COLOR_BayerBGGR2RGB_EA,
 }
+# bump when the ingest logic changes: saved results of an older version are made again
+INGEST_VERSION = 2
 REASONS = (
     "planet missing",
     "planet partly outside the frame",
@@ -60,6 +63,7 @@ class IngestOptions:
     bayer: str | None = None  # override the Bayer pattern (else derot.toml / log / header)
     min_area_px: int = 40  # smallest planet region (full-resolution px)
     cloud_drop: float = 0.7  # flux below this x the running median: brightness drop
+    cloud_global: float = 0.5  # flux below this x the capture's clear level (90th pct): too
     blur_floor: float = 0.35  # quick sharpness below this x the running median: extreme blur
     window: int = 51  # running-median window, frames
     max_frames: int | None = None  # only the first N frames (tests, quick looks)
@@ -92,6 +96,7 @@ class IngestResult:
     mid_utc: str | None
     seconds: float
     options: dict[str, Any] = field(default_factory=dict)
+    version: int = INGEST_VERSION
 
     @property
     def used(self) -> list[FrameRecord]:
@@ -128,6 +133,7 @@ class IngestResult:
     def load(cls, path: Path) -> IngestResult:
         d = json.loads(path.read_text())
         d.pop("summary", None)
+        d.setdefault("version", 0)
         d["frames"] = [FrameRecord(**{**f, "bbox": tuple(f["bbox"])}) for f in d["frames"]]
         return cls(**d)
 
@@ -274,6 +280,15 @@ def _reject_by_running_median(recs: list[FrameRecord], o: IngestOptions) -> None
             if r.area > 0 and r.flux / r.area < 0.3 * typical:
                 r.reason = REASONS[0]
     ok = np.array([r.reason is None for r in recs])
+    # long clouds: a running median follows a dip lasting many frames, so also compare each frame
+    # with the capture's clear-sky level (90th percentile of the flux)
+    fl = [r.flux for i, r in enumerate(recs) if ok[i]]
+    if fl:
+        clear = float(np.percentile(fl, 90))
+        for i, r in enumerate(recs):
+            if ok[i] and r.flux < o.cloud_global * clear:
+                r.reason = REASONS[2]
+                ok[i] = False
     for attr, floor, reason in (
         ("flux", o.cloud_drop, REASONS[2]),
         ("sharpness", o.blur_floor, REASONS[3]),
