@@ -150,8 +150,15 @@ def _process_folder(job: Job) -> dict[str, Any]:
     return folder_job(job)
 
 
+def _animate(job: Job) -> dict[str, Any]:
+    from derot.service.process_api import animate_job
+
+    return animate_job(job)
+
+
 RUNNERS: dict[str, Runner] = {
     "process-folder": _process_folder,
+    "animate": _animate,
     "measure": _measure,
     "night": _night,
     "derotate": _derotate,

@@ -445,28 +445,36 @@ def run_derotation(
     progress: Callable[[str], None] | None = None,
     outputs: tuple[str, ...] = OUTPUTS,
     load: Callable[[Path], Any] | None = None,
+    preview_dir: Path | None = None,
+    png: bool = True,
 ) -> DerotationOutputs:
     """derotate_outputs + write: <time>-<Planet>_derot.tif (raw) and
-    <time>-<Planet>_derot_preview.tif with a PNG next to it (sharpened twins)."""
+    <time>-<Planet>_derot_preview.tif with a PNG next to it (sharpened twins). The preview
+    goes to ``preview_dir`` when given (rolling: raw/ and conv/ folders), without the PNG
+    when ``png`` is False."""
     d = derotate_outputs(chosen, epoch, opts, outputs, progress, load)
     out = DerotationOutputs(warnings=d.warnings)
-    out_dir.mkdir(parents=True, exist_ok=True)
     main_name = output_name(chosen[0].meas.target.value, epoch)
     if "raw" in d.results:
+        out_dir.mkdir(parents=True, exist_ok=True)
         out.main = out_dir / main_name
         _write(d.results["raw"], d.like["raw"], out.main)
         out.main_result = d.results["raw"]
     if "preview" in d.results:
-        out.preview = out_dir / preview_name(main_name)
+        pdir = preview_dir or out_dir
+        pdir.mkdir(parents=True, exist_ok=True)
+        out.preview = pdir / preview_name(main_name)
         _write(d.results["preview"], d.like["preview"], out.preview)
-        write_png(out.preview)
+        if png:
+            write_png(out.preview)
         out.preview_result = d.results["preview"]
     return out
 
 
-# --- rolling batches (animations) -----------------------------------------------------------------
+# --- rolling batches (for animations) ------------------------------------------------------------
 
-ANIMATION_FORMATS = ("apng", "gif", "webp")
+ROLLING_RAW_DIR = "raw"  # derotated raw stacks of every batch
+ROLLING_CONV_DIR = "conv"  # derotated sharpened (_conv) stacks of every batch
 
 
 def rolling_batches(
@@ -501,30 +509,24 @@ def batch_epoch(batch: list[MeasuredImage]) -> Time:
 class RollingResult:
     folder: Path
     derotated: list[DerotationOutputs] = field(default_factory=list)
-    processed: list[Path] = field(default_factory=list)
-    frames: list[Path] = field(default_factory=list)  # numbered 8-bit PNGs of processed images
-    animations: list[Path] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+
+    @property
+    def raw_dir(self) -> Path:
+        return self.folder / ROLLING_RAW_DIR
+
+    @property
+    def conv_dir(self) -> Path:
+        return self.folder / ROLLING_CONV_DIR
+
+    @property
+    def dirs(self) -> list[Path]:
+        """The output folders that received images (raw first)."""
+        return [d for d in (self.raw_dir, self.conv_dir) if d.is_dir()]
 
 
 def rolling_folder(out_root: Path, size: int, step: int) -> Path:
     return out_root / (f"rolling-N{size}" + (f"-s{step}" if step > 1 else ""))
-
-
-def write_animation(frames: list[Path], path: Path, fps: float) -> Path:
-    """APNG, GIF or WebP (from the extension) with OpenCV - no extra libraries."""
-    import cv2
-
-    anim = cv2.Animation()
-    imgs = [cv2.imread(str(f), cv2.IMREAD_COLOR) for f in frames]
-    if any(im is None for im in imgs):
-        raise OSError("could not read an animation frame")
-    anim.frames = [im for im in imgs if im is not None]
-    anim.durations = [max(10, round(1000.0 / fps))] * len(frames)
-    anim.loop_count = 0
-    if not cv2.imwriteanimation(str(path), anim):
-        raise OSError(f"could not write {path.name}")
-    return path
 
 
 def run_rolling(
@@ -534,24 +536,13 @@ def run_rolling(
     opts: DerotateOptions,
     out_root: Path,
     outputs: tuple[str, ...] = OUTPUTS,
-    recipe: Any = None,
-    animate: tuple[str, ...] = (),
-    fps: float = 8.0,
     progress: Callable[[str], None] | None = None,
     cancel: Any = None,
     load: Callable[[Path], Any] | None = None,
 ) -> RollingResult:
-    """Derotate every rolling batch (raw + preview as usual). With a recipe, process each
-    result (the raw one, else the preview) and, if asked, make animations of the processed
-    images: animations are made only from processed frames."""
-    import cv2
-    import tifffile
-
-    bad = [f for f in animate if f not in ANIMATION_FORMATS]
-    if bad:
-        raise ValueError(f"animation formats: {', '.join(ANIMATION_FORMATS)} (not {bad})")
-    if animate and recipe is None:
-        raise ValueError("animations are made from processed frames: give a recipe")
+    """Derotate every rolling batch, without any processing: the raw stacks into
+    ``rolling-N<n>/raw/``, the sharpened (_conv) ones into ``rolling-N<n>/conv/``. Animations
+    are made later from processed images (core.postprocess.animate)."""
     batches = rolling_batches(images, size, step)
     folder = rolling_folder(out_root, size, step)
     res = RollingResult(folder)
@@ -577,39 +568,14 @@ def run_rolling(
         keep = {p for mi in batch for p in (mi.raw, mi.conv) if p is not None}
         for p in [p for p in cache if p not in keep]:
             del cache[p]  # frames behind the window are not needed again
-        r = run_derotation(batch, batch_epoch(batch), opts, folder, outputs=outputs, load=cached)
+        r = run_derotation(
+            batch, batch_epoch(batch), opts, res.raw_dir, outputs=outputs, load=cached,
+            preview_dir=res.conv_dir, png=False,
+        )  # fmt: skip
         res.derotated.append(r)
         for w in r.warnings:
             if w not in res.warnings:
                 res.warnings.append(w)
         if progress:
             progress(f"[{k + 1}/{len(batches)}] {batch[0].tag}..{batch[-1].tag} -> {r.path.name}")
-    if recipe is not None:
-        from derot.core.postprocess.run import process_file
-
-        anim_dir = folder / "animation"
-        if animate:
-            anim_dir.mkdir(parents=True, exist_ok=True)
-        for i, r in enumerate(res.derotated):
-            src = r.main or r.preview
-            if src is None:
-                continue
-            proc = process_file(src, recipe)[0]
-            res.processed.append(proc)
-            if animate:
-                data = tifffile.imread(proc)
-                eight = (data >> 8).astype("uint8") if data.dtype != "uint8" else data
-                if eight.ndim == 3:
-                    eight = eight[..., ::-1]
-                fp = anim_dir / f"frame_{i + 1:04d}.png"
-                cv2.imwrite(str(fp), eight)
-                res.frames.append(fp)
-            if progress:
-                progress(f"processed {i + 1}/{len(res.derotated)}")
-        for fmt in animate:
-            if len(res.frames) >= 2:
-                name = f"{folder.name}.{fmt}"
-                res.animations.append(write_animation(res.frames, folder / name, fps))
-        if animate and len(res.frames) < 2:
-            res.warnings.append("an animation needs at least 2 images")
     return res

@@ -70,7 +70,7 @@ out/              # generated output (git-ignored)
 - **Geometry per epoch**: apparent diameter (equatorial and polar), flattening, pole position angle P,
   De (sub-Earth latitude), Ds (sub-Solar latitude), phase angle, illuminated fraction, Saturn ring
   tilt B and ring ellipse axes, moon offsets (in arcsec and in planet radii).
-- **Measurement model** (sidecar JSON next to each image/video, e.g. `foo.png.derot.json`):
+- **Measurement model** (sidecar JSON in a `measurements/` folder next to each image/video, e.g. `measurements/foo.png.derot.json`):
   target, UTC time and its source, centre x/y, equatorial radius in px, image rotation angle (sky north
   vs image up, including mirror flip), fit method (auto/manual), fit quality score, software version.
 - **Limb detection**: gradient/edge detection → robust ellipse fit (RANSAC) with flattening fixed
@@ -119,7 +119,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - `uv run derot ephem saturn --time 2026-11-08T20:45:50 [--moons] [--site lat,lon] [-f csv]`
   - `uv run derot ephem --files <folder>` — geometry at each file's capture time
   - `uv run derot measure <folder> [--mirrored] [--review] [--out DIR]` — auto-measure a night,
-    writes `<image>.derot.json` sidecars (use `--out` for testdata/, which is read-only)
+    writes `measurements/<image>.derot.json` sidecars (use `--out` for testdata/, which is read-only)
   - `uv run derot import-winjupos <folder>` — WinJUPOS .ims → sidecars
   - `uv run derot derotate <folder> [--ref 20:45:50] [--count 6 | --window 20m] [--every 2m]
     [--outputs raw,preview] [--conv-suffix _conv]` — derotated 16-bit TIFF(s) in `<folder>/derotated/`:
@@ -135,8 +135,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   `uv run derot recommend <folders>`, `uv run derot derotate <folder> --preset recommended`, `uv run derot rate <result> 1-5`
   (use `--out out/recommend` for testdata/, which is read-only)
 - RGB: `uv run derot align-rgb <folder> [--out DIR]` (aligned `_rgb.tif` copies); derotation aligns each stack by default (`--no-align-rgb`)
-- Rolling animation series: `uv run derot derotate <folder> --rolling 5 [--step 1] [--animate apng,gif,webp --fps 8 --recipe auto]`;
-  night presets `rolling-5`, `rolling-5-anim`
+- Rolling series (unprocessed, `rolling-N5/raw` + `/conv`): `uv run derot derotate <folder> --rolling 5 [--step 1]`;
+  then `uv run derot process <folder>/derotated/rolling-N5/raw` and
+  `uv run derot animate <that folder> [--fps 8] [--reverse] [--formats gif,apng,webp]`; night presets `rolling-5`, `rolling-5-anim`
 - Recommender validation report: `uv run python scripts/recommend_report.py` → docs/validation/recommend.md
 - UI: `uv run derot-ui`
 - Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--outputs raw,preview] [--dry-run]`
@@ -261,3 +262,35 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   sky median, white = planet 99.5th percentile, mapped to the channels' mean span; colour auto gains then 1). Both
   opt-in, before alignment. Histogram (R/G/B/L + clipping) of the last render: GET /api/process/histogram. Hints for
   every step and control in core/postprocess/controls.py (STEP_HINTS, CONTROL_HINTS), served in /api/process/meta.
+- 2026-11-29: Rolling writes derotated images only (no processing), raw stacks to rolling-N<n>/raw/ and _conv stacks to
+  rolling-N<n>/conv/ (no PNG twins, so a folder holds exactly one image per batch). Animations are a separate step
+  after processing (core/postprocess/animate.py; Process tab "Animation", `derot animate`): frames = newest `_proc`
+  version per image, options fps and "reversed sequence at the end" (ping-pong without repeating the turning frames),
+  output in <folder>/animation/. Native 100 % zoom = 1 image pixel per point (macOS Actual Size).
+- 2026-11-29: Sidecars moved to `<folder>/measurements/<image>.derot.json` (owner: keep image folders clean). Older
+  sidecars next to the image are still read and are removed when that image's sidecar is saved again; with `--out`
+  sidecars stay flat in that folder. `measurements/` is never scanned as a night group or a raw-twin folder.
+- 2026-11-29: Native app starts empty (no restored session); each tab loads the previous step's outcome when shown
+  (Measure -> Derotate -> Process). Recipe tools are grouped in tabs (core/postprocess/controls.py GROUPS) for the UI
+  only; the processing order stays fixed.
+- 2026-11-29: Deringing also clamps steep edges on the disc (rings' shadow on the globe): luminance gradient per px >
+  `edge_threshold` (default 0.12) x the planet's median brightness; belts (< 0.05) keep their sharpening. Owner's halo
+  came from wavelet gains 4/3 on already-sharpened _conv stacks with deringing off.
+- 2026-11-29: Animations: WebP written lossless (OpenCV's default lossy WebP: ~4 levels of error), APNG lossless, GIF
+  with our own encoder (k-means palette shared by all frames, planet-weighted, changed-box frames): ~2 levels of error
+  vs ~17 with OpenCV's GIF palette. Still no extra libraries.
+- 2026-11-29: Auto never burns out highlights: after resolving, the full recipe is rendered and the auto white point raised
+  until <= 0.01 % of planet pixels touch white in any channel (later steps push highlights past Levels).
+- 2026-11-29: Deconvolution: methods RL / RL+TV (Dey et al. 2006) / Wiener; PSF auto (moon if usable) / Gaussian /
+  Moffat / moon / file (core/postprocess/psf.py, deconv.py). Moon PSF: ephemeris candidates, rejections with reasons
+  (Titan's disc, S/N < 15, near planet/rings), glow plane, centroid centring, wing smoothing + 0.5 sigma soft threshold,
+  per channel only at S/N >= 40. Kernels are true convolutions. Derotated images: the moon PSF comes from the source
+  stacks (derotation log): cut-outs reoriented to the output and co-added with the stacking weights, then made into one
+  kernel. Deconvolution stays outside derotation (owner chose this over per-stack deconvolution). See
+  docs/validation/deconvolution.md.
+- 2026-11-29: Native start state (owner): first tab, 100 % zoom, Process starts neutral (every step off, values that
+  leave the image unchanged) with Auto only on demand (opening an image never runs Auto).
+- 2026-11-29: Denoise: method wavelet (original, unchanged with uniform noise and colour 0) | non-local means (OpenCV,
+  strength 1 = h 2.5 sigma); noise model photon (sqrt stabilisation) | uniform; separate colour-noise reduction on
+  (B-Y, R-Y). No new libraries (BM3D skipped for that reason). See docs/validation/postprocess.md.
+

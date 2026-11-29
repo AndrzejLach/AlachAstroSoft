@@ -386,3 +386,37 @@ Risks and mitigations:
 - **Signing and notarisation:** the embedded Python tree needs inside-out signing and the
   hardened-runtime entitlement `com.apple.security.cs.disable-library-validation` if any
   unsigned dylibs remain. Validate this when the Developer ID arrives.
+
+### Round 4: rolling without processing + animation in Process (2026-11-29)
+
+- **Derotate → Rolling:** batch, step and *Save rolling* only; the animation picker is gone. Output: `rolling-N<n>/raw`
+  and `/conv`, listed under the button with *Process & animate* (opens the folder in the Process tab) and Reveal in Finder.
+- **Derotate → Reference:** labelled "Reference time" with the value on the right, the slider full width with the first
+  and last frame times under it, and the window explained as "stacks within ±W/2 min of the reference".
+- **Process → Animation** (toolbar popover): processed-image count, frame rate, *Add reversed sequence at the end*,
+  format, *Make animation* (job `animate`; `GET /api/process/animation` counts frames and lists animations).
+- **Zoom:** 100 % = 1 image pixel per point (macOS Actual Size); nearest-neighbour from 100 % up.
+
+### Round 5: empty start, step hand-off, recipe tabs (2026-11-29)
+
+- **Start empty:** only a folder passed on the command line is opened; the last session is no longer restored (it was
+  often the self-test's synthetic Jupiter session).
+- **Hand-off:** each step loads the previous step's outcome when its tab is shown. Derotate reopens Measure's folder
+  whenever Measure opened a folder or saved measurements (`outcomeGen`). Process opens what Derotate saved last
+  (the raw `_derot.tif`, else the preview; rolling: its raw/, else conv/ folder). A folder opened by hand stays until
+  the previous step produces something new.
+- **Recipe panel:** tools in four tabs (Clean, Sharpen, Tone, Colour, from `GROUPS` in core/postprocess/controls.py,
+  served as `group` in /api/process/meta), each tab label counts active tools. A switched-off tool keeps its sliders,
+  dimmed and disabled, so nothing moves. One-row sliders (name, slim slider with a tick at the Auto value, value,
+  reset); double-click a slider to jump to the tick. The processing order is unchanged (shown in the tabs' tooltip).
+- **Tool tips** after 0.25 s (`NSInitialToolTipDelay`), on whole rows and tool headers.
+- **Shared zoom (2026-11-29):** zooming anywhere (buttons, ⌘+/−/0, pinch, scroll) sets one zoom for every stage in
+  every tab: new images and other tabs show the same scale and the same place on the planet (view centre kept as an
+  offset from the planet's centre). Fit planet (button, ⌘9, double-click) returns to fitting each image.
+  `SharedZoom` + `StageCamera.show/fitPlanet/syncZoom` in ImageStage.swift.
+- **Start state (2026-11-29):** the app always opens on the first tab (Night) at 100 % zoom (`SharedZoom.scale = 1`).
+  The Process tab starts neutral (`Recipe.neutral()`, served as `neutral` in /api/process/meta): every step off and
+  manual, values that leave the image unchanged (gains 1, strengths 0, 0 iterations); reset buttons return there until
+  Auto runs. Auto runs only on demand: Auto all (from an all-off start it first switches on the usual steps), a step's
+  Auto box, or a built-in recipe.
+

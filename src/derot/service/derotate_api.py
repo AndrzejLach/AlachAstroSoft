@@ -516,22 +516,17 @@ def run_job(job: Any) -> dict[str, Any]:
 def _rolling(
     job: Any, s: DerotSession, opts: Any, outs: Any, frac: float, win: float
 ) -> dict[str, Any]:
-    """Save rolling (as the Qt tab): every batch of consecutive selected frames; with an
-    animation format, each result is processed with recipe ``auto`` and animated."""
-    from derot.core.derotate.session import ANIMATION_FORMATS, Derotated, run_rolling
-    from derot.core.postprocess.run import load_recipe
+    """Save rolling: every batch of consecutive selected frames, derotated without any
+    processing into rolling-N<n>/raw and rolling-N<n>/conv."""
+    from derot.core.derotate.session import Derotated, run_rolling
 
     p = job.params
     size, step = int(p.get("batch_size", 5)), int(p.get("batch_step", 1))
-    formats = tuple(str(f) for f in (p.get("animate") or ()))
     if size < 2 or step < 1:
         raise ApiError(400, "batch needs at least 2 frames and a step of at least 1")
-    if any(f not in ANIMATION_FORMATS for f in formats):
-        raise ApiError(400, f"animation formats: {', '.join(ANIMATION_FORMATS)}")
-    recipe = load_recipe("auto") if formats else None
     r = run_rolling(
-        list(s.images), size, step, opts, s.folder / "derotated", outs, recipe, formats,
-        fps=float(p.get("fps", 8.0)), progress=job.progress, cancel=job.cancel, load=s.load,
+        list(s.images), size, step, opts, s.folder / "derotated", outs,
+        progress=job.progress, cancel=job.cancel, load=s.load,
     )  # fmt: skip
     job.check()
     paths = [x for d in r.derotated for x in d.paths]
@@ -547,8 +542,8 @@ def _rolling(
         s.result = d
         info = _result_info(d)
     status = (
-        f"{len(r.derotated)} rolling images (batch {size}, step {step}) in {r.folder}"
-        + (f" · animations: {', '.join(a.name for a in r.animations)}" if r.animations else "")
+        f"{len(r.derotated)} rolling images (batch {size}, step {step}) in "
+        + " + ".join(f"{r.folder.name}/{d.name}" for d in r.dirs)
         + "".join(f"\n⚠ {w}" for w in r.warnings)
     )
     return {
@@ -557,8 +552,7 @@ def _rolling(
         "status": status,
         "paths": [str(x) for x in paths],
         "folder": str(r.folder),
-        "animations": [str(a) for a in r.animations],
-        "processed": len(r.processed),
+        "dirs": [str(d) for d in r.dirs],
     }
 
 

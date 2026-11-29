@@ -127,13 +127,6 @@ class DerotateWidget(QWidget):
         self.batch_step = QSpinBox()
         self.batch_step.setRange(1, 30)
         self.batch_step.setPrefix("step ")
-        self.anim = QComboBox()
-        self.anim.addItem("No animation", ())
-        self.anim.addItem("APNG", ("apng",))
-        self.anim.addItem("GIF", ("gif",))
-        self.anim.addItem("WebP", ("webp",))
-        self.anim.addItem("APNG + GIF + WebP", ("apng", "gif", "webp"))
-        self.anim.setToolTip("Animations are made from processed images (recipe auto)")
         rolling_btn = QPushButton("Save rolling")
         rolling_btn.setToolTip(
             "Derotate every batch of consecutive selected frames, for an animation"
@@ -142,7 +135,6 @@ class DerotateWidget(QWidget):
         rrow = QHBoxLayout()
         rrow.addWidget(self.batch)
         rrow.addWidget(self.batch_step)
-        rrow.addWidget(self.anim, 1)
         form.addRow("Rolling", rrow)
         form.addRow("", rolling_btn)
         row = QHBoxLayout()
@@ -656,26 +648,15 @@ class DerotateWidget(QWidget):
         if not self.images or self.folder is None:
             return
         from derot.core.derotate.session import run_rolling
-        from derot.core.postprocess.run import load_recipe
 
         opts, outs = self.options(), self.outputs.currentData()
-        size, step, formats = self.batch.value(), self.batch_step.value(), self.anim.currentData()
+        size, step = self.batch.value(), self.batch_step.value()
         out = self.folder / "derotated"
         images = list(self.images)
-        recipe = load_recipe("auto") if formats else None
 
         def work(progress: Any) -> Any:
             return run_rolling(
-                images,
-                size,
-                step,
-                opts,
-                out,
-                outs,
-                recipe,
-                formats,
-                progress=progress,
-                load=self._load,
+                images, size, step, opts, out, outs, progress=progress, load=self._load
             )
 
         def done(r: Any) -> None:
@@ -690,12 +671,8 @@ class DerotateWidget(QWidget):
                     d.results["preview"] = last.preview_result
                 self._set_result(d)
             self.status.setText(
-                f"{len(r.derotated)} rolling images (batch {size}, step {step}) in {r.folder}"
-                + (
-                    f" · animations: {', '.join(a.name for a in r.animations)}"
-                    if r.animations
-                    else ""
-                )
+                f"{len(r.derotated)} rolling images (batch {size}, step {step}) in "
+                + " + ".join(str(d) for d in r.dirs)
                 + "".join(f"\n⚠ {w}" for w in r.warnings)
             )
 

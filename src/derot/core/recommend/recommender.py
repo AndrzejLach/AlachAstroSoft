@@ -405,10 +405,13 @@ def recommend_folder(
     from derot.core.io.images import IMAGE_SUFFIXES
 
     saved = store / ANALYSIS
+    from derot.core.measure.model import MEASUREMENTS_DIR
+
+    mdir = folder / MEASUREMENTS_DIR
     newest = max(
         (
             f.stat().st_mtime
-            for f in folder.iterdir()
+            for f in [*folder.iterdir(), *(mdir.iterdir() if mdir.is_dir() else [])]
             if f.suffix.lower() in IMAGE_SUFFIXES or f.name.endswith(".derot.json")
         ),
         default=0.0,

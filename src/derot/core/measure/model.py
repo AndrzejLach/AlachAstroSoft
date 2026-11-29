@@ -137,18 +137,43 @@ class Measurement:
         return cls(**d)
 
 
-def sidecar_path(image: str | Path) -> Path:
+MEASUREMENTS_DIR = "measurements"  # sidecars live here, next to the images they describe
+
+
+def sidecar_write_path(image: str | Path) -> Path:
+    """Where a sidecar is written: ``<folder>/measurements/<image>.derot.json``."""
+    p = Path(image)
+    return p.parent / MEASUREMENTS_DIR / (p.name + SIDECAR_SUFFIX)
+
+
+def legacy_sidecar_path(image: str | Path) -> Path:
+    """Before 2026-11-29 sidecars sat next to the image: ``<image>.derot.json``."""
     p = Path(image)
     return p.with_name(p.name + SIDECAR_SUFFIX)
 
 
+def sidecar_path(image: str | Path) -> Path:
+    """The image's sidecar: in ``measurements/``, else an older one next to the image; when
+    neither exists, the ``measurements/`` path (where it will be written)."""
+    new = sidecar_write_path(image)
+    if new.exists():
+        return new
+    old = legacy_sidecar_path(image)
+    return old if old.exists() else new
+
+
 def save_sidecar(m: Measurement, image: str | Path, out_dir: Path | None = None) -> Path:
-    """Write ``<image>.derot.json`` next to the image (or into ``out_dir``)."""
-    path = sidecar_path(image)
+    """Write ``<folder>/measurements/<image>.derot.json`` (or ``<out_dir>/<image>.derot.json``
+    for read-only folders). An older sidecar next to the image is removed: this one replaces it."""
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=True)
-        path = out_dir / path.name
+        path = out_dir / legacy_sidecar_path(image).name
+    else:
+        path = sidecar_write_path(image)
+        path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(m.to_json(), indent=1))
+    if out_dir is None:
+        legacy_sidecar_path(image).unlink(missing_ok=True)
     return path
 
 

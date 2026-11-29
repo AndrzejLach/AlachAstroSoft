@@ -420,9 +420,7 @@ def _night_rolling(
     cancel: threading.Event | None,
 ) -> None:
     from derot.core.derotate.session import run_rolling
-    from derot.core.postprocess.run import load_recipe
 
-    recipe = preset.postprocess or ("auto" if preset.animate else None)
     say(kind="step", group=g.key, step="rolling", n=len(images), index=0, total=1)
     r = run_rolling(
         images,
@@ -431,17 +429,36 @@ def _night_rolling(
         opts,
         out_dir,
         preset.outputs,
-        load_recipe(recipe) if recipe else None,
-        preset.animate,
-        preset.fps,
         progress=lambda t: say(kind="progress", group=g.key, text=t),
         cancel=cancel,
     )
     entry["outputs"] += [str(p) for d in r.derotated for p in d.paths]
-    entry["processed"] = [str(p) for p in r.processed]
-    entry["animations"] = [str(p) for p in r.animations]
     for w in r.warnings:
         entry.setdefault("warnings", []).append(w)
+    recipe = preset.postprocess or ("auto" if preset.animate else None)
+    if recipe is None or not r.dirs or (cancel is not None and cancel.is_set()):
+        return
+    # optional: process the raw series (else conv), then animate the processed images
+    from derot.core.postprocess.animate import animate_folder
+    from derot.core.postprocess.run import load_recipe, process_files
+
+    src = r.dirs[0]
+    say(kind="step", group=g.key, step="process", n=len(r.derotated), index=0, total=1)
+    entry["processed"] = [
+        str(p)
+        for p in process_files(
+            [src],
+            load_recipe(recipe),
+            progress=lambda t: say(kind="progress", group=g.key, text=t),
+            overwrite=True,
+        )
+    ]
+    if preset.animate:
+        try:
+            _, anims = animate_folder(src, preset.animate, preset.fps, preset.reverse)
+            entry["animations"] = [str(p) for p in anims]
+        except ValueError as exc:
+            entry.setdefault("warnings", []).append(str(exc))
 
 
 def _write_report(report: NightReport) -> None:
@@ -468,7 +485,7 @@ def _contact_sheet(report: NightReport, path: Path, tile: int = 240, cols: int =
                 continue
             try:
                 img = to_display(read_image(p).data)
-                sc = p.with_name(p.name + ".derot.json")
+                sc = sidecar_path(p)
                 if sc.exists():
                     m = load_sidecar(sc)
                     r = int(m.eq_radius_px * (2.4 if m.target is Planet.SATURN else 1.25))

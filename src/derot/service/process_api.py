@@ -25,6 +25,7 @@ from derot.service.api import ApiError
 PX_FIELDS = (
     ("background", "protect_px"),
     ("deconv", "sigma"),
+    ("deconv", "psf_radius"),
     ("dering", "width_px"),
     ("local_contrast", "radius_px"),
     ("moons", "protect_px"),
@@ -46,7 +47,17 @@ SESSIONS: dict[str, ProcSession] = {}
 
 
 def meta() -> dict[str, Any]:
-    from derot.core.postprocess.controls import CONTROL_HINTS, CONTROLS, STEP_HINTS, TITLES
+    from derot.core.postprocess.controls import (
+        CHOICE_HINTS,
+        CHOICES,
+        CONTROL_HINTS,
+        CONTROL_WHEN,
+        CONTROLS,
+        GROUPS,
+        STEP_GROUP,
+        STEP_HINTS,
+        TITLES,
+    )
     from derot.core.postprocess.palette import builtin_palettes
     from derot.core.postprocess.recipe import BUILTINS, Recipe
 
@@ -55,6 +66,15 @@ def meta() -> dict[str, Any]:
             "key": step,
             "title": TITLES[step],
             "hint": STEP_HINTS.get(step, ""),
+            "group": STEP_GROUP.get(step, "Other"),
+            "choices": [
+                {
+                    "field": f,
+                    "hint": CHOICE_HINTS.get(f"{step}.{f}", ""),
+                    "options": [{"value": v, "label": lab} for v, lab in opts],
+                }
+                for f, opts in CHOICES.get(step, {}).items()
+            ],
             "controls": [
                 {
                     "field": fld,
@@ -66,6 +86,7 @@ def meta() -> dict[str, Any]:
                     "step": stp,
                     "decimals": dec,
                     "parts": 2 if step == "align" else 1,
+                    "when": {k: list(v) for k, v in CONTROL_WHEN.get((step, fld), {}).items()},
                 }
                 for fld, idx, label, lo, hi, stp, dec in ctrls
             ],
@@ -77,9 +98,11 @@ def meta() -> dict[str, Any]:
     palettes.append({"value": "file", "label": "Reference image…"})
     return {
         "steps": steps,
+        "groups": list(GROUPS),
         "builtins": list(BUILTINS),
         "palettes": palettes,
         "recipe": Recipe().to_dict(),
+        "neutral": Recipe.neutral().to_dict(),
     }
 
 
@@ -90,13 +113,16 @@ def files(folder: str) -> dict[str, Any]:
     d = Path(folder).expanduser()
     if not d.is_absolute() or not d.is_dir():
         raise ApiError(404, f"not a folder: {folder}")
+    imgs = [
+        f
+        for f in sorted(d.iterdir())
+        if f.suffix.lower() in IMAGE_SUFFIXES and PROC_SUFFIX not in f.stem
+    ]
+    tiffs = {f.stem for f in imgs if f.suffix.lower() in (".tif", ".tiff")}
+    # a PNG twin of a TIFF (derotation previews) is the same image: list the TIFF only
     return {
         "folder": str(d),
-        "files": [
-            str(f)
-            for f in sorted(d.iterdir())
-            if f.suffix.lower() in IMAGE_SUFFIXES and PROC_SUFFIX not in f.stem
-        ],
+        "files": [str(f) for f in imgs if f.suffix.lower() != ".png" or f.stem not in tiffs],
     }
 
 
@@ -167,7 +193,7 @@ def auto(path: str | None, recipe: dict[str, Any], keep_manual: bool) -> dict[st
     if not keep_manual:
         for step in CONTROLS:
             getattr(r, step).auto = True
-    resolved, facts = resolve(r, s.img, s.meas, s.planet)
+    resolved, facts = resolve(r, s.img, s.meas, s.planet, s.path)
     autos = {step: getattr(r, step).auto for step in CONTROLS}
     for step, a in autos.items():
         getattr(resolved, step).auto = a
@@ -223,9 +249,26 @@ def render(path: str, recipe: dict[str, Any], scale: float = 1.0) -> bytes:
         manual.align.shifts = [[v * scale for v in xy] for xy in manual.align.shifts]
     elif scale != 1:
         raise ApiError(400, "scale is in (0, 1]")
-    result = apply(manual, img, m, s.planet)
+    result = apply(manual, img, m, s.planet, s.path)
     s.last = result  # for the histogram of what is on screen
     return _png(result)
+
+
+def psf_preview(path: str, recipe: dict[str, Any]) -> dict[str, Any]:
+    """The deconvolution PSF this recipe uses on this image (measured on the image as it is
+    just before deconvolution): where it came from, its size, and a PNG of it (base64)."""
+    import base64
+
+    from derot.core.postprocess.psf import kernel_png
+    from derot.core.postprocess.recipe import STEP_ORDER, _render, build_psf
+
+    s = _session(path)
+    r = _recipe(recipe).manual()
+    for step in STEP_ORDER[STEP_ORDER.index("deconv") :]:  # the image as deconvolution sees it
+        getattr(r, step).enabled = False
+    before = _render(r, s.img, s.meas, s.planet, s.path)
+    k, info = build_psf(_recipe(recipe).deconv, before, s.meas, s.path)
+    return {"info": info.to_dict(), "png": base64.b64encode(kernel_png(k, 160)).decode()}
 
 
 def histogram(path: str, which: str = "result", bins: int = 256) -> dict[str, Any]:
@@ -291,6 +334,46 @@ def folder_job(job: Any) -> dict[str, Any]:
     }
 
 
+def animation_info(folder: str) -> dict[str, Any]:
+    """How many processed images ``folder`` holds (an animation needs 2) and the
+    animations made so far."""
+    from derot.core.postprocess.animate import ANIMATION_DIR, ANIMATION_FORMATS, processed_frames
+
+    d = Path(folder).expanduser()
+    if not d.is_absolute() or not d.is_dir():
+        raise ApiError(404, f"not a folder: {folder}")
+    adir = d / ANIMATION_DIR
+    anims = (
+        sorted(str(f) for f in adir.iterdir() if f.suffix.lstrip(".") in ANIMATION_FORMATS)
+        if adir.is_dir()
+        else []
+    )
+    return {"folder": str(d), "frames": len(processed_frames(d)), "animations": anims}
+
+
+def animate_job(job: Any) -> dict[str, Any]:
+    """Animation of the processed images of a folder: formats, fps, reverse."""
+    from derot.core.postprocess.animate import animate_folder
+
+    p = job.params
+    folder = Path(str(p.get("folder", ""))).expanduser()
+    if not folder.is_absolute() or not folder.is_dir():
+        raise ApiError(404, f"not a folder: {folder}")
+    formats = tuple(str(f) for f in (p.get("formats") or ("gif",)))
+    fps, reverse = float(p.get("fps", 8.0)), bool(p.get("reverse", False))
+    try:
+        frames, anims = animate_folder(folder, formats, fps, reverse, progress=job.progress)
+    except ValueError as exc:
+        raise ApiError(400, str(exc)) from exc
+    return {
+        "animations": [str(a) for a in anims],
+        "frames": len(frames),
+        "status": f"Animation of {len(frames)} images at {fps:g} fps"
+        + (" + reversed" if reverse else "")
+        + f": {', '.join(a.name for a in anims)}",
+    }
+
+
 def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> Any:
     if not path.startswith("/api/process"):
         return None
@@ -298,6 +381,8 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return meta()
     if method == "GET" and path == "/api/process/files":
         return files(q["folder"])
+    if method == "GET" and path == "/api/process/animation":
+        return animation_info(q["folder"])
     if method == "POST" and path == "/api/process/open":
         return open_image(str(body["path"]))
     if method == "GET" and path == "/api/process/builtin":
@@ -306,6 +391,8 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return auto(body.get("path"), body.get("recipe") or {}, bool(body.get("keep_manual")))
     if method == "POST" and path == "/api/process/render":
         return render(str(body["path"]), body.get("recipe") or {}, float(body.get("scale", 1)))
+    if method == "POST" and path == "/api/process/psf":
+        return psf_preview(str(body["path"]), body.get("recipe") or {})
     if method == "GET" and path == "/api/process/histogram":
         return histogram(q.get("path", ""), q.get("which", "result"), int(q.get("bins", "256")))
     if method == "GET" and path == "/api/process/original":

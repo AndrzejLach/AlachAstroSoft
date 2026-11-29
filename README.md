@@ -23,7 +23,7 @@ more accurate on a sharpened stack, whose limb is crisper. So the stacks come in
    `[pairing] raw_dir = "../somewhere"` in the `_conv` folder's `derot.toml`. Open the `_conv`
    folder: outputs and settings stay there.
 2. **Measure**: Measure tab → *Auto-measure all*, or `derot measure <folder>`. Each pair is
-   fitted on the `_conv` image, and both files get a sidecar. The raw one records
+   fitted on the `_conv` image, and both files get a sidecar (in `measurements/` next to the images). The raw one records
    `"measured_on": "<name>_conv.tif"`. The capture time comes from the raw file.
 3. **Derotate**: Derotate tab, or `derot derotate <folder>`. Each epoch gives two outputs from
    the same geometry, reference frame, weights and moon/ring handling:
@@ -68,13 +68,22 @@ differently. Before stacking, derotation aligns red and blue to green in every s
 2–6, 3–7, … of the selected frames (left-out frames are skipped), each image at its batch's
 middle frame time:
 - `--step 2` gives 1–5, 3–7, …
-- Results go to `derotated/rolling-N5/` (raw + preview as usual), and consecutive batches reuse
-  the stacks already read.
-- `--animate apng,gif,webp [--fps 8]` post-processes each image (`--recipe`, default `auto`) and
-  makes animations from the processed images, plus numbered frames in `animation/`. It is
-  written with OpenCV, with no extra libraries.
-- The same is available in the Derotate tab (Rolling: batch, step, animation, *Save rolling*)
-  and as night presets `rolling-5` and `rolling-5-anim`.
+- Results are derotated images only, with **no processing**: the raw stacks go to
+  `derotated/rolling-N5/raw/` and the sharpened `_conv` stacks to `derotated/rolling-N5/conv/`.
+  Consecutive batches reuse the stacks already read.
+- In the Derotate tab: Rolling (batch, step, *Save rolling*). Each output folder has a
+  *Process & animate* button that opens it in the Process tab.
+
+**Animations (after processing).** Process one rolling folder (Process tab: *Apply to folder*,
+or `derot process <folder>`), then make the animation from its processed images (`*_proc*`; the
+newest version of each image is used):
+- Process tab: **Animation** (toolbar). Set the frame rate, *Add reversed sequence at the end*
+  (plays 1 2 3 4 3 2 …, so the loop has no jump) and the format (GIF, APNG, WebP or all three).
+- CLI: `derot animate <folder> [--fps 8] [--reverse] [--formats gif,apng,webp]`.
+- Written to `<folder>/animation/<name>-<fps>fps[-reverse].<format>` (e.g.
+  `rolling-N5-raw-8fps-reverse.gif`) with OpenCV, with no extra libraries.
+- The night preset `rolling-5-anim` does all three: rolling, auto processing of `raw/`, animations
+  (preset keys `fps`, `reverse`).
 
 ## Session analysis and recommended presets
 

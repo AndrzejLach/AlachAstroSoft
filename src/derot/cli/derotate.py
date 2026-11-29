@@ -72,15 +72,6 @@ def derotate_cmd(
         ),
     ] = None,
     step: Annotated[int, typer.Option(help="Rolling: move the batch by this many frames")] = 1,
-    recipe: Annotated[
-        str | None,
-        typer.Option(help="Rolling: post-process each image with this recipe (e.g. auto)"),
-    ] = None,
-    animate: Annotated[
-        str | None,
-        typer.Option(help="Rolling: animation of the processed images: apng, gif, webp"),
-    ] = None,
-    fps: Annotated[float, typer.Option(help="Rolling: animation frames per second")] = 8.0,
     align_rgb: Annotated[
         bool,
         typer.Option(
@@ -172,7 +163,7 @@ def derotate_cmd(
     win = parse_step(window).sec / 60.0 if window else None
     out_dir = out or (session_dir / "derotated")
     if rolling is not None:
-        _rolling(images, rolling, step, opts, out_dir, wanted, recipe, animate, fps)
+        _rolling(images, rolling, step, opts, out_dir, wanted)
         return
 
     if every:
@@ -206,41 +197,19 @@ def _rolling(
     opts: DerotateOptions,
     out_dir: Path,
     wanted: tuple[str, ...],
-    recipe: str | None,
-    animate: str | None,
-    fps: float,
 ) -> None:
-    from derot.core.derotate.session import ANIMATION_FORMATS, run_rolling
-    from derot.core.postprocess.run import load_recipe
+    from derot.core.derotate.session import run_rolling
 
-    formats = tuple(x.strip().lower() for x in (animate or "").split(",") if x.strip())
-    bad = [f for f in formats if f not in ANIMATION_FORMATS]
-    if bad:
-        typer.echo(f"--animate takes {', '.join(ANIMATION_FORMATS)}", err=True)
-        raise typer.Exit(1)
-    if formats and recipe is None:
-        recipe = "auto"
-        typer.echo("animations are made from processed images: using recipe 'auto'", err=True)
     try:
         r = run_rolling(
-            images,
-            size,
-            step,
-            opts,
-            out_dir,
-            wanted,
-            load_recipe(recipe) if recipe else None,
-            formats,
-            fps,
-            progress=lambda t: typer.echo(t, err=True),
+            images, size, step, opts, out_dir, wanted, progress=lambda t: typer.echo(t, err=True)
         )
     except ValueError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
     for w in r.warnings:
         typer.echo(f"warning: {w}", err=True)
-    typer.echo(f"{len(r.derotated)} derotated images in {r.folder}")
-    if r.processed:
-        typer.echo(f"{len(r.processed)} processed")
-    for a in r.animations:
-        typer.echo(f"animation: {a}")
+    typer.echo(f"{len(r.derotated)} derotated images (not processed):")
+    for d in r.dirs:
+        typer.echo(f"  {d}")
+    typer.echo("Process one folder (derot process <folder>), then: derot animate <folder>")

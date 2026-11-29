@@ -29,7 +29,14 @@ class Preset:
     formats: tuple[str, ...] = ("tif",)  # tif and/or png (16-bit)
     min_frames: int = 4
     min_span_min: float = 3.0
-    exclude_dirs: tuple[str, ...] = ("processed", "animation", "derotated", "logs", "derot-night")
+    exclude_dirs: tuple[str, ...] = (
+        "processed",
+        "animation",
+        "derotated",
+        "logs",
+        "derot-night",
+        "measurements",
+    )
     workers: int | None = None  # None: all cores but one
     postprocess: str | None = None  # recipe for the derotated images (e.g. "auto"); None: off
     outputs: tuple[str, ...] = ("raw", "preview")  # raw: main (unsharpened); preview: _conv
@@ -40,8 +47,9 @@ class Preset:
     align_rgb: bool = True  # align R/B to G in every stack before derotation
     batch_size: int = 5  # mode = rolling: frames per image (1-5, 2-6, ...)
     batch_step: int = 1  # mode = rolling: move the batch by this many frames
-    animate: tuple[str, ...] = ()  # rolling: apng / gif / webp of the processed images
+    animate: tuple[str, ...] = ()  # rolling: apng / gif / webp, made after processing raw/
     fps: float = 8.0
+    reverse: bool = False  # animation: add the reversed sequence at the end
     fit_mode: str = "auto"  # auto | standard | phase-aware | robust | phase-aware+robust
     moons: bool | None = None  # moon correction (None: engine default = on)
     rings: bool | None = None  # Saturn ring handling (None: on for Saturn)
@@ -69,7 +77,7 @@ BUILTIN: dict[str, Preset] = {
         batch_size=5,
         postprocess="auto",
         animate=("apng", "gif", "webp"),
-        description="Rolling 5 + auto post-processing + APNG/GIF/WebP animations",
+        description="Rolling 5, then auto post-processing of raw/ and APNG/GIF/WebP animations",
     ),
     "series-20m": Preset(),
     "single-mid": Preset(

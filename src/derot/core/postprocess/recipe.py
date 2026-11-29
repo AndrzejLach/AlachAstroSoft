@@ -52,16 +52,26 @@ class Align:
 class Denoise:
     enabled: bool = True
     auto: bool = True
-    strength: float = 1.0  # soft threshold in units of each layer's noise
+    method: str = "wavelet"  # wavelet (soft threshold per layer) | nlm (non-local means)
+    noise: str = "photon"  # photon (variance stabilised first) | uniform
+    strength: float = 1.0  # brightness: x the noise level
+    chroma: float = 1.0  # colour noise reduction (0 = off), applied to the colour channels only
 
 
 @dataclass
 class Deconv:
     enabled: bool = True
     auto: bool = True
-    sigma: float = 1.2  # Gaussian PSF, px
+    method: str = "rl"  # rl (Richardson-Lucy) | rltv (RL + total variation) | wiener
+    psf: str = "auto"  # auto (moon if usable, else Gaussian) | gaussian | moffat | moon | file
+    psf_file: str = ""  # psf = file: an image of a star (or a PSF image)
+    sigma: float = 1.2  # Gaussian/Moffat PSF width, px (Moffat: FWHM = 2.355 sigma)
+    beta: float = 3.0  # Moffat wing exponent (smaller = wider wings)
+    psf_radius: float = 0.0  # moon/file kernel radius, px; 0 = auto from the seeing
     iterations: int = 12
     damping: float = 0.2
+    tv: float = 0.002  # rltv: total-variation weight
+    nsr: float = 0.01  # wiener: noise-to-signal ratio
 
 
 @dataclass
@@ -78,6 +88,7 @@ class Dering:
     auto: bool = True
     strength: float = 1.0
     width_px: float = 3.0
+    edge_threshold: float = 0.12  # steep edges on the disc too (ring shadow); 0 = outline only
 
 
 @dataclass
@@ -156,6 +167,26 @@ class Recipe:
     def load(cls, path: Path) -> Recipe:
         return cls.from_dict(json.loads(path.read_text()))
 
+    @classmethod
+    def neutral(cls) -> Recipe:
+        """Every step off, manual, at values that leave the image unchanged: the Process tab's
+        starting point and reset target (Auto fills real values only when asked)."""
+        r = cls(name="neutral")
+        r.background.gradient = r.background.glow = 0.0
+        r.denoise.strength = r.denoise.chroma = 0.0
+        r.deconv.iterations = 0
+        r.wavelets.gains = [1.0] * 6
+        r.wavelets.thresholds = [0.0] * 6
+        r.dering.strength = 0.0
+        r.local_contrast.strength = 0.0
+        r.color.palette, r.color.palette_strength = "none", 0.0
+        r.moons.strength = 0.0
+        for f in fields(r):
+            st = getattr(r, f.name)
+            if hasattr(st, "enabled"):
+                st.enabled, st.auto = False, False
+        return r
+
     def manual(self) -> Recipe:
         """Copy with every step switched to manual (keeps the current numbers)."""
         d = self.to_dict()
@@ -218,7 +249,11 @@ def _seeing_sigma(img: ops.F32, m: Measurement | None) -> float:
 
 
 def resolve(
-    recipe: Recipe, img: ops.F32, m: Measurement | None = None, planet: Planet | None = None
+    recipe: Recipe,
+    img: ops.F32,
+    m: Measurement | None = None,
+    planet: Planet | None = None,
+    source: Path | None = None,
 ) -> tuple[Recipe, dict[str, Any]]:
     """Fill auto steps from the image. Returns the numeric recipe and the measured facts."""
     r = Recipe.from_dict(recipe.to_dict())
@@ -253,11 +288,27 @@ def resolve(
         r.align.shifts = [list(s) for s in ops.channel_shifts(img, mask)] or [[0, 0], [0, 0]]
     if r.denoise.enabled and r.denoise.auto:
         r.denoise.strength = float(np.clip(1.5 - math.log10(max(snr, 1)) / 3, 0.3, 1.5))
+        # colour noise: white noise in independent channels gives sigma(colour)/sigma(Y) ~ 1.6
+        from derot.core.postprocess.denoise import chroma_noise_ratio
+
+        ratio = chroma_noise_ratio(work, globe > 0.5)
+        r.denoise.chroma = round(float(np.clip(0.6 * ratio, 0.0, 2.0)), 2) if ratio else 0.0
+        facts["chroma_noise_ratio"] = round(ratio, 2)
     if r.deconv.enabled and r.deconv.auto:
         # the limb profile of a stack also contains the stacking blend: deconvolve cautiously
         r.deconv.sigma = round(float(np.clip(0.6 * sigma, 0.6, 2.2)), 2)
         r.deconv.iterations = int(np.clip(4 + 3 * math.log2(max(snr, 1) / 30), 3, 15))
         r.deconv.damping = 0.3 if snr < 60 else 0.2
+        r.deconv.tv = 0.002  # Dey et al.'s working value
+        r.deconv.nsr = round(float(np.clip(2.0 / max(snr, 1.0), 0.005, 0.1)), 4)
+    if r.deconv.enabled:
+        _, pinfo = build_psf(r.deconv, work, m, source)
+        facts["psf"] = pinfo.to_dict()
+        if r.deconv.auto and pinfo.source in ("moon", "file"):
+            # a measured PSF is the whole blur (the Gaussian above is a cautious part of it):
+            # fewer iterations, damped, so noise does not take over
+            r.deconv.iterations = int(np.clip(3 + 2 * math.log2(max(snr, 1) / 30), 3, 10))
+            r.deconv.damping = max(r.deconv.damping, 0.3)
     if r.wavelets.enabled and r.wavelets.auto:
         # stronger on the layers that carry real detail, scaled down when noisy
         base = [1.0, 1.6, 1.5, 1.25, 1.1, 1.0]
@@ -294,15 +345,69 @@ def resolve(
         white = float(np.percentile(lum[mask > 0.5], 99.7)) if (mask > 0.5).any() else 1.0
         r.levels.black, r.levels.white = round(black, 4), round(max(white, black + 0.05), 4)
         r.levels.gamma = 1.0
+        facts.update(_keep_highlights(r, img, m, pl, mask, source))
     return r, facts
 
 
+# Auto never proposes burnt-out highlights: after every step is chosen, the planet's brightest
+# pixels (per channel: sharpening, local contrast and colour push them up after Levels) must
+# stay below white. At most this fraction of planet pixels may touch white.
+HIGHLIGHT_CLIP_MAX = 1e-4
+HIGHLIGHT_TARGET = 0.97  # where the planet's top (99.95th percentile) should end up
+
+
+def _keep_highlights(
+    r: Recipe,
+    img: ops.F32,
+    m: Measurement | None,
+    pl: Planet | None,
+    mask: ops.F32,
+    source: Path | None = None,
+) -> dict[str, Any]:
+    """Raise the auto white point until the rendered planet has no clipped highlights."""
+    inside = mask > 0.5
+    if not inside.any():
+        return {}
+    trial = r.manual()
+    clipped = top = 0.0
+    for _ in range(8):
+        out = _render(trial, img, m, pl, source)
+        hi = out.max(axis=2) if out.ndim == 3 else out
+        vals = hi[inside]
+        clipped = float((vals >= 0.998).mean())
+        top = float(np.percentile(vals, 99.95))
+        if clipped <= HIGHLIGHT_CLIP_MAX and top <= 0.99:
+            break
+        # clipped values are lost, so step up; otherwise bring the top to the target
+        f = 1.12 if top >= 0.998 else top / HIGHLIGHT_TARGET
+        span = (trial.levels.white - trial.levels.black) * max(f, 1.01)
+        trial.levels.white = round(trial.levels.black + span, 4)
+    r.levels.white = trial.levels.white
+    return {"highlights_clipped_pct": round(100 * clipped, 4), "highlights_top": round(top, 4)}
+
+
 def apply(
-    recipe: Recipe, img: ops.F32, m: Measurement | None = None, planet: Planet | None = None
+    recipe: Recipe,
+    img: ops.F32,
+    m: Measurement | None = None,
+    planet: Planet | None = None,
+    source: Path | None = None,
 ) -> ops.F32:
-    """Run a (resolved) recipe. Auto steps are resolved first if needed."""
+    """Run a (resolved) recipe. Auto steps are resolved first if needed. ``source`` is the
+    image's file: for a derotated image the moon PSF comes from its source stacks."""
     if any(getattr(getattr(recipe, f.name), "auto", False) for f in fields(recipe)):
-        recipe, _ = resolve(recipe, img, m, planet)
+        recipe, _ = resolve(recipe, img, m, planet, source)
+    return _render(recipe, img, m, planet, source)
+
+
+def _render(
+    recipe: Recipe,
+    img: ops.F32,
+    m: Measurement | None = None,
+    planet: Planet | None = None,
+    source: Path | None = None,
+) -> ops.F32:
+    """Run the recipe's numbers as they are (no auto)."""
     pl = planet or (m.target if m else None)
     mask = ops.planet_mask(img, m)
     sharp_mask = ops.planet_mask(img, m, inner=True)
@@ -317,21 +422,19 @@ def apply(
         out = ops.align_channels(out, [tuple(s) for s in recipe.align.shifts])  # type: ignore[misc]
     before_sharp = out
     if recipe.denoise.enabled:
-        out = ops.denoise(out, recipe.denoise.strength, mask=sharp_mask)
+        from derot.core.postprocess.denoise import denoise
+
+        dn = recipe.denoise
+        out = denoise(out, dn.method, dn.strength, dn.chroma, dn.noise, mask=sharp_mask)
     if recipe.deconv.enabled:
-        out = ops.richardson_lucy(
-            out,
-            recipe.deconv.sigma,
-            recipe.deconv.iterations,
-            recipe.deconv.damping,
-            mask=sharp_mask,
-        )
+        out = _deconvolve(recipe.deconv, out, m, sharp_mask, source)
     if recipe.wavelets.enabled:
         out = ops.wavelet_sharpen(
             out, recipe.wavelets.gains, recipe.wavelets.thresholds, sharp_mask
         )
     if recipe.dering.enabled:
-        out = ops.dering(before_sharp, out, mask, recipe.dering.strength, recipe.dering.width_px)
+        dr = recipe.dering
+        out = ops.dering(before_sharp, out, mask, dr.strength, dr.width_px, dr.edge_threshold)
     if recipe.levels.enabled:
         lv = recipe.levels
         out = ops.levels(out, lv.black, lv.white, lv.gamma, lv.brightness, lv.contrast)
@@ -348,6 +451,71 @@ def apply(
     if recipe.moons.enabled:  # last: lifts moons without touching the planet
         out = ops.highlight_moons(out, m, recipe.moons.strength, recipe.moons.protect_px)
     return np.clip(out, 0, 1).astype(np.float32)
+
+
+# the fixed processing order (as in _render)
+STEP_ORDER = (
+    "background", "rgb_balance", "align", "denoise", "deconv", "wavelets", "dering", "levels",
+    "local_contrast", "color", "moons",
+)  # fmt: skip
+
+
+def build_psf(
+    dc: Deconv, img: ops.F32, m: Measurement | None, source: Path | None = None
+) -> tuple[Any, Any]:
+    """The kernel for a Deconv step and a PsfInfo saying where it came from. A derotated image
+    (``source`` with a derotation log) gets the moon PSF of its source stacks, weighted as they
+    were stacked; otherwise the moon in the image itself. A moon/file PSF that cannot be made
+    falls back to the Gaussian (the info's note says why)."""
+    from derot.core.postprocess import psf as P
+
+    note = ""
+    if dc.psf in ("auto", "moon"):
+        radius, seeing = int(dc.psf_radius), dc.sigma / 0.6
+        stack_note = ""
+        if source is not None and m is not None and P.derotation_log(source) is not None:
+            # the measurement's scale may differ from the file's (scaled live previews)
+            k, info = P.stacked_moon_psf(source, m, radius, seeing)
+            if k is not None:
+                return k, info
+            stack_note = info.note
+        k, info = P.moon_psf(img, m, radius, seeing_sigma=seeing)
+        if k is not None:
+            if stack_note:
+                info.note = f"{stack_note}: moon in this image used"
+            return k, info
+        note = f"{stack_note or info.note}: Gaussian used"
+        cands = info.candidates
+    elif dc.psf == "file":
+        k, info = P.file_psf(dc.psf_file, int(dc.psf_radius))
+        if k is not None:
+            return k, info
+        note, cands = f"{info.note}: Gaussian used", []
+    else:
+        cands = []
+    if dc.psf == "moffat":
+        k = P.moffat(2.3548 * dc.sigma, dc.beta)
+        info = P.PsfInfo("moffat")
+    else:
+        k = P.gaussian(dc.sigma)
+        info = P.PsfInfo("gaussian")
+    info.fwhm_px, info.ellipticity, info.angle_deg = (round(v, 3) for v in P.moments(k))
+    info.radius_px = k.shape[0] // 2
+    info.note, info.candidates = note, cands
+    return k, info
+
+
+def _deconvolve(
+    dc: Deconv, img: ops.F32, m: Measurement | None, mask: ops.F32, source: Path | None = None
+) -> ops.F32:
+    from derot.core.postprocess.deconv import deconvolve
+
+    if dc.method != "wiener" and dc.iterations <= 0:
+        return img
+    if dc.psf in ("gaussian", "moffat") and dc.sigma <= 0.2:
+        return img
+    k, _ = build_psf(dc, img, m, source)
+    return deconvolve(img, k, dc.method, dc.iterations, dc.damping, dc.tv, dc.nsr, mask)
 
 
 def _palette(choice: str, planet: Planet | None) -> dict[str, Any] | None:

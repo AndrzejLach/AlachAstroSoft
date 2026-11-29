@@ -59,8 +59,8 @@ def process_file(
     img, _scale = ops.to_float(data)
     m = measurement_for(path)
     pl = planet or (m.target if m else guess_planet(path))
-    resolved, facts = resolve(recipe, img, m, pl)
-    out = apply(resolved, img, m, pl)
+    resolved, facts = resolve(recipe, img, m, pl, path)
+    out = apply(resolved.manual(), img, m, pl, path)  # resolved once (auto is not redone)
     target = output_path(path, out_dir, new_version)
     target.parent.mkdir(parents=True, exist_ok=True)
     arr = ops.from_float(out, 65535.0)
@@ -85,11 +85,14 @@ def process_files(
     files: list[Path] = []
     for p in paths:
         if p.is_dir():
-            files += sorted(
+            imgs = [
                 f
                 for f in p.iterdir()
                 if f.suffix.lower() in IMAGE_SUFFIXES and PROC_SUFFIX not in f.stem
-            )
+            ]
+            # a PNG twin of a TIFF (derotation previews) would give the same <name>_proc.tif
+            tiffs = {f.stem for f in imgs if f.suffix.lower() in (".tif", ".tiff")}
+            files += sorted(f for f in imgs if f.suffix.lower() != ".png" or f.stem not in tiffs)
         else:
             files.append(p)
     out = []

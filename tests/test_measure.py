@@ -78,7 +78,24 @@ def test_sidecar_round_trip(tmp_path: Path) -> None:
     back = load_sidecar(path)
     assert back.target is Planet.JUPITER and back.mirrored and back.quality == 0.87
     assert abs((back.time - m.time).sec) < 1e-3
+    assert path == tmp_path / "measurements" / "2026-11-08-2045_8-Jupiter.tif.derot.json"
     assert back.center_x == m.center_x and back.fit == {"inliers": 300}
+
+
+def test_old_sidecars_next_to_images_are_read_and_moved_on_save(tmp_path: Path) -> None:
+    import json
+
+    from derot.core.measure.model import legacy_sidecar_path
+
+    m = meas(planet=Planet.JUPITER)
+    img = tmp_path / "a.tif"
+    old = legacy_sidecar_path(img)
+    old.write_text(json.dumps(m.to_json()))
+    assert sidecar_path(img) == old and load_sidecar(sidecar_path(img)).target is Planet.JUPITER
+    new = save_sidecar(m, img)
+    assert new.parent.name == "measurements" and not old.exists() and sidecar_path(img) == new
+    out = save_sidecar(m, img, tmp_path / "elsewhere")  # read-only folders: flat in out_dir
+    assert out == tmp_path / "elsewhere" / "a.tif.derot.json"
 
 
 def test_session_settings(tmp_path: Path) -> None:

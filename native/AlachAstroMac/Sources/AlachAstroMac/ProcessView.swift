@@ -6,14 +6,26 @@ import SwiftUI
 struct ProcControl: Decodable, Hashable, Sendable {
     let field: String; let index: Int?; let label: String; let hint: String
     let min: Double; let max: Double; let step: Double; let decimals: Int; let parts: Int
+    var when: [String: [String]]? = nil   // shown only when the step's choices match
+}
+struct ProcChoice: Decodable, Hashable, Sendable { let field: String; let hint: String; let options: [ProcPalette] }
+struct PsfCandidate: Decodable, Hashable, Sendable { let name: String; let why: String?; let snr: Double?; let fwhmPx: Double? }
+struct PsfInfo: Decodable, Sendable {
+    let source: String; let fwhmPx: Double; let ellipticity: Double; let snr: Double; let radiusPx: Int
+    let perChannel: Bool; let moons: [String]; let note: String; let candidates: [PsfCandidate]
+    var stacks: Int? = nil   // derotated image: source stacks whose moons were co-added
 }
 struct ProcStep: Decodable, Identifiable, Sendable {
     let key: String; let title: String; let hint: String; let controls: [ProcControl]
+    var group: String? = nil
+    var choices: [ProcChoice]? = nil
     var id: String { key }
 }
 struct ProcPalette: Decodable, Hashable, Sendable { let value: String; let label: String }
 struct ProcMeta: Decodable, Sendable {
     let steps: [ProcStep]; let builtins: [String]; let palettes: [ProcPalette]; let recipe: JSONValue
+    var groups: [String]? = nil
+    var neutral: JSONValue? = nil   // every step off, values that leave the image unchanged
 }
 struct ProcOpen: Decodable, Sendable {
     struct Rect: Decodable, Sendable { let cx: Double; let cy: Double; let r: Double }
@@ -91,11 +103,21 @@ final class ProcessStore {
         }
     }
     var histogram: ProcHistogram?
+    var psfInfo: PsfInfo?
+    var psfImage: NSImage?
     var showHistogram = true
     var status = "Open an image or a folder of derotated images."
     var rendering = false
     var job: JobState?
     var error: String?
+    // animation of the processed images of the folder
+    var handedGen = -1   // Derotate's outcomeGen this tab last loaded
+    var animFps = 8.0
+    var animReverse = false
+    var animFormat = "gif"   // gif | apng | webp | all
+    var animFrames = 0
+    var animations: [String] = []
+    var animFolder: String? { folder ?? path.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path } }
 
     private var renderTask: Task<Void, Never>?
     private var inFlight = false
@@ -113,11 +135,16 @@ final class ProcessStore {
         do {
             let m: ProcMeta = try await service.getJSON("api/process/meta", snake: false)
             meta = m
-            if case .object(let o) = recipe, o.isEmpty { recipe = m.recipe; defaults = m.recipe }
+            if case .object(let o) = recipe, o.isEmpty {
+                // start neutral: every step off and manual, values that leave the image as it
+                // is; Auto runs only when asked (Auto all, a step's Auto box, a built-in recipe)
+                var r = m.neutral ?? m.recipe
+                for st in m.steps { r.setStep(st.key, "auto", .bool(false)) }
+                recipe = r
+                defaults = r
+            }
         } catch { self.error = error.localizedDescription }
     }
-
-    private func isAuto() -> Bool { (meta?.steps ?? []).contains { recipe[$0.key]?["auto"]?.bool == true } }
 
     // MARK: files
 
@@ -130,19 +157,20 @@ final class ProcessStore {
             original = nil
             camera.imageSize = CGSize(width: o.width, height: o.height)
             await loadOriginal()
-            camera.fit(fitRect)
-            if isAuto() { await autoAll() } else { await render(scale: 1) }
+            camera.show(fitRect)   // the shared zoom, or fit
+            await render(scale: 1)   // the current values; Auto only on demand
             error = nil
         } catch { self.error = error.localizedDescription }
     }
 
-    func openFolder(_ d: String) async {
+    func openFolder(_ d: String, select: String? = nil) async {
         struct F: Decodable { let folder: String; let files: [String] }
         do {
             let f: F = try await service.getJSON("api/process/files", ["folder": d], snake: false)
             folder = f.folder
             files = f.files
-            if let first = files.first { await openImage(first) }
+            await refreshAnimation()
+            if let first = files.first(where: { $0 == select }) ?? files.first { await openImage(first) }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -157,6 +185,11 @@ final class ProcessStore {
 
     /// Auto all: fill every auto step from the image (keep_manual: manual steps keep numbers).
     func autoAll(keepManual: Bool = false) async {
+        // from a fresh (all off) start, Auto all switches on the usual steps; otherwise it keeps
+        // the user's on/off choices
+        if !keepManual, let m = meta, !m.steps.contains(where: { recipe[$0.key]?["enabled"]?.bool == true }) {
+            for st in m.steps { recipe.setStep(st.key, "enabled", m.recipe[st.key]?["enabled"] ?? .bool(false)) }
+        }
         autoing = true
         defer { autoing = false }
         do {
@@ -255,7 +288,32 @@ final class ProcessStore {
             result = NSImage(data: data)
             status = "\(URL(fileURLWithPath: p).lastPathComponent): " + (scale < 1 ? "preview (half size)" : "ready")
             await loadHistogram()
+            if scale == 1 { await loadPsf() }
         } catch { self.error = error.localizedDescription }
+    }
+
+    /// The deconvolution PSF in use (moon, file, Gaussian or Moffat) and where it came from.
+    func loadPsf() async {
+        struct R: Decodable { let info: PsfInfo; let png: String }
+        guard let p = path, recipe["deconv"]?["enabled"]?.bool == true else { psfInfo = nil; psfImage = nil; return }
+        if let r: R = try? await service.postJSON("api/process/psf", ["path": .string(p), "recipe": recipe]), path == p {
+            psfInfo = r.info
+            psfImage = Data(base64Encoded: r.png).flatMap(NSImage.init(data:))
+        }
+    }
+
+    /// A text choice of a step (deconvolution method, PSF source).
+    func choice(_ step: String, _ field: String) -> String { recipe[step]?[field]?.string ?? "" }
+
+    func setChoice(_ step: String, _ field: String, _ v: String) {
+        if step == "deconv", field == "psf", v == "file" {
+            guard let f = chooseFile(prompt: "Use as PSF", types: ["tif", "tiff", "png", "fits", "fit"]) else { return }
+            recipe.setStep("deconv", "psf_file", .string(f))
+        }
+        recipe.setStep(step, field, .string(v))
+        // Auto on: re-measure (iterations, damping follow the PSF); else render these numbers
+        if recipe[step]?["auto"]?.bool == true { Task { await autoAll(keepManual: true) } }
+        else { scheduleRender(dragging: false) }
     }
 
     /// The histogram of what is on screen: the last render, or the original.
@@ -285,6 +343,37 @@ final class ProcessStore {
         do {
             try await service.runJob("process-folder", params: ["folder": .string(f), "recipe": recipe], into: j)
             status = j.raw?["status"]?.string ?? j.text
+            await refreshAnimation()
+            try? await Task.sleep(for: .seconds(2))
+            if job === j { job = nil }
+        } catch { self.error = error.localizedDescription; job = nil }
+    }
+
+    // MARK: animation
+
+    /// How many processed images the folder holds, and the animations made so far.
+    func refreshAnimation() async {
+        struct A: Decodable { let frames: Int; let animations: [String] }
+        guard let f = animFolder, let a: A = try? await service.getJSON("api/process/animation", ["folder": f], snake: false) else {
+            animFrames = 0; animations = []; return
+        }
+        animFrames = a.frames
+        animations = a.animations
+    }
+
+    /// Animation of the processed images (*_proc) of the folder, into <folder>/animation/.
+    func makeAnimation() async {
+        guard let f = animFolder, job?.running != true else { return }
+        let formats: [JSONValue] = (animFormat == "all" ? ["apng", "gif", "webp"] : [animFormat]).map { .string($0) }
+        let j = JobState(title: "Animation")
+        job = j
+        do {
+            try await service.runJob("animate", params: [
+                "folder": .string(f), "formats": .array(formats), "fps": .number(animFps), "reverse": .bool(animReverse),
+            ], into: j)
+            if j.finished == "done" { status = j.raw?["status"]?.string ?? j.text }
+            else if j.finished == "error" { error = j.text }
+            await refreshAnimation()
             try? await Task.sleep(for: .seconds(2))
             if job === j { job = nil }
         } catch { self.error = error.localizedDescription; job = nil }
@@ -318,6 +407,7 @@ struct ProcessView: View {
     @Environment(ProcessStore.self) private var store
     @Environment(AppModel.self) private var app
     @State private var showInspector = true
+    @State private var showAnimation = false
 
     var body: some View {
         @Bindable var store = store
@@ -398,6 +488,10 @@ struct ProcessView: View {
                     .disabled(store.path == nil)
                 Button { Task { await store.applyToFolder() } } label: { Label("Apply to folder", systemImage: "square.stack.3d.down.right") }
                     .disabled(store.path == nil || store.job?.running == true)
+                Button { showAnimation.toggle(); Task { await store.refreshAnimation() } } label: { Label("Animation", systemImage: "film.stack") }
+                    .disabled(store.animFolder == nil)
+                    .help("Make an animation of this folder's processed images (after Apply to folder)")
+                    .popover(isPresented: $showAnimation, arrowEdge: .bottom) { AnimationPanel().frame(width: 340) }
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
@@ -411,7 +505,12 @@ struct ProcessView: View {
         }
         .task {
             await store.loadMeta()
-            if store.path == nil, let d = app.derotate.folder.map({ $0 + "/derotated" }), FileManager.default.fileExists(atPath: d) {
+            // load the previous step's outcome: what Derotate saved last, again whenever it changed
+            let d = app.derotate
+            if let f = d.outcomeFolder, d.outcomeGen != store.handedGen {
+                store.handedGen = d.outcomeGen
+                await store.openFolder(f, select: d.outcomeImage)
+            } else if store.path == nil, let d = app.derotate.folder.map({ $0 + "/derotated" }), FileManager.default.fileExists(atPath: d) {
                 await store.openFolder(d)
             }
         }
@@ -466,41 +565,84 @@ struct HistogramPanel: View {
 
 struct RecipeInspector: View {
     @Environment(ProcessStore.self) private var store
+    @AppStorage("recipeGroup") private var group = "Clean"
+
+    private var groups: [String] { store.meta?.groups ?? [] }
+    private func steps(in g: String) -> [ProcStep] { (store.meta?.steps ?? []).filter { ($0.group ?? "Other") == g } }
 
     var body: some View {
-        Form {
-            ForEach(store.meta?.steps ?? []) { step in
-                Section {
-                    if store.recipe[step.key]?["enabled"]?.bool == true {
-                        ForEach(rows(step), id: \.id) { r in
-                            ProcSlider(key: r.key, label: r.label, control: r.control)
-                        }
-                        if step.key == "color" {
-                            Picker("Palette", selection: Binding(get: { store.palette }, set: { store.setPalette($0) })) {
-                                ForEach(store.meta?.palettes ?? [], id: \.value) { p in Text(p.label).tag(p.value) }
-                                if !(store.meta?.palettes ?? []).contains(where: { $0.value == store.palette }) {
-                                    Text(URL(fileURLWithPath: store.palette).lastPathComponent).tag(store.palette)
-                                }
-                            }
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Toggle(step.title, isOn: Binding(get: { store.recipe[step.key]?["enabled"]?.bool ?? false },
-                                                         set: { store.setEnabled(step.key, $0) }))
-                            .toggleStyle(.switch).controlSize(.mini).tint(Theme.astro)
-                            .font(Theme.brand(13, .semibold))
-                            .help(step.hint)
-                        Spacer()
-                        Toggle("Auto", isOn: Binding(get: { store.recipe[step.key]?["auto"]?.bool ?? false },
-                                                     set: { store.setAuto(step.key, $0) }))
-                            .toggleStyle(.checkbox)
-                            .disabled(store.recipe[step.key]?["enabled"]?.bool != true)
-                    }
+        VStack(spacing: 0) {
+            if !groups.isEmpty {
+                Picker("Tools", selection: $group) {
+                    ForEach(groups, id: \.self) { g in Text(g).tag(g) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
+                .help("Tools grouped by what they do. The image is always processed in this order: "
+                      + (store.meta?.steps ?? []).map(\.title).joined(separator: " → "))
+            }
+            Form {
+                ForEach(steps(in: groups.contains(group) ? group : groups.first ?? "")) { step in
+                    StepSection(step: step)
                 }
             }
+            .formStyle(.grouped)
         }
-        .formStyle(.grouped)
+    }
+}
+
+/// One tool: header (on/off, Auto) and its sliders. Switched off, the sliders stay where they
+/// are, dimmed and disabled, so nothing below moves.
+struct StepSection: View {
+    @Environment(ProcessStore.self) private var store
+    let step: ProcStep
+
+    /// Controls that apply to the chosen method/PSF only (e.g. Wiener K only for Wiener).
+    private func visible(_ c: ProcControl) -> Bool {
+        (c.when ?? [:]).allSatisfy { field, allowed in allowed.contains(store.choice(step.key, field)) }
+    }
+
+    var body: some View {
+        let on = store.recipe[step.key]?["enabled"]?.bool == true
+        Section {
+            Group {
+                ForEach(step.choices ?? [], id: \.field) { c in
+                    Picker(c.field == "psf" ? "PSF" : c.field.capitalized,
+                           selection: Binding(get: { store.choice(step.key, c.field) }, set: { store.setChoice(step.key, c.field, $0) })) {
+                        ForEach(c.options, id: \.value) { o in Text(o.label).tag(o.value) }
+                    }
+                    .help(c.hint)
+                }
+                if step.key == "deconv" { PsfPreview() }
+                ForEach(rows(step).filter { visible($0.control) }, id: \.id) { r in
+                    ProcSlider(key: r.key, label: r.label, control: r.control)
+                }
+                if step.key == "color" {
+                    Picker("Palette", selection: Binding(get: { store.palette }, set: { store.setPalette($0) })) {
+                        ForEach(store.meta?.palettes ?? [], id: \.value) { p in Text(p.label).tag(p.value) }
+                        if !(store.meta?.palettes ?? []).contains(where: { $0.value == store.palette }) {
+                            Text(URL(fileURLWithPath: store.palette).lastPathComponent).tag(store.palette)
+                        }
+                    }
+                    .help("Colours of the planet by brightness, taken from NASA true-colour images (or a reference image of yours)")
+                }
+            }
+            .disabled(!on)
+            .opacity(on ? 1 : 0.4)
+        } header: {
+            HStack {
+                Toggle(step.title, isOn: Binding(get: { on }, set: { store.setEnabled(step.key, $0) }))
+                    .toggleStyle(.switch).controlSize(.mini).tint(Theme.astro)
+                    .font(Theme.brand(13, .semibold))
+                Spacer()
+                Toggle("Auto", isOn: Binding(get: { store.recipe[step.key]?["auto"]?.bool ?? false },
+                                             set: { store.setAuto(step.key, $0) }))
+                    .toggleStyle(.checkbox)
+                    .disabled(!on)
+                    .help("Auto: settings measured from the image (noise, seeing, S/N). Moving a slider switches it to manual.")
+            }
+            .help(step.hint)
+        }
     }
 }
 
@@ -518,37 +660,225 @@ struct ProcRow { let id: String; let key: ProcKey; let label: String; let contro
     }
 }
 
-/// Slider + exact field + reset to the Auto default (the Qt SliderSpin).
+/// One control in one row: name, slider, exact value, reset to the Auto default.
 struct ProcSlider: View {
     @Environment(ProcessStore.self) private var store
     let key: ProcKey
     let label: String
     let control: ProcControl
-    @State private var dragging = false
 
     var body: some View {
         let v = store.value(key)
         let d = store.defaultValue(key)
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(label).font(.callout).help(control.hint)
-                Spacer()
-                TextField(label, value: Binding(get: { store.value(key) }, set: { store.edit(key, min(max($0, control.min), control.max), dragging: false) }),
-                          format: .number.precision(.fractionLength(control.decimals)))
-                    .labelsHidden().frame(width: 70).multilineTextAlignment(.trailing).monospacedDigit()
-                Button { store.reset(key) } label: { Image(systemName: "arrow.counterclockwise") }
-                    .buttonStyle(.borderless)
-                    .disabled(d == nil || d == v)
-                    .help(d.map { "Reset to \(String(format: "%.\(control.decimals)f", $0))" } ?? "Reset")
+        HStack(spacing: 10) {
+            Text(label).font(.callout).lineLimit(1).truncationMode(.tail)
+                .frame(width: 112, alignment: .leading)
+            ValueSlider(value: v, range: control.min...control.max, step: control.step, mark: d) { x, editing in
+                store.edit(key, x, dragging: editing)   // scaled preview while dragging, full on release
             }
-            Slider(value: Binding(get: { min(max(store.value(key), control.min), control.max) },
-                                  set: { store.edit(key, $0, dragging: dragging) }),
-                   in: control.min...control.max, step: control.step) { editing in
-                dragging = editing
-                if !editing { store.scheduleRender(dragging: false) }
-            }
-            .tint(Theme.astro)
-            .controlSize(.small)
+            TextField(label, value: Binding(get: { store.value(key) }, set: { store.edit(key, min(max($0, control.min), control.max), dragging: false) }),
+                      format: .number.precision(.fractionLength(control.decimals)))
+                .labelsHidden().textFieldStyle(.plain)
+                .frame(width: 46).multilineTextAlignment(.trailing).monospacedDigit()
+                .font(.callout)
+            Button { store.reset(key) } label: { Image(systemName: "arrow.counterclockwise").font(.caption) }
+                .buttonStyle(.borderless)
+                .opacity(d == nil || d == v ? 0.25 : 1)
+                .disabled(d == nil || d == v)
+                .help(d.map { "Reset to \(String(format: "%.\(control.decimals)f", $0))" } ?? "Reset")
         }
+        .help(control.hint.isEmpty ? label : "\(label): \(control.hint)")
+    }
+}
+
+/// A slim slider: thin track, fill from zero (signed ranges) or from the start, a tick at the
+/// Auto/default value, a round knob. Drag or click to set; double-click jumps to the tick.
+struct ValueSlider: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    var step: Double = 0
+    var mark: Double?
+    let onChange: (Double, Bool) -> Void
+    @Environment(\.isEnabled) private var enabled
+    private let knob: CGFloat = 14
+
+    private func frac(_ x: Double) -> Double {
+        let span = range.upperBound - range.lowerBound
+        return span > 0 ? min(max((x - range.lowerBound) / span, 0), 1) : 0
+    }
+    private func snap(_ x: Double) -> Double {
+        let c = min(max(x, range.lowerBound), range.upperBound)
+        guard step > 0 else { return c }
+        return min(max((c - range.lowerBound) / step, 0).rounded() * step + range.lowerBound, range.upperBound)
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let w = max(g.size.width - knob, 1)
+            let pos = { (x: Double) in CGFloat(frac(x)) * w + knob / 2 }
+            let origin = range.lowerBound < 0 && range.upperBound > 0 ? 0.0 : range.lowerBound
+            let a = min(pos(origin), pos(value)), b = max(pos(origin), pos(value))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.12))
+                    .frame(width: w, height: 4).offset(x: knob / 2)
+                Capsule().fill(enabled ? Theme.astro : Color.secondary)
+                    .frame(width: max(b - a, 0), height: 4).offset(x: a)
+                if let m = mark {
+                    Capsule().fill(Color.primary.opacity(0.45))
+                        .frame(width: 2, height: 10).offset(x: pos(m) - 1)
+                }
+                Circle().fill(.white)
+                    .overlay(Circle().strokeBorder(Color.black.opacity(0.15), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.35), radius: 1.5, y: 0.5)
+                    .frame(width: knob, height: knob)
+                    .offset(x: pos(value) - knob / 2)
+            }
+            .frame(height: g.size.height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { e in
+                        onChange(snap(range.lowerBound + Double((e.location.x - knob / 2) / w) * (range.upperBound - range.lowerBound)), true)
+                    }
+                    .onEnded { e in
+                        onChange(snap(range.lowerBound + Double((e.location.x - knob / 2) / w) * (range.upperBound - range.lowerBound)), false)
+                    }
+            )
+            .simultaneousGesture(TapGesture(count: 2).onEnded { if let m = mark { onChange(m, false) } })
+        }
+        .frame(height: 20)
+        .accessibilityElement()
+        .accessibilityValue(Text(String(format: "%g", value)))
+        .accessibilityAdjustableAction { dir in
+            let s = step > 0 ? step : (range.upperBound - range.lowerBound) / 100
+            onChange(snap(value + (dir == .increment ? s : -s)), false)
+        }
+    }
+}
+
+/// Animation of the processed images of the open folder: frame rate, reversed sequence, format.
+struct AnimationPanel: View {
+    @Environment(ProcessStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        Form {
+            Section {
+                LabeledContent("Processed images") {
+                    Text("\(store.animFrames)").monospacedDigit()
+                        .foregroundStyle(store.animFrames < 2 ? .orange : .primary)
+                }
+                if store.animFrames < 2 {
+                    Text("Process the folder first (Apply to folder): animations are made from processed images only.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text(store.animFolder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Animation")
+            }
+            Section {
+                LabeledContent("Frame rate") {
+                    HStack {
+                        TextField("fps", value: $store.animFps, format: .number.precision(.fractionLength(0...1)))
+                            .labelsHidden().frame(width: 50).multilineTextAlignment(.trailing)
+                        Stepper("", value: $store.animFps, in: 1...60, step: 1).labelsHidden()
+                        Text("fps").foregroundStyle(.secondary)
+                    }
+                }
+                Toggle("Add reversed sequence at the end", isOn: $store.animReverse)
+                    .help("Plays forward, then backward (1 2 3 4 3 2 …), so the loop has no jump")
+                Picker("Format", selection: $store.animFormat) {
+                    Text("GIF").tag("gif")
+                    Text("APNG").tag("apng")
+                    Text("WebP").tag("webp")
+                    Text("GIF + APNG + WebP").tag("all")
+                }
+                if store.animFrames >= 2 {
+                    let n = store.animReverse && store.animFrames > 2 ? 2 * store.animFrames - 2 : store.animFrames
+                    Text("\(n) frames · \(String(format: "%.1f", Double(n) / max(store.animFps, 0.1))) s per loop")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                Button { Task { await store.makeAnimation() } } label: {
+                    Label("Make animation", systemImage: "film.stack").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent).tint(Theme.astro)
+                .disabled(store.animFrames < 2 || store.job?.running == true)
+                ForEach(store.animations, id: \.self) { a in
+                    HStack {
+                        Label(URL(fileURLWithPath: a).lastPathComponent, systemImage: "play.rectangle").lineLimit(1)
+                        Spacer()
+                        Button("Open") { NSWorkspace.shared.open(URL(fileURLWithPath: a)) }.buttonStyle(.borderless)
+                    }
+                    .font(.callout)
+                }
+                if !store.animations.isEmpty {
+                    Button("Reveal in Finder", systemImage: "folder") {
+                        NSWorkspace.shared.activateFileViewerSelecting(store.animations.map { URL(fileURLWithPath: $0) })
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// The PSF the deconvolution uses: enlarged kernel, source (which moon), size and shape; the
+/// tool tip lists every moon looked at and why it was or was not used.
+struct PsfPreview: View {
+    @Environment(ProcessStore.self) private var store
+
+    var body: some View {
+        if let i = store.psfInfo {
+            HStack(alignment: .top, spacing: 12) {
+                Group {
+                    if let img = store.psfImage { Image(nsImage: img).interpolation(.none).resizable() }
+                    else { Color.black }
+                }
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title(i)).font(.callout.weight(.semibold))
+                    Text(String(format: "FWHM %.1f px · elongation %.2f", i.fwhmPx, i.ellipticity)
+                         + (i.snr > 0 ? String(format: " · S/N %.0f", i.snr) : ""))
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    if i.perChannel { Text("one PSF per colour channel").font(.caption).foregroundStyle(.secondary) }
+                    if !i.note.isEmpty { Text(i.note).font(.caption).foregroundStyle(.orange) }
+                }
+                Spacer(minLength: 0)
+            }
+            .help(details(i))
+        }
+    }
+
+    private func title(_ i: PsfInfo) -> String {
+        switch i.source {
+        case "moon":
+            let on = "Measured on " + i.moons.joined(separator: " + ")
+            if let n = i.stacks, n > 0 { return on + " in \(n) stack" + (n == 1 ? "" : "s") }
+            return on
+        case "file": return "From the PSF image"
+        case "moffat": return "Moffat PSF"
+        default: return "Gaussian PSF"
+        }
+    }
+
+    private func details(_ i: PsfInfo) -> String {
+        if i.candidates.isEmpty { return "The kernel deconvolution uses (square-root stretch, so the wings show)." }
+        if (i.stacks ?? 0) > 0 || i.candidates.count > 8 {
+            // derotated image: one line per moon and verdict, with how many stacks
+            var order: [String] = []
+            var count: [String: Int] = [:]
+            for c in i.candidates {
+                let key = "\(c.name): " + (c.why.map { $0.replacingOccurrences(of: #"\(S/N \d+.*\)|\(.*px.*\)"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces) } ?? "used")
+                if count[key] == nil { order.append(key) }
+                count[key, default: 0] += 1
+            }
+            return "Moons in the source stacks (co-added with the stacking weights):\n"
+                + order.map { "• \($0) (\(count[$0]!)×)" }.joined(separator: "\n")
+        }
+        return "Moons looked at:\n" + i.candidates.map { c in
+            "• \(c.name): " + (c.why ?? "used" + (c.snr.map { String(format: " (S/N %.0f)", $0) } ?? ""))
+        }.joined(separator: "\n")
     }
 }

@@ -35,3 +35,35 @@ def process_cmd(
     for p in done:
         typer.echo(str(p))
     typer.echo(f"{len(done)} processed with recipe {r.name}")
+
+
+def animate_cmd(
+    folder: Annotated[
+        Path, typer.Argument(help="Folder of processed images (*_proc.tif)", exists=True)
+    ],
+    fps: Annotated[float, typer.Option(help="Frame rate (frames per second)")] = 8.0,
+    reverse: Annotated[
+        bool,
+        typer.Option(
+            "--reverse/--no-reverse", help="Add the reversed sequence at the end (forth and back)"
+        ),
+    ] = False,
+    formats: Annotated[str, typer.Option(help="apng, gif, webp (comma-separated)")] = "gif",
+) -> None:
+    """Animation of the processed images of a folder (e.g. a rolling series' raw/ folder after
+    derot process). Written to <folder>/animation/."""
+    from derot.core.postprocess.animate import animate_folder
+
+    fmts = tuple(x.strip().lower() for x in formats.split(",") if x.strip())
+    try:
+        frames, anims = animate_folder(
+            folder, fmts, fps, reverse, progress=lambda s: typer.echo(s, err=True)
+        )
+    except (ValueError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(
+        f"{len(frames)} processed images at {fps:g} fps" + (" + reversed" if reverse else "")
+    )
+    for a in anims:
+        typer.echo(str(a))

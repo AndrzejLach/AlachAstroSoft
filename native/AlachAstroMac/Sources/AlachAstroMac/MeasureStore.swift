@@ -10,6 +10,9 @@ final class MeasureStore {
     let camera = StageCamera()
 
     var folder: String?
+    /// Bumped whenever this step's outcome changes (folder opened, measurements saved), so the
+    /// next step (Derotate) picks it up when it is shown.
+    var outcomeGen = 0
     var frames: [FrameRow] = []
     var selection: FrameRow.ID? { didSet { if selection != oldValue { Task { await load(selection) } } } }
     var status = "Open a night's folder of stacked images."
@@ -67,7 +70,7 @@ final class MeasureStore {
         do {
             let s = try await service.session(path)
             frames = s.frames
-            UserDefaults.standard.set(path, forKey: "lastFolder")
+            outcomeGen += 1
             updateStatus()
             selection = frames.first?.id
         } catch { self.error = error.localizedDescription; status = error.localizedDescription }
@@ -96,7 +99,7 @@ final class MeasureStore {
             setRanges()
             camera.imageSize = CGSize(width: d.width, height: d.height)
             await reloadPreview()
-            if sizeChanged || camera.scale == 1 { camera.fit(planetRect) }  // else keep the view
+            if sizeChanged || camera.scale == 1 || SharedZoom.scale != nil { camera.show(planetRect) }  // else keep the view
             error = nil
         } catch { self.error = error.localizedDescription }
     }
@@ -198,6 +201,7 @@ final class MeasureStore {
                 let (row, p) = try await service.save(path: id, base: b, edits: o)
                 drafts[id] = nil
                 if let i = frames.firstIndex(where: { $0.id == id }) { frames[i] = row }
+                outcomeGen += 1
                 base = p.sidecar; overlay = p.overlay; fitted = p.measurement?.outline
                 updateStatus()
             } catch { self.error = error.localizedDescription; return }
@@ -239,6 +243,7 @@ final class MeasureStore {
                 drafts = [:]
                 previewCache = [:]
                 frames = try await service.session(folder).frames
+                outcomeGen += 1
                 status = j.text
                 selection = nil
                 selection = keep

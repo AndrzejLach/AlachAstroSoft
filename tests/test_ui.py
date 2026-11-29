@@ -302,7 +302,6 @@ def test_derotate_tab_save_rolling(app: QApplication, tmp_path, monkeypatch) -> 
     for mi in w.images:
         mi.selected = True
     w.batch.setValue(3)
-    w.anim.setCurrentIndex(2)  # GIF (made from auto-processed images)
     w.save_rolling()
     for _ in range(1500):
         app.processEvents()
@@ -310,5 +309,5 @@ def test_derotate_tab_save_rolling(app: QApplication, tmp_path, monkeypatch) -> 
             break
         _time.sleep(0.02)
     folder = night / "derotated" / "rolling-N3"
-    assert len(list(folder.glob("*_derot.tif"))) == 3, w.status.text()
-    assert (folder / "rolling-N3.gif").exists() and "3 rolling images" in w.status.text()
+    assert len(list((folder / "raw").glob("*_derot.tif"))) == 3, w.status.text()
+    assert "3 rolling images" in w.status.text() and not list(folder.rglob("*_proc*"))

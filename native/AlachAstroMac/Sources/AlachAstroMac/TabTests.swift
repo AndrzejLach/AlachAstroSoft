@@ -103,11 +103,15 @@ extension TabTests {
         await SelfTest.waitFor(10) { d.image != nil }
         check(d.image != nil && d.error == nil, "derotate: RGB edges view")
         d.edges = false
-        d.batchSize = 3; d.batchStep = 2; d.animate = "gif"
+        d.batchSize = 3; d.batchStep = 2
         await d.run("rolling")
         check(d.job?.finished == "done" || d.status.contains("rolling images"), "derotate: save rolling (\(d.status.prefix(60)))")
-        check(d.animations.count == 1 && d.animations[0].hasSuffix(".gif") && FileManager.default.fileExists(atPath: d.animations[0]),
-              "derotate: rolling animation written")
+        let rawDir = d.rollingDirs.first ?? ""
+        let rolled = (try? FileManager.default.contentsOfDirectory(atPath: rawDir)) ?? []
+        check((rawDir.hasSuffix("/raw") || rawDir.hasSuffix("/conv")) && rolled.filter { $0.hasSuffix(".tif") }.count == 2
+              && !rolled.contains { $0.contains("_proc") || $0.hasSuffix(".png") },
+              "derotate: rolling saved unprocessed into raw/ or conv/ (\(rolled.count) files)")
+        check(d.outcomeFolder == rawDir && d.outcomeGen > 0, "derotate: result handed to Process (\(d.outcomeFolder ?? "none"))")
     }
 }
 
@@ -128,7 +132,14 @@ extension TabTests {
         await p.openFolder(FileManager.default.fileExists(atPath: derotated) ? derotated : folder)
         await SelfTest.waitFor(60) { p.result != nil && !p.rendering }
         check(p.result != nil && !p.files.isEmpty, "process: open folder renders (\(p.files.count) images)")
-        check(p.status.hasPrefix("Auto: S/N") || p.status.hasSuffix("ready"), "process: Auto all on open (\(p.status))")
+        let anyAuto = steps.contains { p.recipe[$0.key]?["auto"]?.bool == true }
+        let anyOn = steps.contains { p.recipe[$0.key]?["enabled"]?.bool == true }
+        let gains = p.recipe["wavelets"]?["gains"]
+        check(!anyAuto && !anyOn && gains == .array(Array(repeating: .number(1), count: 6)) && p.status.hasSuffix("ready"),
+              "process: opens neutral (all off, no Auto, gains 1) (\(p.status))")
+        await p.autoAll()
+        check(steps.allSatisfy { p.recipe[$0.key]?["auto"]?.bool == true } && p.recipe == p.defaults,
+              "process: Auto all on demand (every step auto, values resolved)")
         await SelfTest.waitFor(10) { p.histogram != nil }
         check(p.histogram?.l.count == 256 && p.histogram?.r?.count == 256, "process: histogram of the render")
         p.showOriginal = true
@@ -165,10 +176,38 @@ extension TabTests {
         await p.useBuiltin("auto")
         await p.loadRecipe(tmp)
         check(p.recipe["deconv"]?["enabled"]?.bool == false && p.recipe["name"]?.string == "derot-selftest-recipe", "process: save + load recipe")
+        let dec = p.meta?.steps.first { $0.key == "deconv" }
+        check(dec?.choices?.map(\.field) == ["method", "psf"], "process: deconvolution method + PSF pickers")
+        let den = p.meta?.steps.first { $0.key == "denoise" }
+        check(den?.choices?.map(\.field) == ["method", "noise"] && den?.controls.map(\.field) == ["strength", "chroma"],
+              "process: denoise method + noise model + colour noise")
+        p.recipe.setStep("deconv", "enabled", .bool(true))
+        p.recipe.setStep("deconv", "psf", .string("moffat"))
+        await p.loadPsf()
+        check(p.psfInfo?.source == "moffat" && p.psfImage != nil, "process: PSF preview (\(p.psfInfo?.source ?? "none"))")
+        p.recipe.setStep("deconv", "psf", .string("auto"))
         await p.saveImage()
         check(p.status.hasPrefix("Saved "), "process: save image (\(p.status))")
+        // one zoom for every image and tab: zoom here, open another image, switch tab
+        p.camera.zoom(by: 1.6)
+        let z = p.camera.scale
+        if let other = p.files.last { await p.openImage(other) }
+        check(abs(p.camera.scale - z) < 1e-6, "zoom kept on the next image (\(p.camera.percent) %)")
+        app.derotate.camera.syncZoom()
+        check(app.derotate.camera.anchor == nil || abs(app.derotate.camera.scale - z) < 1e-6,
+              "zoom shared with the other tabs")
+        p.camera.fitPlanet(p.fitRect)
+        check(SharedZoom.scale == nil, "Fit planet: back to fitting every image")
         await p.applyToFolder()
         check(p.status.hasPrefix("Processed "), "process: apply to folder job (\(p.status))")
+        // animation: process the rolling series (2 images), then animate it
+        if let roll = app.derotate.rollingDirs.first { await p.openFolder(roll) }
+        await p.applyToFolder()
+        check(p.animFrames == 2, "process: processed rolling images counted for the animation (\(p.animFrames))")
+        p.animFps = 5; p.animReverse = true; p.animFormat = "gif"
+        await p.makeAnimation()
+        check(p.animations.contains { $0.hasSuffix("-5fps-reverse.gif") && FileManager.default.fileExists(atPath: $0) },
+              "process: animation with fps + reversed sequence (\(p.status.prefix(60)))")
     }
 }
 
@@ -195,7 +234,7 @@ extension TabTests {
             await SelfTest.waitFor(120) { d.analysis != nil }
             if env["DEROT_SNAPSHOT_RUN"] == "1" { await d.applyRecommended(save: false); await d.run("preview") }
             if env["DEROT_SNAPSHOT_ROLLING"] == "1" {
-                d.batchSize = 5; d.batchStep = 2; d.animate = "gif"
+                d.batchSize = 5; d.batchStep = 2
                 await d.run("rolling")
                 d.edges = env["DEROT_SNAPSHOT_EDGES"] == "1"
             }

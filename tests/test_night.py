@@ -154,7 +154,7 @@ def test_process_night_resume_and_report(tmp_path: Path) -> None:
         assert g["measured"] == 5 and len(g["outputs"]) == 1
         out = Path(g["outputs"][0])
         assert out.exists() and out.with_suffix(".png").exists()
-        assert load_sidecar(out.with_name(out.name + ".derot.json")).method == "derotated"
+        assert load_sidecar(sidecar_path(out)).method == "derotated"
     rep = json.loads((night / "derot-night" / "report.json").read_text())
     assert rep["preset"] == "t" and len(rep["groups"]) == 2
     assert (night / "derot-night" / "summary.png").exists()

@@ -348,3 +348,28 @@ def test_new_steps_in_recipes_and_auto() -> None:
     assert back.rgb_balance.white == rec.rgb_balance.white
     out = apply(rec, img, None, Planet.JUPITER)
     assert out.shape == img.shape
+
+
+def test_auto_never_clips_the_planets_highlights() -> None:
+    """Auto levels are chosen before sharpening, local contrast and colour; the final render is
+    checked per channel and the white point raised until no planet highlight is burnt out."""
+    from derot.core.postprocess.recipe import builtin, resolve
+
+    img = planet_image()
+    img = np.clip(img * 1.3, 0, 1).astype(np.float32)  # bright, contrasty planet
+    r, facts = resolve(builtin("auto"), img, None, None)
+    out = apply(r.manual(), img)
+    mask = ops.planet_mask(img, None) > 0.5
+    hi = out.max(axis=2)[mask] if out.ndim == 3 else out[mask]
+    assert float((hi >= 0.998).mean()) <= 1e-4
+    assert facts["highlights_clipped_pct"] <= 0.01
+
+
+def test_neutral_recipe_leaves_the_image_unchanged() -> None:
+    img = planet_image()
+    r = Recipe.neutral()
+    assert np.allclose(apply(r, img), np.clip(img, 0, 1), atol=1e-6)
+    for f in ("denoise", "deconv", "wavelets", "dering", "local_contrast", "color", "moons"):
+        getattr(r, f).enabled = True  # switched on, still at neutral values: no change
+    r.levels.enabled = True
+    assert np.allclose(apply(r, img), np.clip(img, 0, 1), atol=2e-3)

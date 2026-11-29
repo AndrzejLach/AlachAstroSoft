@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)  // also when run as a bare SwiftPM executable
+        // tool tips explain every tool and control: show them after 0.25 s instead of ~1.5 s
+        UserDefaults.standard.set(250, forKey: "NSInitialToolTipDelay")
         Theme.registerFonts()
         let host = NSHostingController(
             rootView: RootView()
@@ -29,8 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window = w
         NSApp.activate()
 
+        // start empty: only a folder given on the command line is opened (no last/placeholder session)
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
-        if let f = args.first ?? UserDefaults.standard.string(forKey: "lastFolder") {
+        if let f = args.first {
             Task { await measure.open(f) }
         }
         if ProcessInfo.processInfo.environment["DEROT_SELFTEST"] == "1" { SelfTest.run(app) }

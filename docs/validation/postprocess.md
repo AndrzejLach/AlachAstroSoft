@@ -49,3 +49,24 @@
   more precisely.
 - Auto aims for a natural look. Strong "HDR" looks need the saturn-belts or jupiter-detail recipe,
   or manual settings.
+
+## Denoising methods (2026-11-29)
+
+Denoise step: **Method** Wavelet (the original per-layer soft threshold) or Non-local means (Buades et al. 2005,
+OpenCV), **Noise** Photon (square-root variance stabilisation first) or Uniform, and **Colour noise**: the image is
+split into brightness Y and colour (B-Y, R-Y); the colour is smoothed much more strongly (wavelet, 4 layers, 2.5x),
+the brightness with the chosen method. Wavelet + Uniform + colour 0 is exactly the old step. Auto sets the colour
+strength from sigma(colour)/sigma(Y) (0.6 x the ratio). Code: `core/postprocess/denoise.py`.
+
+Saturn 2026-11-08 (`2043_8` conv derotation, denoise followed by the same wavelet sharpening):
+
+| Method | Y noise | Colour noise | 2-8 px structure kept |
+|---|---|---|---|
+| none | 0.00158 | 0.00189 | 1.000 |
+| Wavelet, uniform (old, 0.8) | 0.00063 | 0.00087 | - |
+| Wavelet, photon + colour (0.8 / 1.0) | 0.00055 | 0.00023 | 0.969 |
+| Non-local means, photon + colour (h = 2 sigma) | 0.00054 | - | 1.000 |
+
+Colour noise drops about 4x with no visible loss of brightness detail. Non-local means removes as much brightness
+noise as the wavelet method while keeping all of the structure; strength 1 = h of 2.5 sigma.
+

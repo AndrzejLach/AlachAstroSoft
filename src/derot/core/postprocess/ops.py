@@ -231,11 +231,31 @@ def richardson_lucy(
 # --- deringing ------------------------------------------------------------------------------------
 
 
+def steep_edges(original: F32, mask: F32, threshold: float) -> NDArray[np.bool_]:
+    """Steep edges on the planet (and rings): luminance gradient per pixel above ``threshold``
+    times the planet's median brightness. The rings' shadow on the globe and the ring edges
+    are steep (~0.15-0.2 on Saturn); belts and zones are gentle (< 0.05)."""
+    inside = mask > 0.5
+    if threshold <= 0 or not inside.any():
+        return np.zeros(mask.shape, dtype=bool)
+    lum = luminance(original) if original.ndim == 3 else original
+    grad = ndimage.gaussian_gradient_magnitude(lum.astype(np.float32), 1.0)
+    bright = max(float(np.median(lum[inside])), 1e-6)
+    return np.asarray((grad > threshold * bright) & inside, dtype=bool)
+
+
 def dering(
-    original: F32, processed: F32, mask: F32, strength: float = 1.0, width_px: float = 3.0
+    original: F32,
+    processed: F32,
+    mask: F32,
+    strength: float = 1.0,
+    width_px: float = 3.0,
+    edge_threshold: float = 0.0,
 ) -> F32:
-    """Remove halos that sharpening creates along the limb and ring edges: near edges of the
-    planet mask the processed value is clamped to the local min/max of the original."""
+    """Remove halos that sharpening creates along steep edges: the planet's outline (limb, ring
+    edges) and, with ``edge_threshold`` > 0, steep edges on the disc (the rings' shadow on the
+    globe). Near those edges the processed value is clamped to the local min/max of the
+    original, so a sharpened edge can be steeper but never overshoots into a bright or dark rim."""
     if strength <= 0:
         return processed
     k = 3  # tight window: the local range of the original, so no new over/undershoot
@@ -247,6 +267,7 @@ def dering(
     )
     clamped = np.clip(processed, lo, hi)
     edge = np.abs(ndimage.gaussian_filter(mask, 1.0) - 0.5) < 0.49
+    edge |= steep_edges(original, mask, edge_threshold)
     zone = ndimage.binary_dilation(edge, iterations=math.ceil(width_px) + 1).astype(np.float32)
     zone = ndimage.gaussian_filter(zone, width_px / 2) * strength
     zone = np.clip(zone, 0, 1)

@@ -14,7 +14,7 @@ from derot.core.ephem.bodies import Planet
 from derot.core.ephem.geometry import planet_geometry
 from derot.core.ephem.moons import moon_positions
 from derot.core.ephem.rotation import JUPITER_II, SATURN_III
-from derot.core.measure.model import Measurement, load_sidecar, save_sidecar
+from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, sidecar_path
 from derot.core.measure.synth import SynthOptions, render_textured, spotty_texture
 
 try:
@@ -241,7 +241,7 @@ def test_derotate_cli(tmp_path: Path) -> None:
     assert r.exit_code == 0, r.output
     tifs = list(out.glob("*_derot.tif"))
     assert len(tifs) == 1
-    m = load_sidecar(tifs[0].with_name(tifs[0].name + ".derot.json"))
+    m = load_sidecar(sidecar_path(tifs[0]))
     assert m.method == "derotated" and m.fit["frames"] == 5
     assert (tifs[0].with_name(tifs[0].name + ".derot-log.json")).exists()
     r = CliRunner().invoke(

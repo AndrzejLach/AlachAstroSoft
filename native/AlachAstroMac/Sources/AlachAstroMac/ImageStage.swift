@@ -1,6 +1,15 @@
 import AppKit
 import SwiftUI
 
+/// The zoom the user chose, shared by every stage (all tabs, panels and images): the scale and
+/// which part of the planet is in the middle of the view (offset from the planet's centre, in
+/// image pixels). The app starts at 100 % (1 image pixel per point); nil scale = fit each image
+/// (after Fit planet, until the next zoom).
+@MainActor enum SharedZoom {
+    static var scale: CGFloat? = 1
+    static var delta: CGPoint = .zero
+}
+
 /// Pixel-exact image camera: view = (px + 0.5) * scale + offset, where pixel centres sit at
 /// integer coordinates (project convention: origin at the centre of the top-left pixel).
 @MainActor @Observable
@@ -12,7 +21,8 @@ final class StageCamera {
     var viewSize: CGSize = .zero {
         didSet {
             guard viewSize != oldValue, viewSize.width > 0 else { return }
-            if let r = pendingFit { pendingFit = nil; fit(r) }
+            if let r = pendingShow { pendingShow = nil; show(r) }
+            else if let r = pendingFit { pendingFit = nil; fit(r) }
             else if oldValue.width > 0 {
                 offset.x += (viewSize.width - oldValue.width) / 2
                 offset.y += (viewSize.height - oldValue.height) / 2
@@ -20,6 +30,9 @@ final class StageCamera {
         }
     }
     private var pendingFit: CGRect??
+    private var pendingShow: CGRect?
+    /// The planet's centre in the current image (image px): what the shared zoom is relative to.
+    private(set) var anchor: CGPoint?
 
     func toView(_ x: Double, _ y: Double) -> CGPoint {
         CGPoint(x: (x + 0.5) * scale + offset.x, y: (y + 0.5) * scale + offset.y)
@@ -36,30 +49,80 @@ final class StageCamera {
         }
         guard viewSize.width > 0, imageSize.width > 0 else { pendingFit = .some(rect); return }
         let r = rect ?? CGRect(x: -0.5, y: -0.5, width: imageSize.width, height: imageSize.height)
+        anchor = CGPoint(x: r.midX, y: r.midY)
         scale = min(viewSize.width / r.width, viewSize.height / r.height) * margin
         offset = CGPoint(x: viewSize.width / 2 - (r.midX + 0.5) * scale,
                          y: viewSize.height / 2 - (r.midY + 0.5) * scale)
     }
 
-    /// Zoom keeping the image point under `anchor` (view coordinates) fixed.
-    func zoom(by factor: CGFloat, at anchor: CGPoint? = nil) {
-        let a = anchor ?? CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
+    /// Zoom keeping the image point under `at` (view coordinates) fixed. A user action: the
+    /// new zoom becomes the shared one.
+    func zoom(by factor: CGFloat, at point: CGPoint? = nil) {
+        let a = point ?? CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
         let p = toImage(a)
         scale = min(max(scale * factor, 0.05), 64)
         offset = CGPoint(x: a.x - (p.x + 0.5) * scale, y: a.y - (p.y + 0.5) * scale)
+        remember()
     }
 
-    /// 1 image pixel = 1 screen pixel.
-    func actualPixels(backing: CGFloat) { zoom(by: (1 / backing) / scale) }
+    /// Show a new image: with a shared zoom, at that zoom and the same place on the planet
+    /// (`rect` = the planet in image px); otherwise fit the planet.
+    func show(_ rect: CGRect?) {
+        guard let s = SharedZoom.scale, let r = rect else { fit(rect); return }
+        guard viewSize.width > 0 else { pendingShow = r; return }
+        anchor = CGPoint(x: r.midX, y: r.midY)
+        scale = s
+        centre(on: CGPoint(x: r.midX + SharedZoom.delta.x, y: r.midY + SharedZoom.delta.y))
+    }
 
-    func pan(_ d: CGSize) { offset.x += d.width; offset.y += d.height }
+    /// Fit planet (button, ⌘9, double-click): back to fitting every image.
+    func fitPlanet(_ rect: CGRect?) {
+        SharedZoom.scale = nil
+        SharedZoom.delta = .zero
+        fit(rect)
+    }
+
+    /// A stage appears (tab switch): take over the zoom chosen elsewhere meanwhile.
+    func syncZoom() {
+        guard let s = SharedZoom.scale, let a = anchor, viewSize.width > 0 else { return }
+        let target = CGPoint(x: a.x + SharedZoom.delta.x, y: a.y + SharedZoom.delta.y)
+        let here = toImage(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2))
+        if abs(scale - s) < 1e-6, hypot(here.x - target.x, here.y - target.y) < 0.5 { return }
+        scale = s
+        centre(on: target)
+    }
+
+    private func centre(on p: CGPoint) {
+        offset = CGPoint(x: viewSize.width / 2 - (p.x + 0.5) * scale,
+                         y: viewSize.height / 2 - (p.y + 0.5) * scale)
+    }
+
+    /// Store this camera's zoom and view centre (relative to the planet) as the shared zoom.
+    private func remember() {
+        SharedZoom.scale = scale
+        if let a = anchor, viewSize.width > 0 {
+            let c = toImage(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2))
+            SharedZoom.delta = CGPoint(x: c.x - a.x, y: c.y - a.y)
+        }
+    }
+
+    /// 100 %: 1 image pixel = 1 point, the macOS "Actual Size" convention (Preview, Finder).
+    /// On a Retina screen that is 2×2 screen pixels per image pixel.
+    func actualSize() { zoom(by: 1 / scale) }
+
+    /// A user pan: with a shared zoom, the new place on the planet is shared too.
+    func pan(_ d: CGSize) {
+        offset.x += d.width; offset.y += d.height
+        if SharedZoom.scale != nil { remember() }
+    }
 
     /// A Sendable snapshot of the mapping, for Canvas renderers.
     var xform: StageXform { StageXform(scale: scale, offset: offset) }
 
     /// Screen pixels per point of the stage's window (set by the stage view).
     var backing: CGFloat = 2
-    var percent: Int { Int((scale * backing * 100).rounded()) }
+    /// Zoom in percent of actual size (points per image pixel).
+    var percent: Int { Int((scale * 100).rounded()) }
 }
 
 struct StageXform: Sendable {
@@ -95,7 +158,7 @@ struct ImageStage<Overlay: View>: View {
                 let t = camera.xform
                 let size = pixelSize
                 if let image {
-                    let img = Image(nsImage: image).interpolation(t.scale >= 2 ? .none : .high)
+                    let img = Image(nsImage: image).interpolation(t.scale >= 1 ? .none : .high)
                     Canvas { ctx, _ in
                         let r = CGRect(origin: t.offset,
                                        size: CGSize(width: size.width * t.scale, height: size.height * t.scale))
@@ -106,6 +169,7 @@ struct ImageStage<Overlay: View>: View {
                 StageInput(camera: camera, fitRect: fitRect, handlers: handlers)
         }
         .clipped()
+        .onAppear { camera.syncZoom() }
     }
 }
 
@@ -150,7 +214,7 @@ private struct StageInput: NSViewRepresentable {
 
         override func mouseDown(with e: NSEvent) {
             window?.makeFirstResponder(self)
-            if e.clickCount == 2 { camera?.fit(fitRect); return }
+            if e.clickCount == 2 { camera?.fitPlanet(fitRect); return }
             last = loc(e)
             panning = e.modifierFlags.contains(.option) || !(handlers.canDrag?() ?? false)
             if panning { NSCursor.closedHand.push() }
@@ -205,8 +269,8 @@ private struct StageInput: NSViewRepresentable {
         override func keyDown(with e: NSEvent) {
             if e.modifierFlags.contains(.command) {
                 switch e.charactersIgnoringModifiers {
-                case "9": camera?.fit(fitRect); return
-                case "0": camera?.actualPixels(backing: window?.backingScaleFactor ?? 2); return
+                case "9": camera?.fitPlanet(fitRect); return
+                case "0": camera?.actualSize(); return
                 case "=", "+": camera?.zoom(by: 1.25); return
                 case "-": camera?.zoom(by: 0.8); return
                 default: break
@@ -228,10 +292,8 @@ struct ZoomControls: View {
             VStack(spacing: 6) {
                 button("plus.magnifyingglass", "Zoom in (⌘+)") { camera.zoom(by: 1.25) }
                 button("minus.magnifyingglass", "Zoom out (⌘−)") { camera.zoom(by: 0.8) }
-                button("scope", "Fit planet (⌘9)") { camera.fit(fitRect) }
-                button("1.magnifyingglass", "Actual pixels (⌘0)") {
-                    camera.actualPixels(backing: camera.backing)
-                }
+                button("scope", "Fit planet (⌘9): fit every image again") { camera.fitPlanet(fitRect) }
+                button("1.magnifyingglass", "Actual size, 100 % (⌘0)") { camera.actualSize() }
                 Text("\(camera.percent) %")
                     .font(Theme.brand(11, .medium).monospacedDigit())
                     .frame(width: 44, height: 22)

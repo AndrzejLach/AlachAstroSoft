@@ -32,7 +32,7 @@ final class AppModel {
         night = NightStore(service: service)
         derotate = DerotateStore(service: service)
         process = ProcessStore(service: service)
-        if let raw = UserDefaults.standard.object(forKey: "tab") as? Int, let t = AppTab(rawValue: raw) { tab = t }
+        tab = AppTab.allCases[0]   // a new app always opens on the first tab
     }
 
     func select(_ t: AppTab) {

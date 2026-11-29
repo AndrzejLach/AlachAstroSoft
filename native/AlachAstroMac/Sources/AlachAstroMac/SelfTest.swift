@@ -56,7 +56,8 @@ import AppKit
             await s.acceptAndNext()
             check(s.selection != first, "accept moves to the next frame")
             check(s.frames.first { $0.id == first }?.status == "manual", "accepted row is manual")
-            let side = URL(fileURLWithPath: first + ".derot.json")
+            let firstURL = URL(fileURLWithPath: first)
+            let side = firstURL.deletingLastPathComponent().appendingPathComponent("measurements/\(firstURL.lastPathComponent).derot.json")
             let json = (try? JSONSerialization.jsonObject(with: Data(contentsOf: side))) as? [String: Any]
             check(abs((json?["center_x"] as? Double ?? 0) - edited.centerX) < 1e-9, "sidecar written with the edit")
 

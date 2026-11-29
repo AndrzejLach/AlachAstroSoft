@@ -73,9 +73,13 @@ final class DerotateStore {
     // rolling batches
     var batchSize = 5
     var batchStep = 1
-    var animate = "none"   // none | apng | gif | webp | all
-    var animations: [String] = []
     var rollingFolder: String?
+    /// Outcome for the next step (Process): the folder and image saved last; outcomeGen bumps.
+    var outcomeFolder: String?
+    var outcomeImage: String?
+    var outcomeGen = 0
+    var handedGen = -1   // Measure's outcomeGen this tab last loaded
+    var rollingDirs: [String] = []   // rolling-N<n>/raw and /conv
     var job: JobState?
     private var windowLogTask: Task<Void, Never>?
     private var suppressLogs = false
@@ -244,7 +248,7 @@ final class DerotateStore {
                 fitRect = CGRect(x: m.centerX - r, y: m.centerY - r, width: 2 * r, height: 2 * r)
             }
             camera.imageSize = imageSize
-            if camera.scale == 1 { camera.fit(fitRect) }
+            camera.show(fitRect)   // the shared zoom, or fit
             status = "Frame \(f.time) UT · \(URL(fileURLWithPath: f.path).lastPathComponent) · score \(f.score)" + (f.why.isEmpty ? "" : " · \(f.why)")
         } catch { self.error = error.localizedDescription }
     }
@@ -266,15 +270,13 @@ final class DerotateStore {
     func run(_ mode: String) async {
         guard folder != nil, !running else { return }
         let titles = ["preview": "Preview", "save": "Save image", "series": "Save series", "rolling": "Save rolling"]
-        let formats: [JSONValue] = (animate == "all" ? ["apng", "gif", "webp"] : animate == "none" ? [] : [animate]).map { .string($0) }
         let j = JobState(title: titles[mode] ?? mode)
         job = j
         do {
             try await service.runJob("derotate", params: choice.merging([
                 "mode": .string(mode), "every_min": .number(everyMin), "system": .string(system),
                 "view": .string(view), "outputs": .string(outputs),
-                "batch_size": .number(Double(batchSize)), "batch_step": .number(Double(batchStep)),
-                "animate": .array(formats)]) { $1 }, into: j)
+                "batch_size": .number(Double(batchSize)), "batch_step": .number(Double(batchStep))]) { $1 }, into: j)
             if j.finished == "done", let r = j.raw {
                 status = r["status"]?.string ?? "Done"
                 let kinds = r["kinds"]?.array.compactMap(\.string) ?? []
@@ -288,15 +290,26 @@ final class DerotateStore {
                         fitRect = CGRect(x: cx - rr, y: cy - rr, width: 2 * rr, height: 2 * rr)
                     }
                     await loadResult()
-                    camera.fit(fitRect)
+                    camera.show(fitRect)
                 }
                 if mode == "rolling" {
-                    animations = r["animations"]?.array.compactMap(\.string) ?? []
+                    rollingDirs = r["dirs"]?.array.compactMap(\.string) ?? []
                     rollingFolder = r["folder"]?.string
                 }
                 if mode != "preview" {
-                    canRate = !(r["paths"]?.array.isEmpty ?? true)
+                    let paths = r["paths"]?.array.compactMap(\.string) ?? []
+                    canRate = !paths.isEmpty
                     rating = 0
+                    // hand the result to Process: rolling -> its raw (else conv) folder; otherwise the
+                    // last main (raw) image, else the last preview
+                    if mode == "rolling", let d = rollingDirs.first {
+                        outcomeFolder = d
+                        outcomeImage = paths.first { URL(fileURLWithPath: $0).deletingLastPathComponent().path == d }
+                    } else if let pick = paths.last(where: { !$0.contains("_derot_preview") }) ?? paths.last {
+                        outcomeFolder = URL(fileURLWithPath: pick).deletingLastPathComponent().path
+                        outcomeImage = pick
+                    }
+                    if outcomeFolder != nil { outcomeGen += 1 }
                 }
             } else if j.finished == "error" {
                 status = "Failed: \(j.text)"
@@ -312,7 +325,7 @@ final class DerotateStore {
     }
 
     func revealRolling() {
-        let urls = animations.isEmpty ? rollingFolder.map { [URL(fileURLWithPath: $0)] } ?? [] : animations.map { URL(fileURLWithPath: $0) }
+        let urls = rollingDirs.isEmpty ? rollingFolder.map { [URL(fileURLWithPath: $0)] } ?? [] : rollingDirs.map { URL(fileURLWithPath: $0) }
         if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
     }
 }
@@ -384,7 +397,11 @@ struct DerotateView: View {
             }
         }
         .task {
-            if store.folder == nil, let f = app.measure.folder { await store.open(f) }
+            // load the previous step's outcome: Measure's folder, again whenever it changed there
+            if let f = app.measure.folder, app.measure.outcomeGen != store.handedGen {
+                store.handedGen = app.measure.outcomeGen
+                await store.open(f)
+            }
         }
     }
 }
@@ -407,26 +424,47 @@ struct LimbLayer: View {
 
 struct DerotateSidebar: View {
     @Environment(DerotateStore.self) private var store
+    @Environment(AppModel.self) private var app
     @State private var selectedRow: String?
 
     var body: some View {
         @Bindable var store = store
         Form {
             Section("Reference") {
-                Slider(value: $store.refFraction, in: 0...1, step: 0.001) { editing in
-                    if !editing { store.referenceReleased() }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Reference time")
+                        Spacer()
+                        Text(store.refLabel).font(Theme.brand(13, .medium).monospacedDigit())
+                    }
+                    Slider(value: $store.refFraction, in: 0...1, step: 0.001) {
+                        Text("Reference time")
+                    } onEditingChanged: { editing in
+                        if !editing { store.referenceReleased() }
+                    }
+                    .labelsHidden()
+                    .tint(Theme.astro)
+                    .disabled(store.frames.isEmpty)
+                    HStack {
+                        Text(store.frames.first?.time ?? "first frame")
+                        Spacer()
+                        Text(store.frames.last?.time ?? "last frame")
+                    }
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                .tint(Theme.astro)
-                .disabled(store.frames.isEmpty)
-                Text(store.refLabel).font(Theme.brand(13, .medium).monospacedDigit())
-                LabeledContent("Window") {
+                .help("The moment the derotated image shows: every stack is rotated to this time. Drag between the first and the last frame of the session.")
+                LabeledContent {
                     HStack {
                         TextField("Window", value: $store.windowMin, format: .number.precision(.fractionLength(0...1)))
                             .labelsHidden().frame(width: 60).multilineTextAlignment(.trailing)
                         Stepper("", value: $store.windowMin, in: 0.5...240, step: 1).labelsHidden()
                         Text("min").foregroundStyle(.secondary)
                     }
+                } label: {
+                    Text("Window")
+                    Text("stacks within ±\((store.windowMin / 2).formatted(.number.precision(.fractionLength(0...1)))) min of the reference")
                 }
+                .help("Total time span of stacks combined into one image, centred on the reference time")
                 LabeledContent("Series step") {
                     HStack {
                         TextField("Series step", value: $store.everyMin, format: .number.precision(.fractionLength(0...1)))
@@ -461,27 +499,27 @@ struct DerotateSidebar: View {
                 Stepper("Batch \(store.batchSize) frames", value: $store.batchSize, in: 2...60)
                     .help("Rolling: each image from N consecutive frames (1-N, 2-N+1, ...)")
                 Stepper("Step \(store.batchStep)", value: $store.batchStep, in: 1...30)
-                Picker("Animation", selection: $store.animate) {
-                    Text("No animation").tag("none")
-                    Text("APNG").tag("apng")
-                    Text("GIF").tag("gif")
-                    Text("WebP").tag("webp")
-                    Text("APNG + GIF + WebP").tag("all")
-                }
-                .help("Animations are made from processed images (recipe auto)")
                 Button { Task { await store.run("rolling") } } label: {
                     Label("Save rolling", systemImage: "film.stack").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
                 .disabled(store.frames.isEmpty || store.running)
                 .help("Derotate every batch of consecutive selected frames, for an animation")
-                if store.rollingFolder != nil {
-                    ForEach(store.animations, id: \.self) { a in
-                        Label(URL(fileURLWithPath: a).lastPathComponent, systemImage: "play.rectangle")
-                            .font(.callout)
-                            .onTapGesture(count: 2) { NSWorkspace.shared.open(URL(fileURLWithPath: a)) }
-                            .help("Double-click to open")
+                Text("Derotated images only, no processing: raw stacks → rolling-N\(store.batchSize)\(store.batchStep > 1 ? "-s\(store.batchStep)" : "")/raw, _conv stacks → …/conv. Process one folder, then make the animation in the Process tab.")
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(store.rollingDirs, id: \.self) { d in
+                    HStack {
+                        Label(URL(fileURLWithPath: d).lastPathComponent, systemImage: "folder").font(.callout)
+                        Spacer()
+                        Button("Process & animate") {
+                            store.outcomeFolder = d; store.outcomeImage = nil; store.outcomeGen += 1
+                            app.select(.process)   // Process loads this outcome when it appears
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Open this folder in the Process tab: Apply to folder, then Animation")
                     }
+                }
+                if !store.rollingDirs.isEmpty {
                     Button("Reveal in Finder", systemImage: "folder") { store.revealRolling() }
                 }
             }

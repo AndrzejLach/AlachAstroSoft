@@ -200,7 +200,7 @@ def test_measure_job_writes_sidecars(jupiter: Path) -> None:
     assert last["result"]["measured"] == 3 and not last["result"]["failed"]
     fr = [e["fraction"] for e in job.events if "fraction" in e]
     assert fr and fr == sorted(fr) and fr[-1] == 1.0  # two passes mapped onto one bar
-    assert len(list(jupiter.glob("*.derot.json"))) == 3
+    assert len(list(jupiter.glob("measurements/*.derot.json"))) == 3
 
 
 # --- HTTP -------------------------------------------------------------------------------------
@@ -406,7 +406,7 @@ def test_night_job_dry_run_and_measure_only(night: Path) -> None:
     kinds = {e.get("event", {}).get("kind") for e in job.events if e["kind"] == "progress"}
     assert {"night", "group-done"} <= kinds
     assert job.events[-2]["fraction"] == 1.0
-    assert len(list((night / "jup").glob("*.derot.json"))) == 5
+    assert len(list((night / "jup").glob("measurements/*.derot.json"))) == 5
 
 
 # --- derotate ---------------------------------------------------------------------------------
@@ -642,22 +642,64 @@ def test_derotate_rgb_column_edges_and_rolling(
     q = urllib.parse.urlencode({"path": f0["path"], "edges": 1})
     assert _req(server, f"/api/preview?{q}").read()[:4] == b"\x89PNG"
     prm = {"folder": str(measured), "mode": "rolling", "batch_size": 3, "batch_step": 1,
-           "animate": ["gif"], "fps": 4, "outputs": "both", "window_min": 20}  # fmt: skip
+           "outputs": "both", "window_min": 20}  # fmt: skip
     last = _wait(server.jobs.start("derotate", prm), 600)
     assert last["kind"] == "done", last
     r = last["result"]
     assert len(r["paths"]) == 3 and r["folder"].endswith("rolling-N3")  # 5 frames, batches of 3
-    assert len(r["animations"]) == 1 and Path(r["animations"][0]).suffix == ".gif"
-    assert Path(r["animations"][0]).exists() and r["processed"] == 3
+    assert [Path(d).name for d in r["dirs"]] == ["raw"]  # this session has no _conv twins
+    assert all(Path(x).parent.name == "raw" for x in r["paths"])
     assert "rolling images (batch 3, step 1)" in r["status"] and r["kinds"] == ["raw"]
     q = urllib.parse.urlencode({"folder": str(measured), "kind": "raw", "edges": 1})
     assert _req(server, f"/api/derotate/result?{q}").read()[:4] == b"\x89PNG"
-    bad = {**prm, "animate": ["mp4"]}
-    assert _wait(server.jobs.start("derotate", bad))["kind"] == "error"
     assert _wait(server.jobs.start("derotate", {**prm, "batch_size": 1}))["kind"] == "error"
+    # animation after processing: none yet, process the folder, then animate it
+    raw = r["dirs"][0]
+    q = urllib.parse.urlencode({"folder": raw})
+    assert json.load(_req(server, f"/api/process/animation?{q}"))["frames"] == 0
+    assert _wait(server.jobs.start("animate", {"folder": raw}))["kind"] == "error"
+    gentle = json.load(_req(server, "/api/process/builtin?name=gentle"))["recipe"]
+    job = server.jobs.start("process-folder", {"folder": raw, "recipe": gentle})
+    assert _wait(job, 600)["kind"] == "done"
+    assert json.load(_req(server, f"/api/process/animation?{q}"))["frames"] == 3
+    last = _wait(server.jobs.start("animate", {"folder": raw, "formats": ["gif", "webp"],
+                                               "fps": 4, "reverse": True}))  # fmt: skip
+    assert last["kind"] == "done", last
+    names = [Path(a).name for a in last["result"]["animations"]]
+    assert names == ["rolling-N3-raw-4fps-reverse.gif", "rolling-N3-raw-4fps-reverse.webp"]
+    info = json.load(_req(server, f"/api/process/animation?{q}"))
+    assert len(info["animations"]) == 2
     da.SESSIONS.clear()
 
 
 def test_night_presets_include_rolling(server: Any) -> None:
     names = [p["name"] for p in json.load(_req(server, "/api/night/presets"))["presets"]]
     assert {"rolling-5", "rolling-5-anim"} <= set(names)
+
+
+def test_process_deconvolution_choices_and_psf_preview(session: Path, server: Any) -> None:
+    import base64
+
+    m = json.load(_req(server, "/api/process/meta"))
+    dec = next(st for st in m["steps"] if st["key"] == "deconv")
+    fields = {c["field"]: [o["value"] for o in c["options"]] for c in dec["choices"]}
+    assert fields == {
+        "method": ["rl", "rltv", "wiener"],
+        "psf": ["auto", "gaussian", "moffat", "moon", "file"],
+    }
+    when = {c["field"]: c["when"] for c in dec["controls"]}
+    assert when["nsr"] == {"method": ["wiener"]} and when["beta"] == {"psf": ["moffat"]}
+    assert all(c["hint"] for c in dec["choices"])
+    f = session / CONV
+    _req(server, "/api/process/open", "POST", {"path": str(f)})
+    recipe = json.load(_req(server, "/api/process/builtin?name=auto"))["recipe"]
+    recipe["deconv"]["psf"] = "moffat"
+    out = json.load(_req(server, "/api/process/psf", "POST", {"path": str(f), "recipe": recipe}))
+    assert out["info"]["source"] == "moffat" and out["info"]["fwhm_px"] > 0
+    assert base64.b64decode(out["png"])[:4] == b"\x89PNG"
+    recipe["deconv"]["psf"] = "moon"  # the synthetic session has no usable moon: falls back
+    out = json.load(_req(server, "/api/process/psf", "POST", {"path": str(f), "recipe": recipe}))
+    assert out["info"]["source"] == "gaussian" and "Gaussian used" in out["info"]["note"]
+    recipe["deconv"]["method"] = "wiener"
+    png = _req(server, "/api/process/render", "POST", {"path": str(f), "recipe": recipe}).read()
+    assert png[:4] == b"\x89PNG"
