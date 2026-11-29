@@ -303,3 +303,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   AutoStakkert!3 (frame quality grading, global + multi-point alignment, stacking, raw + _conv output with
   the same crop and AS!3-style naming so the existing pairing keeps working). Validate against PIPP and
   AS!3 outputs of the same captures from ~/ASICAP.
+- 2026-11-29: Wavelets: default brightness-only sharpening (same change added to R, G, B) and edge-aware layers
+  (edge-avoiding à trous, edge contrast 0.15 x planet brightness); classic B3 / per-channel still selectable;
+  per-layer denoise sliders exposed. See docs/validation/postprocess.md.
+

@@ -38,7 +38,15 @@ CONTROLS: dict[str, list[tuple[str, int | None, str, float, float, float, int]]]
         ("tv", None, "TV regularisation", 0, 0.02, 0.0005, 4),
         ("nsr", None, "Noise (Wiener K)", 0.0005, 0.2, 0.0005, 4),
     ],
-    "wavelets": [("gains", i, f"Layer {i + 1} gain", 0, 4, 0.05, 2) for i in range(6)],
+    "wavelets": [
+        c
+        for i in range(6)
+        for c in (
+            ("gains", i, f"Layer {i + 1} gain", 0, 4, 0.05, 2),
+            ("thresholds", i, f"Layer {i + 1} denoise", 0, 4, 0.1, 1),
+        )
+    ]
+    + [("edge_contrast", None, "Edge contrast", 0.01, 0.5, 0.01, 2)],
     "dering": [
         ("strength", None, "Strength", 0, 1, 0.05, 2),
         ("width_px", None, "Edge width (px)", 1, 12, 0.5, 1),
@@ -84,6 +92,10 @@ TITLES = {
 
 # Text choices of a step (shown as pickers): field -> [(value, label)]
 CHOICES: dict[str, dict[str, list[tuple[str, str]]]] = {
+    "wavelets": {
+        "channels": [("luminance", "Brightness only"), ("rgb", "Each colour channel")],
+        "layers": [("b3", "Classic (B3 spline)"), ("edge", "Edge-aware (no halos)")],
+    },
     "denoise": {
         "method": [("wavelet", "Wavelet"), ("nlm", "Non-local means")],
         "noise": [("photon", "Photon (evened out)"), ("uniform", "Uniform")],
@@ -104,6 +116,12 @@ CHOICES: dict[str, dict[str, list[tuple[str, str]]]] = {
     },
 }
 CHOICE_HINTS = {  # "<step>.<field>"
+    "wavelets.channels": "Brightness only: the brightness is sharpened and the same change added "
+    "to R, G and B - no colour fringes, no boosted colour noise. Each colour channel: R, G, B "
+    "sharpened separately (the classic way).",
+    "wavelets.layers": "Classic: B3-spline à-trous layers (RegiStax-like). Edge-aware: steep edges "
+    "(limb, rings, the rings' shadow) stay out of the detail layers, so boosting them gives no "
+    "halos (edge-avoiding à trous, Dammertz et al. 2010).",
     "denoise.noise": "Photon: stacked noise grows with brightness; it is evened out first "
     "(square root) so bright and dark areas are treated alike. Uniform: the noise is taken as "
     "equal everywhere.",
@@ -117,6 +135,7 @@ CHOICE_HINTS = {  # "<step>.<field>"
 }
 # A control is shown only when the step's choices match (field -> allowed values)
 CONTROL_WHEN: dict[tuple[str, str], dict[str, tuple[str, ...]]] = {
+    ("wavelets", "edge_contrast"): {"layers": ("edge",)},
     ("deconv", "sigma"): {"psf": ("auto", "gaussian", "moffat", "moon", "file")},
     ("deconv", "beta"): {"psf": ("moffat",)},
     ("deconv", "psf_radius"): {"psf": ("auto", "moon", "file")},
@@ -198,10 +217,20 @@ CONTROL_HINTS = {
     "Palette strength": "How far colours move toward the NASA reference palette.",
     "Lift": "How much faint moons are brightened.",
     "Limb guard (px)": "Band around the planet where moons are not brightened.",
+    "Edge contrast": "Edge-aware layers: brightness steps above about this fraction of the "
+    "planet's brightness count as edges and are not sharpened (no halos). Lower = more edges "
+    "protected.",
 }
 for _i in range(6):
     CONTROL_HINTS[f"Layer {_i + 1} gain"] = (
         f"Sharpening of detail layer {_i + 1} "
         f"({'finest' if _i == 0 else 'coarsest' if _i == 5 else 'mid-size'} detail); "
         "1 = unchanged."
+    )
+
+for _i in range(6):
+    CONTROL_HINTS.setdefault(
+        f"Layer {_i + 1} denoise",
+        f"Noise removed from layer {_i + 1} before its gain (soft threshold, in noise sigmas); "
+        "the finest layers need it most.",
     )

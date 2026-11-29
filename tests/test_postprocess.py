@@ -373,3 +373,37 @@ def test_neutral_recipe_leaves_the_image_unchanged() -> None:
         getattr(r, f).enabled = True  # switched on, still at neutral values: no change
     r.levels.enabled = True
     assert np.allclose(apply(r, img), np.clip(img, 0, 1), atol=2e-3)
+
+
+def test_edge_aware_layers_reconstruct_and_avoid_halos() -> None:
+    """Edge-aware layers sum back exactly; boosting them leaves a steep dark band (like the rings'
+    shadow) without the bright rims classic layers give."""
+    yy, xx = np.mgrid[0:120, 0:120].astype(np.float32)
+    disc = (xx - 60) ** 2 + (yy - 60) ** 2 < 50**2
+    a = np.where(disc, 0.5 + 0.03 * np.sin(xx / 3.0), 0.0).astype(np.float32)
+    a[disc & (np.abs(yy - 45) < 3)] = 0.2
+    a = cv2.GaussianBlur(a, (0, 0), 1.2)
+    layers, res = ops.atrous_edge(a, 6, 0.05)
+    assert np.allclose(sum(layers) + res, a, atol=1e-5)
+    mask = disc.astype(np.float32)
+    gains = [4, 3, 1, 1, 1, 1]
+    classic = ops.wavelet_sharpen(a, gains, [0] * 6, mask)
+    edge = ops.wavelet_sharpen(a, gains, [0] * 6, mask, edge_sigma=0.075)
+    rim = lambda x: float(x[36:54, 55:65].max())  # noqa: E731
+    assert rim(classic) > 0.58 and rim(edge) < rim(classic) - 0.04
+
+    def texture(x: np.ndarray) -> float:
+        return float(np.std(x[70:90, 30:90] - cv2.GaussianBlur(x, (0, 0), 3)[70:90, 30:90]))
+
+    assert texture(edge) > 1.5 * texture(a)  # the gentle texture is still sharpened
+
+
+def test_brightness_only_sharpening_keeps_colour() -> None:
+    img = planet_image()
+    out = ops.wavelet_sharpen(img, [1, 2, 2, 1, 1, 1], [0] * 6, luminance=True)
+    d = out - img
+    assert np.allclose(d[..., 0], d[..., 1], atol=1e-5) and np.allclose(
+        d[..., 1], d[..., 2], atol=1e-5
+    )
+    assert float(np.abs(d).max()) > 0.01  # it did sharpen
+    assert np.allclose(ops.wavelet_sharpen(img, [1] * 6, [0] * 6, luminance=True), img, atol=1e-6)

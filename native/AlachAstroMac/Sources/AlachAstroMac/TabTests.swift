@@ -181,6 +181,9 @@ extension TabTests {
         let den = p.meta?.steps.first { $0.key == "denoise" }
         check(den?.choices?.map(\.field) == ["method", "noise"] && den?.controls.map(\.field) == ["strength", "chroma"],
               "process: denoise method + noise model + colour noise")
+        let wav = p.meta?.steps.first { $0.key == "wavelets" }
+        check(wav?.choices?.map(\.field) == ["channels", "layers"] && wav?.controls.filter { $0.field == "thresholds" }.count == 6,
+              "process: wavelets brightness-only / edge-aware + per-layer denoise")
         p.recipe.setStep("deconv", "enabled", .bool(true))
         p.recipe.setStep("deconv", "psf", .string("moffat"))
         await p.loadPsf()
