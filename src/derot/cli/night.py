@@ -67,7 +67,17 @@ def night_cmd(
             )
         groups, notes = discover([folder], p)
         typer.echo(f"{folder}  —  preset {p.name}: {p.description}")
-        if not groups:
+        captures: list[Path] = []
+        if p.stack:  # Phase 6: captures are stacked first, groups are found afterwards
+            from derot.core.stack.pipeline import find_captures
+
+            captures = find_captures([folder], recursive=True)
+            for c in captures:
+                typer.echo(f"  capture  {c.relative_to(folder) if folder.is_dir() else c.name}")
+            if not captures and not groups:
+                typer.echo("  no SER/AVI captures and no stack groups found")
+                continue
+        if not groups and not captures:
             typer.echo("  no stack groups found")
             for n in notes:
                 typer.echo(f"  ({n})")
@@ -109,7 +119,7 @@ def night_cmd(
                     f"{len(e['outputs'])} derotated"
                 )
 
-        report = process_night([folder], p, emit=show, groups=groups)
+        report = process_night([folder], p, emit=show, groups=None if p.stack else groups)
         total_errors += len(report.errors)
         typer.echo(
             f"\nfinished in {time.time() - t0:.0f} s; report: "

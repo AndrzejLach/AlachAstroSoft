@@ -146,6 +146,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   → `<capture folder>/stacks/ingest/<capture>.ingest.json` (+ cropped SER with timestamps); `derot info` reads AVI too
 - Phase 6 grading (AS!3 analysis): `uv run derot grade <captures|folders> [--keep 25%|800] [--noise-robust 6] [--out DIR]` → `<capture>.grade.json`;
   keep rules in recommend_rules.yaml `stack:`
+- Phase 6 stacking (PIPP + AS!3 replacement): `uv run derot stack <captures|folders> [--keep 25%|N] [--ap-size N] [--drizzle 1.5] [--no-conv]`
+  → `<capture folder>/stacks/AS_P<pct>/<mid UT>-<Planet>_lapl<k>_ap<n>[_conv].tif` + `.stack.json`;
+  whole night from captures: `uv run derot night <folder> --preset stack-and-derotate` (or `stack-only`);
+  compare with AS!3: `uv run python scripts/compare_stacks.py <ours.tif> <as3.tif> --out out/compare/x.png`
 - Link ASICap captures + their PIPP/AS!3 results into testdata (symlinks): `uv run python scripts/link_captures.py ~/ASICAP/Saturn/2026-11-27Z/<capture>.AVI ...`
 - Recommender validation report: `uv run python scripts/recommend_report.py` → docs/validation/recommend.md
 - Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--outputs raw,preview] [--dry-run]`
@@ -336,4 +340,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   the AP gain): frame weight power 1, warp-field smoothing 1 AP spacing, brightness (not band-pass) AP matching, AP
   ~18 % of the planet's extent. Stacks are named after the quality-weighted mid-time; output scaled to 70 % like AS!3.
   The _conv twin is our own gentler wavelet sharpening (AS!3's algorithm is unpublished).
+- 2026-11-30: Phase 6d: our stacks are measured on the RAW twin (`[pairing] measure = "raw"`, written by derot stack into each
+  stacks folder): our gentle _conv made the limb model read the radius 6 % small (rim after derotation); raw is within 0.2 %
+  of the ephemeris. Night presets stack-and-derotate / stack-only stack every capture first; a whole night (21 AVIs, 67 GB)
+  runs in ~2.5 min.
 

@@ -157,3 +157,67 @@ def grade_cmd(
         lines = ProcessPoolExecutor(max_workers=min(workers, len(caps))).map(_grade_one, jobs)
     for line in lines:
         typer.echo(line)
+
+
+def stack_cmd(
+    paths: Annotated[list[Path], typer.Argument(help="SER/AVI captures or folders", exists=True)],
+    keep: Annotated[
+        str | None, typer.Option(help="Frames to stack: '25%' or '800' (default: the rules)")
+    ] = None,
+    ap_size: Annotated[
+        int | None, typer.Option(help="Alignment point size, px (default auto)")
+    ] = None,
+    drizzle: Annotated[float, typer.Option(help="1 (off), 1.5 or 2")] = 1.0,
+    conv: Annotated[
+        bool, typer.Option("--conv/--no-conv", help="Also write the _conv twin")
+    ] = True,
+    crop: Annotated[int | None, typer.Option(help="Crop side in px (default auto)")] = None,
+    out: Annotated[
+        Path | None, typer.Option(help="Stacks folder (default: <capture folder>/stacks)")
+    ] = None,
+    workers: Annotated[int, typer.Option(help="Captures processed in parallel")] = 4,
+    recursive: Annotated[bool, typer.Option("--recursive", "-r", help="Scan sub-folders")] = False,
+) -> None:
+    """Captures to stacks (Phase 6, replaces PIPP + AutoStakkert!3): ingest, grade, align
+    (global + alignment points) and stack every capture. Writes AS!3-style raw + _conv TIFFs
+    in <stacks>/AS_P<pct>/ named after the mid-time, so measure/derotate run on them as before."""
+    from derot.core.stack.ingest import IngestOptions
+    from derot.core.stack.pipeline import StackJob, find_captures, run_many
+    from derot.core.stack.quality import GradeOptions
+    from derot.core.stack.stack import StackOptions
+
+    caps = find_captures(paths, recursive)
+    if not caps:
+        typer.echo("No SER/AVI captures found.", err=True)
+        raise typer.Exit(1)
+    pct = frames = None
+    if keep:
+        try:
+            pct, frames = (float(keep[:-1]), None) if keep.endswith("%") else (None, int(keep))
+        except ValueError as exc:
+            typer.echo("--keep takes '25%' or a frame count", err=True)
+            raise typer.Exit(1) from exc
+    jobs = [
+        StackJob(
+            c,
+            out,
+            IngestOptions(crop=crop),
+            GradeOptions(keep_pct=pct, keep_frames=frames),
+            StackOptions(ap_size=ap_size, drizzle=drizzle, conv=conv),
+        )
+        for c in caps
+    ]
+    failed = 0
+    for r in run_many(jobs, workers, progress=lambda t: typer.echo(t, err=True)):
+        name = Path(r.capture).name
+        if not r.ok or r.stack is None:
+            failed += 1
+            typer.echo(f"{name}: FAILED {r.error}", err=True)
+            continue
+        s = r.stack
+        typer.echo(
+            f"{name}: {r.kept} of {r.used} frames ({r.keep_reason}), {s['ap_grid']['count']} APs, "
+            f"{s['seconds']:.1f} s -> {Path(s['raw']).name}"
+        )
+    if failed:
+        raise typer.Exit(2)

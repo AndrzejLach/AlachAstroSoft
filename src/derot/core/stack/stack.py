@@ -397,6 +397,11 @@ def stack_capture(
     )
     folder = out_dir / f"AS_P{round(graded.keep_pct)}"
     folder.mkdir(parents=True, exist_ok=True)
+    cfg = folder / "derot.toml"
+    if not cfg.exists():  # measure our stacks on the raw twin: our gentle _conv biases the limb
+        cfg.write_text(  # model (radius 6 % small on Saturn 2026-11-27; raw: within 0.2 %)
+            '# written by derot stack\n[pairing]\nmeasure = "raw"\n'
+        )
     raw_path = folder / f"{stamp}-{pname}{tag}.tif"
     photometric = "rgb" if raw16.ndim == 3 else "minisblack"
     tifffile.imwrite(raw_path, raw16, photometric=photometric)

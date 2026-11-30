@@ -124,3 +124,24 @@ onto ours, reports the offset and the app's sharpness score of both, writes side
   to the global shift (91 % / 56 % of AP measurements) - the intended behaviour there.
 - Drizzle 1.5x / 2x works (Uranus: 168 x 168 from 112 x 112 crops); no reference to judge it against.
 - Speed: ~160 frames/s per capture (448 x 448 Saturn crops, 34 APs), ~1300 frames/s on Uranus.
+
+## 6d Whole night (2026-11-30)
+
+`derot stack <captures|folders> [--keep 25%|N] [--ap-size N] [--drizzle 1.5] [--no-conv] [--workers 4]`
+(`core/stack/pipeline.py`: ingest -> grade -> stack per capture, saved ingest results reused, captures in
+parallel) and night presets `stack-and-derotate` (captures -> stacks -> measure -> derotate + preview) and
+`stack-only`.
+
+### Saturn 2026-11-27, the whole night with one command
+`derot night <folder with the 21 AVIs> --preset stack-and-derotate`: 21 captures (67 GB) -> 21 stacks (raw +
+_conv) -> 21 measured (2 to review) -> one derotated image + preview, **in 131-158 s** on the owner's Mac.
+
+- **Measuring our stacks**: on our gentle `_conv` the limb model read the radius 6 % small (56.8 px; the
+  ephemeris diameter 18.78" at 0.155"/px gives ~60.6 px), which left a thin rim along the limb after derotation.
+  The stacks themselves are right (limb-to-limb span 95 px, the same as AS!3's), and measured on the **raw** twin
+  they give 60.58 px (AS!3's raw 60.71, AS!3's _conv 60.3). Stronger _conv sharpening did not help (58.5 / 55.9 px).
+  So `derot stack` writes `[pairing] measure = "raw"` into each stacks folder's derot.toml and the pairing measures
+  the raw twin there (the _conv gets the copy). Rerun: radius 60.58 px, no rim.
+- Derotated result vs the derotation of the owner's AS!3 stacks of the same night: sharpness 0.0249 vs 0.0261
+  (-4.6 %); offset 0.35 px. Not the same selection: the owner's derot.toml for that night leaves out 15 of the 21
+  stacks, our preset uses its 20-minute window.

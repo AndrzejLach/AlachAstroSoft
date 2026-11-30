@@ -25,13 +25,25 @@ class StackPair:
     raw: Path | None = None
     conv: Path | None = None
     size: tuple[int, int] | None = None  # (width, height) when known
+    measure_on: str = "conv"  # derot.toml [pairing] measure = "raw" | "conv"
 
     @property
     def measure_path(self) -> Path:
-        """Measured image: the sharpened twin if there is one."""
+        """Measured image: the sharpened twin if there is one (or the raw one when the folder
+        says ``[pairing] measure = "raw"``, e.g. our own stacks, whose gentle _conv biases the
+        limb model)."""
+        if self.measure_on == "raw" and self.raw is not None:
+            return self.raw
         p = self.conv or self.raw
         assert p is not None
         return p
+
+    @property
+    def twin(self) -> Path | None:
+        """The file of the pair that is not measured (gets a copy of the measurement)."""
+        if not self.paired:
+            return None
+        return self.conv if self.measure_path == self.raw else self.raw
 
     @property
     def primary(self) -> Path:
@@ -115,6 +127,19 @@ _TWIN_WORDS = re.compile(
 
 def _folder_key(name: str) -> str:
     return re.sub(r"[\s_\-.]+", "", _TWIN_WORDS.sub("", name)).lower()
+
+
+def measure_setting(folder: Path) -> str:
+    """derot.toml ``[pairing] measure`` of a folder: "conv" (default) or "raw"."""
+    cfg = folder / "derot.toml"
+    if cfg.exists():
+        try:
+            v = tomllib.loads(cfg.read_text()).get("pairing", {}).get("measure")
+        except (tomllib.TOMLDecodeError, OSError):
+            v = None
+        if v in ("raw", "conv"):
+            return str(v)
+    return "conv"
 
 
 def _raw_dir_setting(folder: Path) -> Path | None:
@@ -223,6 +248,8 @@ def pair_stacks(
                 out.pairs.append(StackPair(r, None, image_dims(r)))
                 if convs:  # only worth a note when this folder uses sharpened twins at all
                     out.notes.append(f"{r.name}: raw stack without a sharpened twin")
+    for pr in out.pairs:
+        pr.measure_on = measure_setting((pr.conv or pr.primary).parent)
     out.pairs.sort(key=lambda p: str(p.primary))
     return out
 
