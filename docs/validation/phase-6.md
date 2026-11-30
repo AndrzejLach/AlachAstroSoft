@@ -82,3 +82,45 @@ reason, quality-weighted mid-time).
 
 PIPP's ranking is a reference, not the truth: whose selection stacks better is decided by the stack sharpness
 in 6c. AS!3 does not write per-frame qualities (its `.as3` gives the median and quartiles only).
+
+## 6c Alignment and stacking (2026-11-30)
+
+`core/stack/stack.py` (`stack_capture`); comparison tool `scripts/compare_stacks.py` (registers AS!3's stack
+onto ours, reports the offset and the app's sharpness score of both, writes side-by-side crops to out/compare/).
+
+- Reference = best ~10 % of the kept frames registered by phase correlation and averaged; global shift per frame
+  by phase correlation; AP grid auto (~18 % of the planet's extent, 24-96 px, spacing half the size, kept where the
+  reference is bright and structured); local shift per AP by normalised cross-correlation (+-size/6), sub-pixel;
+  warp field by Gaussian interpolation (sigma = spacing); weights = local sharpness per AP (power 1); optional
+  drizzle; RGB aligned on the stack; scaled to 70 % (AS!3's normalisation on these nights); `_conv` twin.
+- Output: `<capture folder>/stacks/AS_P<pct>/<mid UT>-<Planet>_lapl<k>_ap<n>[_Drizzle15][_conv].tif` + `.stack.json`
+  (frames, AP grid, global shifts, dropped AP share, RGB shift, timing). The time is the quality-weighted
+  **mid-time** of the stacked frames (AS!3 names the stack after the capture's start, ~50 s earlier on these
+  100 s captures), which is what derotation needs.
+
+### Our raw stacks vs AS!3's (AS_P25, stacked from the same AVIs), app sharpness score
+
+| Capture | Frames | APs | Ours | AS!3 | Difference | Offset (px) | Time |
+|---|---|---|---|---|---|---|---|
+| Saturn 2008_6 (best seeing) | 1246 | 34 x 48 px | 0.0237 | 0.0233 | +1.8 % | -0.18, +0.31 | 7.5 s |
+| Saturn 2003_3 | 1250 | 35 x 48 px | 0.0226 | 0.0197 | +15.2 % | -0.38, +0.43 | 7.7 s |
+| Saturn 1958_2 (clouds) | 548 | 46 x 48 px | 0.0134 | 0.0123 | +8.6 % | +1.29, -1.67 | 4.5 s |
+| Uranus 2023_3 | 1241 | 12 x 24 px | 0.0571 | 0.0616 | -7.3 % | (tiny disc) | 0.9 s |
+
+- **Saturn: equal or better than AS!3 on every capture.** Uranus is not a like-for-like comparison: AS!3 stacked
+  PIPP's SER of three joined captures (about 3x the frames to choose from).
+- Disc texture (fine-scale std on the disc) equals AS!3's (0.00646 vs 0.00650 on 2008_6); the sky is somewhat noisier
+  (0.00109 vs 0.00085: AS!3 probably smooths the background).
+- `_conv`: ours 0.065 / 0.051 / 0.022 vs AS!3's 0.083 / 0.072 / 0.040 - deliberately gentler (no halos, less sky
+  noise); it is used for measuring and the quick preview, final sharpening is the Process tab's job.
+- **Tuning, measured on these captures** (sharpness vs AS!3, 2008_6 / 2003_3 / 1958_2):
+  - frame weight power: 0 (equal) slightly softer, 2 gave 35 % more sky noise; **1** chosen;
+  - warp-field smoothing 1 / 2 / 3 AP spacings: **+1.8 / +15.2 / +8.6 %** vs -0.2 / -2.7 / +8.2 % and -1.4 / -3.7 /
+    +7.6 %: real seeing distorts at fine scales;
+  - band-pass (DoG) AP matching: +3.7 / +1.9 / +18.4 % - inconsistent, kept as an option (`bandpass`);
+  - global alignment only: -0.6 / +0.9 % on the clear captures (APs add +2.4 / +14.3 points). On a synthetic test the
+    APs only break even (the unit test checks they never hurt); their gain shows on real data.
+- 24 px APs on soft, featureless data (the mono 2025 capture, Uranus) mostly fail the correlation test and fall back
+  to the global shift (91 % / 56 % of AP measurements) - the intended behaviour there.
+- Drizzle 1.5x / 2x works (Uranus: 168 x 168 from 112 x 112 crops); no reference to judge it against.
+- Speed: ~160 frames/s per capture (448 x 448 Saturn crops, 34 APs), ~1300 frames/s on Uranus.

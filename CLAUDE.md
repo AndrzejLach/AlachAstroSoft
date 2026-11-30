@@ -178,6 +178,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [ ] Phase 6 — Capture pre-processing + lucky-imaging stacking (replace PIPP and AutoStakkert!3), see the 2026-11-29 decision
   - [x] 6a Ingest (2026-11-30): AVI reader (ASICap's >2 GB files), ASICap log times, centre/crop/reject, `derot ingest`; see docs/validation/phase-6.md
   - [x] 6b Quality grading (2026-11-30): frame score (lapl<k> detail x edge, capture-normalised), keep rules, `derot grade`
+  - [x] 6c Alignment + stacking (2026-11-30): reference, global + multi-point alignment, warp, local-sharpness weights, drizzle,
+    RGB, AS!3-style raw + _conv output; Saturn stacks +2 to +15 % sharper than AS!3's (docs/validation/phase-6.md)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -330,4 +332,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   normalisation ranked clouded frames' noise as detail). Ingest also rejects frames below 0.5 x the capture's clear
   flux (90th percentile): a long cloud fools a running median (Saturn 2026-11-27 1958_2 was clouded for ~3000 frames).
   Saved ingest results carry INGEST_VERSION and are made again when it changes.
+- 2026-11-30: Phase 6c defaults chosen on the owner's captures against AS!3 (not on synthetic data, which did not show
+  the AP gain): frame weight power 1, warp-field smoothing 1 AP spacing, brightness (not band-pass) AP matching, AP
+  ~18 % of the planet's extent. Stacks are named after the quality-weighted mid-time; output scaled to 70 % like AS!3.
+  The _conv twin is our own gentler wavelet sharpening (AS!3's algorithm is unpublished).
 
