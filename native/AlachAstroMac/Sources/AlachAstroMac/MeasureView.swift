@@ -3,6 +3,7 @@ import SwiftUI
 /// Measure tab: frame list (sidebar), outline editor (stage), measurement inspector.
 struct MeasureView: View {
     @Environment(MeasureStore.self) private var store
+    @Environment(AppModel.self) private var app
     @State private var showInspector = true
 
     var body: some View {
@@ -19,6 +20,22 @@ struct MeasureView: View {
         }
         .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "AlachAstroSoft")
         .navigationSubtitle(store.status)
+        .task {
+            // the previous step's outcome: the stacks the Stack tab just made (newest AS_P<pct>)
+            let s = app.stack
+            if let root = s.outcomeFolder, s.outcomeGen != store.handedGen {
+                store.handedGen = s.outcomeGen
+                let fm = FileManager.default
+                let dirs = ((try? fm.contentsOfDirectory(atPath: root)) ?? []).filter { $0.hasPrefix("AS_P") }
+                    .map { root + "/" + $0 }
+                let newest = dirs.max { a, b in
+                    let da = (try? fm.attributesOfItem(atPath: a)[.modificationDate] as? Date) ?? .distantPast
+                    let db = (try? fm.attributesOfItem(atPath: b)[.modificationDate] as? Date) ?? .distantPast
+                    return da < db
+                }
+                if let f = newest { await store.open(f) }
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { store.chooseFolder() } label: { Label("Open Session", systemImage: "folder") }

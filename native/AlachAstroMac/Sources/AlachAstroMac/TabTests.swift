@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.night, night), (.derotate, derotate), (.process, process)] }
+    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -214,6 +214,24 @@ extension TabTests {
     }
 }
 
+extension TabTests {
+    /// Stack tab: the session's two synthetic AVI captures -> analyse -> stack -> Measure picks it up.
+    static func stack(_ app: AppModel, _ folder: String) async {
+        let s = app.stack
+        await s.open(folder + "/captures")
+        check(s.captures.count == 2 && s.image != nil, "stack: two captures listed, best frame shown (\(s.captures.count))")
+        await s.run(s.captures.map(\.path), analyseOnly: true)
+        check(s.captures.allSatisfy { $0.graded && ($0.curve?.first ?? 0) == 100 }, "stack: analyse grades every capture (\(s.status))")
+        s.keep = "50%"
+        if let p = s.selection { await s.run([p], analyseOnly: false) }
+        check(s.selected?.stack?.apGrid != nil && s.selected?.stack?.raw?.hasSuffix(".tif") == true,
+              "stack: stacked with an AP grid (\(s.selected?.stack?.apGrid?.count ?? 0) APs)")
+        s.showStack = true
+        await s.loadImage()
+        check(s.image != nil && s.outcomeFolder != nil, "stack: stack shown, outcome handed to Measure")
+    }
+}
+
 /// Puts a tab into a representative state for screenshots.
 @MainActor enum TabDemo {
     static func prepare(_ tab: AppTab, app: AppModel, env: [String: String]) async {
@@ -253,6 +271,11 @@ extension TabTests {
                 p.setEnabled("background", true)
                 p.setEnabled("rgb_balance", true)
                 await p.autoAll(keepManual: true)
+            }
+        case .stack:
+            if let f = app.measure.folder {
+                await app.stack.open(f)
+                if let c = app.stack.captures.first(where: { $0.stack != nil }) { await app.stack.select(c.path) }
             }
         default: break
         }

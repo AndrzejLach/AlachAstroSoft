@@ -437,3 +437,8 @@ Risks and mitigations:
   Auto runs. Auto runs only on demand: Auto all (from an all-off start it first switches on the usual steps), a step's
   Auto box, or a built-in recipe.
 
+#### Round 6: Stack tab (2026-11-30, Phase 6d)
+Tabs are now Night, Stack, Measure, Derotate, Process, Ephemeris. The Stack tab lists a folder's SER/AVI captures,
+shows the best frame or the stack (AP grid overlay) and the quality curve, and runs Analyse / Stack as service
+jobs (`service/stack_api.py`). Finished stacks are handed to Measure (newest `stacks/AS_P<pct>`).
+

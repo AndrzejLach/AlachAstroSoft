@@ -1,0 +1,368 @@
+import AppKit
+import Charts
+import SwiftUI
+
+// MARK: - model
+
+struct StackAPGrid: Decodable, Hashable, Sendable { let size: Int; let spacing: Int; let count: Int; let centres: [[Int]] }
+struct StackOutput: Decodable, Hashable, Sendable {
+    let raw: String?; let conv: String?; let apGrid: StackAPGrid?; let seconds: Double?
+    let framesPerS: Double?; let drizzle: Double?; let crop: Int?; let frames: Int?; let midUtc: String?
+}
+struct StackCapture: Decodable, Identifiable, Hashable, Sendable {
+    let path: String; let name: String; let sizeGb: Double
+    let ingested: Bool; let graded: Bool
+    let frames: Int?; let used: Int?; let rejected: [String: Int]?; let crop: Int?
+    let width: Int?; let height: Int?; let times: String?
+    let kept: Int?; let keepPct: Double?; let keepReason: String?; let curve: [Double]?; let midUtc: String?
+    let stack: StackOutput?
+    var id: String { path }
+}
+
+@MainActor @Observable
+final class StackStore {
+    let service: DerotService
+    let camera = StageCamera()
+    var folder: String?
+    var captures: [StackCapture] = []
+    var selection: String?
+    var image: NSImage?
+    var imageSize: CGSize = .zero
+    var showStack = true
+    var showAPs = true
+    var keep = "rules"        // rules | 15% | 25% | 35% | 50%
+    var apSize = 0            // 0 = auto
+    var drizzle = 1.0
+    var conv = true
+    var status = "Open a folder of SER/AVI captures."
+    var job: JobState?
+    var error: String?
+    /// Outcome for the next step (Measure): the stacks folder, bumped when stacking finishes.
+    var outcomeFolder: String?
+    var outcomeGen = 0
+
+    init(service: DerotService) { self.service = service }
+
+    var selected: StackCapture? { captures.first { $0.path == selection } }
+
+    func open(_ d: String) async {
+        struct R: Decodable { let folder: String; let captures: [StackCapture] }
+        do {
+            let r: R = try await service.getJSON("api/stack/captures", ["folder": d])
+            folder = r.folder
+            captures = r.captures
+            if selection == nil || !captures.contains(where: { $0.path == selection }) { selection = captures.first?.path }
+            status = captures.isEmpty ? "No SER/AVI captures in this folder." : "\(captures.count) captures"
+            await loadImage()
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func refresh() async { if let f = folder { await open(f) } }
+
+    func select(_ p: String?) async {
+        selection = p
+        await loadImage()
+    }
+
+    /// The stack when there is one (and it is asked for), else the best frame.
+    func loadImage() async {
+        guard let c = selected else { image = nil; return }
+        do {
+            let data: Data
+            if showStack, c.stack != nil {
+                data = try await service.getData("api/stack/result", ["path": c.path, "kind": "raw"])
+            } else {
+                data = try await service.getData("api/stack/frame", ["path": c.path])
+            }
+            guard selection == c.path, let img = NSImage(data: data) else { return }
+            image = img
+            let rep = img.representations.first
+            imageSize = CGSize(width: rep?.pixelsWide ?? Int(img.size.width), height: rep?.pixelsHigh ?? Int(img.size.height))
+            camera.imageSize = imageSize
+            camera.show(CGRect(x: imageSize.width * 0.1, y: imageSize.height * 0.1, width: imageSize.width * 0.8, height: imageSize.height * 0.8))
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// Ingest + grade (analyse) or the whole stack, for the given captures.
+    func run(_ paths: [String], analyseOnly: Bool) async {
+        guard !paths.isEmpty, job?.running != true else { return }
+        let j = JobState(title: analyseOnly ? "Analyse \(paths.count) captures" : "Stack \(paths.count) captures")
+        job = j
+        var params: [String: JSONValue] = [
+            "captures": .array(paths.map { .string($0) }), "analyse_only": .bool(analyseOnly),
+            "drizzle": .number(drizzle), "conv": .bool(conv),
+        ]
+        if keep != "rules" { params["keep"] = .string(keep) }
+        if apSize > 0 { params["ap_size"] = .number(Double(apSize)) }
+        do {
+            try await service.runJob("stack", params: params, into: j)
+            status = j.raw?["status"]?.string ?? j.text
+            if j.finished == "error" { error = j.text }
+            if !analyseOnly, j.finished == "done", let f = j.raw?["folder"]?.string {
+                outcomeFolder = f   // Measure picks the stacks up (AS_P<pct> inside)
+                outcomeGen += 1
+            }
+            await refresh()
+            try? await Task.sleep(for: .seconds(2))
+            if job === j { job = nil }
+        } catch { self.error = error.localizedDescription; job = nil }
+    }
+
+    func cancel() {
+        guard let j = job, j.running, !j.id.isEmpty else { return }
+        Task { try? await service.cancelJob(j.id) }
+    }
+}
+
+// MARK: - view
+
+struct StackView: View {
+    @Environment(StackStore.self) private var store
+    @Environment(AppModel.self) private var app
+    @State private var showInspector = true
+
+    var body: some View {
+        @Bindable var store = store
+        NavigationSplitView {
+            List(selection: Binding(get: { store.selection }, set: { p in Task { await store.select(p) } })) {
+                Section(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Captures") {
+                    ForEach(store.captures) { c in CaptureRow(c: c).tag(c.path) }
+                }
+            }
+            .overlay {
+                if store.captures.isEmpty {
+                    ContentUnavailableView {
+                        Label("No captures", systemImage: "film")
+                    } description: {
+                        Text("Open a night's folder of SER/AVI captures. Stacking replaces PIPP + AutoStakkert!3.")
+                    } actions: {
+                        Button("Open folder…") { if let d = chooseFolder() { Task { await store.open(d) } } }
+                            .buttonStyle(.glassProminent)
+                    }
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 240, ideal: 290)
+        } detail: {
+            VStack(spacing: 0) {
+                ImageStage(image: store.image, pixelSize: store.imageSize, camera: store.camera, fitRect: nil) { cam in
+                    if store.showAPs, store.showStack, let g = store.selected?.stack?.apGrid {
+                        APOverlay(grid: g, camera: cam, scale: store.selected?.stack?.drizzle ?? 1)
+                    }
+                }
+                .overlay(alignment: .topTrailing) { ZoomControls(camera: store.camera, fitRect: nil).padding(14) }
+                .overlay(alignment: .topLeading) {
+                    Text(store.showStack && store.selected?.stack != nil ? "Stack" : "Best frame")
+                        .font(Theme.brand(12, .medium))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .glassEffect(.regular, in: .capsule).padding(14)
+                }
+                .overlay(alignment: .bottom) {
+                    if let j = store.job { JobProgressView(job: j) { store.cancel() }.padding(.bottom, 18) }
+                    else {
+                        Text(store.status).font(.callout).lineLimit(1)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .glassEffect(.regular, in: .capsule).padding(.bottom, 18)
+                    }
+                }
+                .overlay(alignment: .top) { if let e = store.error { ErrorBanner(text: e) { store.error = nil } } }
+                if let c = store.selected, let curve = c.curve, !curve.isEmpty {
+                    QualityCurve(curve: curve, keepPct: c.keepPct ?? 0, reason: c.keepReason ?? "")
+                        .frame(height: 150)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                }
+            }
+            .inspector(isPresented: $showInspector) {
+                StackInspector().inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+            }
+        }
+        .navigationTitle(store.selected?.name ?? "Stack")
+        .navigationSubtitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "")
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { if let d = chooseFolder() { Task { await store.open(d) } } } label: { Label("Open", systemImage: "folder") }
+            }
+            ToolbarItem(placement: .principal) { TabPicker() }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Toggle(isOn: Binding(get: { store.showStack }, set: { store.showStack = $0; Task { await store.loadImage() } })) {
+                    Label("Show stack", systemImage: "square.stack.3d.up")
+                }
+                .help("Stack (when there is one) or the best graded frame")
+                Toggle(isOn: $store.showAPs) { Label("AP grid", systemImage: "square.grid.3x3") }
+                    .help("Alignment points of the stack")
+                Button { Task { await store.run(store.captures.map(\.path), analyseOnly: true) } } label: {
+                    Label("Analyse", systemImage: "waveform.path.ecg")
+                }
+                .help("Find the planet, reject bad frames and grade every frame (no stacking yet)")
+                .disabled(store.captures.isEmpty || store.job?.running == true)
+                Button { if let p = store.selection { Task { await store.run([p], analyseOnly: false) } } } label: {
+                    Label("Stack selected", systemImage: "square.stack.3d.down.right")
+                }
+                .disabled(store.selection == nil || store.job?.running == true)
+            }
+            ToolbarSpacer(.fixed)
+            ToolbarItem(placement: .primaryAction) {
+                Button { Task { await store.run(store.captures.map(\.path), analyseOnly: false) } } label: {
+                    Label("Stack all", systemImage: "square.stack.3d.up.fill")
+                }
+                .buttonStyle(.glassProminent).tint(Theme.astro)
+                .disabled(store.captures.isEmpty || store.job?.running == true)
+            }
+            ToolbarSpacer(.fixed)
+            ToolbarItem(placement: .primaryAction) {
+                Button { showInspector.toggle() } label: { Label("Settings", systemImage: "sidebar.trailing") }
+            }
+        }
+    }
+}
+
+/// One capture: name, frames, a quality sparkline, its status.
+struct CaptureRow: View {
+    let c: StackCapture
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(c.name).lineLimit(1).font(.callout.weight(.medium))
+                Spacer()
+                Image(systemName: c.stack != nil ? "checkmark.circle.fill" : c.graded ? "chart.line.downtrend.xyaxis" : "circle.dashed")
+                    .foregroundStyle(c.stack != nil ? Theme.astro : .secondary)
+                    .help(c.stack != nil ? "Stacked" : c.graded ? "Analysed" : "Not analysed yet")
+            }
+            HStack(spacing: 8) {
+                if let used = c.used, let frames = c.frames {
+                    Text("\(used)/\(frames) frames").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                } else {
+                    Text(String(format: "%.1f GB", c.sizeGb)).font(.caption).foregroundStyle(.secondary)
+                }
+                if let kept = c.kept { Text("keep \(kept)").font(.caption).foregroundStyle(.secondary).monospacedDigit() }
+                Spacer()
+                if let curve = c.curve, curve.count > 1 { Sparkline(values: curve).frame(width: 70, height: 16) }
+            }
+        }
+        .padding(.vertical, 2)
+        .help(rejectionText)
+    }
+
+    private var rejectionText: String {
+        guard let r = c.rejected, !r.isEmpty else { return c.name }
+        return "Rejected frames:\n" + r.sorted { $0.key < $1.key }.map { "• \($0.key): \($0.value)" }.joined(separator: "\n")
+    }
+}
+
+struct Sparkline: View {
+    let values: [Double]
+    var body: some View {
+        Canvas { ctx, size in
+            guard values.count > 1 else { return }
+            var p = Path()
+            for (i, v) in values.enumerated() {
+                let x = size.width * CGFloat(i) / CGFloat(values.count - 1)
+                let y = size.height * (1 - CGFloat(v / 100))
+                if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+            }
+            ctx.stroke(p, with: .color(Theme.astro), lineWidth: 1.2)
+        }
+    }
+}
+
+/// The capture's quality curve (frames sorted best first) with the kept share marked.
+struct QualityCurve: View {
+    let curve: [Double]
+    let keepPct: Double
+    let reason: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Quality curve").font(.caption.weight(.semibold))
+                Spacer()
+                Text(String(format: "keep %.0f %% · %@", keepPct, reason)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Chart {
+                ForEach(Array(curve.enumerated()), id: \.offset) { i, v in
+                    AreaMark(x: .value("Frames %", 100.0 * Double(i) / Double(max(curve.count - 1, 1))), y: .value("Quality", v))
+                        .foregroundStyle(Theme.astro.opacity(0.18))
+                    LineMark(x: .value("Frames %", 100.0 * Double(i) / Double(max(curve.count - 1, 1))), y: .value("Quality", v))
+                        .foregroundStyle(Theme.astro)
+                }
+                RuleMark(x: .value("Keep", keepPct)).foregroundStyle(.orange).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            }
+            .chartXAxisLabel("frames, best first (%)")
+            .chartYScale(domain: 0...100)
+        }
+        .help("Every graded frame's quality (best = 100), best first. Frames left of the orange line are stacked.")
+    }
+}
+
+/// Alignment points of the stack, drawn over the image.
+struct APOverlay: View {
+    let grid: StackAPGrid
+    let camera: StageCamera
+    let scale: Double
+
+    var body: some View {
+        let t = camera.xform
+        Canvas { ctx, _ in
+            let half = Double(grid.size) / 2 * scale
+            for c in grid.centres where c.count == 2 {
+                let x = Double(c[0]) * scale, y = Double(c[1]) * scale
+                let p0 = t.toView(x - half, y - half), p1 = t.toView(x + half, y + half)
+                ctx.stroke(Path(CGRect(x: p0.x, y: p0.y, width: p1.x - p0.x, height: p1.y - p0.y)),
+                           with: .color(Theme.astro.opacity(0.55)), lineWidth: 1)
+            }
+        }
+    }
+}
+
+struct StackInspector: View {
+    @Environment(StackStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        Form {
+            Section("Frames") {
+                Picker("Keep", selection: $store.keep) {
+                    Text("By the rules").tag("rules")
+                    Text("15 %").tag("15%"); Text("25 %").tag("25%"); Text("35 %").tag("35%"); Text("50 %").tag("50%")
+                }
+                .help("Share of the best frames stacked. The rules (recommend_rules.yaml): 25 %, 15 % when quality falls fast, 35 % when the curve is flat.")
+                if let c = store.selected {
+                    if let r = c.rejected, !r.isEmpty {
+                        ForEach(r.sorted { $0.key < $1.key }, id: \.key) { k, v in
+                            LabeledContent(k.capitalized(with: nil)) { Text("\(v)").monospacedDigit() }
+                        }
+                    }
+                    if let t = c.times { Text(t).font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+            Section("Alignment") {
+                Picker("AP size", selection: $store.apSize) {
+                    Text("Auto").tag(0)
+                    ForEach([24, 32, 48, 64, 96], id: \.self) { Text("\($0) px").tag($0) }
+                }
+                .help("Alignment point box size. Auto: about 18 % of the planet's extent.")
+                Picker("Drizzle", selection: $store.drizzle) {
+                    Text("Off").tag(1.0); Text("1.5×").tag(1.5); Text("2×").tag(2.0)
+                }
+                .help("Stack onto a finer grid; worthwhile only on undersampled captures.")
+                Toggle("Sharpened twin (_conv)", isOn: $store.conv)
+                    .help("Also write the sharpened _conv stack (for the quick derotation preview).")
+            }
+            if let s = store.selected?.stack {
+                Section("Stack") {
+                    if let r = s.raw { LabeledContent("File") { Text(URL(fileURLWithPath: r).lastPathComponent).lineLimit(1).truncationMode(.middle) } }
+                    if let n = s.frames { LabeledContent("Frames") { Text("\(n)").monospacedDigit() } }
+                    if let g = s.apGrid { LabeledContent("APs") { Text("\(g.count) × \(g.size) px").monospacedDigit() } }
+                    if let t = s.seconds { LabeledContent("Time") { Text(String(format: "%.1f s", t)).monospacedDigit() } }
+                    if let r = s.raw {
+                        Button("Reveal in Finder", systemImage: "folder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r)])
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}

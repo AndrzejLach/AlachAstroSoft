@@ -145,3 +145,18 @@ _conv) -> 21 measured (2 to review) -> one derotated image + preview, **in 131-1
 - Derotated result vs the derotation of the owner's AS!3 stacks of the same night: sharpness 0.0249 vs 0.0261
   (-4.6 %); offset 0.35 px. Not the same selection: the owner's derot.toml for that night leaves out 15 of the 21
   stacks, our preset uses its 20-minute window.
+
+### Stack tab (native app)
+Between Night and Measure: capture list (frames used, keep, quality sparkline, status), the stage shows the best
+graded frame or the stack with the AP grid overlay, the quality curve with the kept share below it, an inspector
+(keep: rules / 15-50 %, AP size, drizzle, _conv) and Analyse / Stack selected / Stack all as jobs with progress and
+cancel. When stacking finishes the Measure tab opens the new stacks folder. Service: `/api/stack/captures`,
+`/api/stack/frame`, `/api/stack/result`, job `stack` (`service/stack_api.py`). The app's self-test stacks two
+synthetic AVI captures (70 checks pass); a screenshot of the tab on real data is still to be taken.
+
+## Phase 6 status
+Done against the acceptance criteria: our Saturn stacks are equal or better than AS!3's on good seeing (+1.8 %,
++15.2 %) and better on the clouded capture (+8.6 %); a full night (21 AVIs, 67 GB) runs end to end with one command
+in ~2.5 min. Open points: no raw-Bayer capture exists to test debayering on real data; no Jupiter captures remain;
+Uranus (-7.3 %) was compared with an AS!3 stack of three joined captures; the derotated night is 4.6 % softer than the
+owner's AS!3-based one with a different stack selection.

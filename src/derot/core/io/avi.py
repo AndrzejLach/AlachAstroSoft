@@ -186,3 +186,59 @@ class AviReader:
         tb: TracebackType | None,
     ) -> None:
         self.close()
+
+
+# --- writing (tests, self-test sessions) ----------------------------------------------------------
+
+
+def _chunk(fcc: bytes, data: bytes) -> bytes:
+    return fcc + struct.pack("<I", len(data)) + data + (b"\0" if len(data) & 1 else b"")
+
+
+def _list(kind: bytes, body: bytes) -> bytes:
+    return b"LIST" + struct.pack("<I", len(body) + 4) + kind + body
+
+
+def write_avi(
+    path: Path, frames: list[np.ndarray], fps: float = 50.0, asicap_bug: bool = False
+) -> Path:
+    """frames: H x W (8-bit, grey palette) or H x W x 3 RGB (24-bit). Stored bottom-up (DIB).
+    ``asicap_bug``: split into RIFF 'AVI ' + RIFF 'AVIX' + a part without its RIFF header,
+    with a wrong first movi size - the layout ASICap writes for files over 2 GB."""
+    h, w = frames[0].shape[:2]
+    bits = 24 if frames[0].ndim == 3 else 8
+    stride = ((w * bits + 31) // 32) * 4
+
+    def payload(f: np.ndarray) -> bytes:
+        a = f[..., ::-1] if f.ndim == 3 else f  # BGR on disk
+        a = a[::-1].reshape(h, -1)  # bottom-up
+        out = np.zeros((h, stride), np.uint8)
+        out[:, : a.shape[1]] = a
+        return out.tobytes()
+
+    avih = struct.pack("<10I", int(1e6 / fps), 0, 0, 0x10, len(frames), 0, 1, 0, w, h) + bytes(16)
+    strh = b"vids" + b"DIB " + bytes(48)
+    strf = struct.pack("<IiiHHIIiiII", 40, w, h, 1, bits, 0, stride * h, 0, 0, 0, 0)
+    if bits == 8:
+        strf += bytes(b for i in range(256) for b in (i, i, i, 0))
+    hdrl = _list(
+        b"hdrl",
+        _chunk(b"avih", avih) + _list(b"strl", _chunk(b"strh", strh) + _chunk(b"strf", strf)),
+    )
+    chunks = [_chunk(b"00db", payload(f)) for f in frames]
+    if not asicap_bug:
+        movi = _list(b"movi", b"".join(chunks))
+        body = b"AVI " + hdrl + movi
+        path.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+        return path
+    a, b = len(chunks) // 3, 2 * len(chunks) // 3
+    movi1 = b"LIST" + struct.pack("<I", 4) + b"movi" + b"".join(chunks[:a])  # wrong size
+    part1 = b"AVI " + hdrl + movi1
+    movi2 = _list(b"movi", b"".join(chunks[a:b]))
+    part2 = b"AVIX" + movi2
+    part3 = b"AVIX" + _list(b"movi", b"".join(chunks[b:]))  # no 'RIFF' + size before it
+    path.write_bytes(
+        b"RIFF" + struct.pack("<I", len(part1)) + part1
+        + b"RIFF" + struct.pack("<I", len(part2)) + part2 + part3
+    )  # fmt: skip
+    return path

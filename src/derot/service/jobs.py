@@ -156,7 +156,14 @@ def _animate(job: Job) -> dict[str, Any]:
     return animate_job(job)
 
 
+def _stack(job: Job) -> dict[str, Any]:
+    from derot.service.stack_api import stack_job
+
+    return stack_job(job)
+
+
 RUNNERS: dict[str, Runner] = {
+    "stack": _stack,
     "process-folder": _process_folder,
     "animate": _animate,
     "measure": _measure,

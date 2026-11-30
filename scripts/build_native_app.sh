@@ -63,6 +63,6 @@ if grep -q "^FAIL" "$LOG" || ! grep -q "^PASS" "$LOG"; then
 fi
 echo "SELFTEST OK ($(grep -c '^PASS' "$LOG") checks)"
 
-rm -f dist/AlachAstroSoft-Native-*.zip
+find dist -maxdepth 1 -name 'AlachAstroSoft-Native-*.zip' -delete  # the old name (zsh: no glob error)
 ditto -c -k --keepParent "$APP" "dist/AlachAstroSoft-${VERSION}-arm64.zip"
 ls -la "dist/AlachAstroSoft-${VERSION}-arm64.zip"

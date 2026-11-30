@@ -179,11 +179,13 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [x] Session analysis + rule-based recommendations, layers 1–2 (2026-11-28): see docs/validation/recommend.md; layer 3 (learning) only logged
 - [x] Extras (2026-11-28): frame selection + sharpness scores, zoom in all previews, post-processing (Process tab, `derot process`, recipes, NASA palettes), see docs/validation/postprocess.md
 
-- [ ] Phase 6 — Capture pre-processing + lucky-imaging stacking (replace PIPP and AutoStakkert!3), see the 2026-11-29 decision
+- [x] Phase 6 — Capture pre-processing + lucky-imaging stacking (replace PIPP and AutoStakkert!3), 2026-11-30; see docs/validation/phase-6.md
   - [x] 6a Ingest (2026-11-30): AVI reader (ASICap's >2 GB files), ASICap log times, centre/crop/reject, `derot ingest`; see docs/validation/phase-6.md
   - [x] 6b Quality grading (2026-11-30): frame score (lapl<k> detail x edge, capture-normalised), keep rules, `derot grade`
   - [x] 6c Alignment + stacking (2026-11-30): reference, global + multi-point alignment, warp, local-sharpness weights, drizzle,
     RGB, AS!3-style raw + _conv output; Saturn stacks +2 to +15 % sharper than AS!3's (docs/validation/phase-6.md)
+  - [x] 6d Whole night (2026-11-30): `derot stack`, night presets stack-and-derotate / stack-only, Stack tab in the app;
+    21 AVIs (67 GB) -> derotated preview with one command in ~2.5 min
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
