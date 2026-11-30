@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install
+        run: uv sync --locked
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Types (strict on core/)
+        run: uv run mypy src/derot/core
+      - name: Tests
+        # testdata/ images and the JPL kernels are not in the repository: those tests skip
+        env:
+          DEROT_KERNELS: ${{ runner.temp }}/no-kernels
+        run: |
+          mkdir -p "$DEROT_KERNELS"
+          uv run pytest -q

@@ -1,0 +1,162 @@
+# Phase 6 - capture pre-processing and stacking (replacing PIPP and AutoStakkert!3)
+
+## Test captures (linked with scripts/link_captures.py, symlinks, git-ignored)
+
+| testdata/... | Capture | Notes |
+|---|---|---|
+| saturn/2026-11-27/captures | 2008_6 (best of the night, app score 100), 2003_3 (82), 1958_2 (worst, 56) | ASI462MC, 480 x 480, 20 ms, gain 290, 5000 frames at 50 fps, 24-bit AVI (debayered by ASICap). References: PIPP SER + log + quality (PIPP kept 25 %, 1250 frames, 480 x 480), AS!3 `AS_P25` from the AVIs (lapl6, 32-35 APs) and `pipp-AS_P100` from the PIPP SER (29 APs), with `.as3` session files |
+| saturn/2025-08-05/captures | 2239_8 | 10000 frames, 8-bit "RAW8 / Debayer NONE" but monochrome (all four Bayer cells equal; PIPP/AS!3 output that night is mono). The file lost its name (`.AVI`); linked under the UT start from its log. No references (the night's PIPP/AS!3 results belong to captures whose AVIs are gone) |
+| uranus/2026-11-08/captures | 2023_3 | 240 x 240, 5000 frames at ~29 fps, 24-bit. References: PIPP SER (PIPP joined 3 captures: 14832 frames), AS!3 at 25 / 33 / 50 % (5 APs) |
+
+The capture notes live here rather than in `testdata/` (read-only by project rule).
+
+## 6a Ingest (2026-11-30)
+
+`derot ingest <captures|folders> [--crop N] [--bayer P] [--ser] [--out DIR] [--workers N]`
+(`core/io/avi.py`, `core/io/capture_log.py`, `core/io/video.py`, `core/stack/ingest.py`).
+
+### What the owner's captures really are
+- **AVI, not SER**: ASICap writes uncompressed DIB AVI plus `<capture>.AVI.txt`. No raw-Bayer capture exists:
+  debayering (OpenCV edge-aware, crop window aligned to even pixels) is tested on synthetic data only.
+- **ASICap AVI files over 2 GB are malformed**: RIFF 'AVI ' (~1 GB) + RIFF 'AVIX' + a third part that starts
+  with `AVIX LIST ...` without its `RIFF`+size header; in 2025 the first movi size is wrong too. Trusting the
+  RIFF sizes found 3104 of 5000 frames. The reader walks chunk by chunk from the first `movi` to the end of the
+  file: 5000/5000 and 10000/10000, matching each log's FrameCount.
+- **Log times are local**: `StartCapture = 2026-11-27T21:08:37.430Z` with `TimeZone = +1` belongs to the file
+  `2026-11-27-2008_6` (20:08.6 UT); 2025-08-05 (+2) the same. The reading that agrees with the file name's UT
+  stamp is used; without a stamp, local time is assumed and said. Frame i = start + (i + 0.5) x duration / n.
+- **SER**: the only real SER files (PIPP) carry no timestamps; header, BGR order and byte order read correctly
+  (closes the Phase 0 caveat).
+
+### Results (single core, whole captures)
+
+| Capture | Frames | Used | Rejected (ours) | PIPP, same capture | Crop | 1st frame - name stamp | Frames/s |
+|---|---|---|---|---|---|---|---|
+| Saturn 2026-11-27 2008_6 (best) | 5000 | 4986 | 14 partly outside | 13 partial | 448 | +1.44 s | 1244 |
+| Saturn 2026-11-27 2003_3 | 5000 | 4999 | 1 partly outside | 1 partial | 448 | +4.01 s | 1220 |
+| Saturn 2026-11-27 1958_2 (worst) | 5000 | 2191 | 266 partly outside, 2543 brightness drop | 193 no planet, 113 partial, 186 below min. diameter | 448 | +4.67 s | 1225 |
+| Saturn 2025-08-05 2239_8 (mono) | 10000 | 10000 | none | - | 240 | +2.55 s | 1733 |
+| Uranus 2026-11-08 2023_3 | 5000 | 4964 | 28 missing, 8 partly outside | (PIPP joined 3 captures) | 112 | +3.59 s | 2427 |
+
+- **1958_2 was clouded, not badly seen**: for its first ~3000 frames the planet's flux is 20-40 % of the
+  clear level, then the sky clears (2008_6 stays at 0.8-1.0 throughout). A running median follows a dip that
+  long, so frames are also rejected below 0.5 x the capture's clear level (90th percentile of the flux).
+- **Centring vs AS!3**: AS!3's `.as3` session file lists its planet position for every frame ("Planet
+  Stabilization"). Ours minus AS!3's: offset (0.03, 0.12) px and scatter (0.10, 0.05) px on 2008_6, max 0.4 px;
+  2003_3 the same; 1958_2 (clouds) scatter (0.45, 0.28) px. Same convention, same centre of brightness.
+- The name stamp is truncated to tenths of a minute (6 s), so the first frame falls 0-6 s after it.
+- PIPP then kept 25 % by quality (1250 frames); quality selection is 6b.
+- Rejections checked by eye (`out/compare/ingest-rejections.png`): rings cut by the frame edge on 1958_2; Uranus
+  leaving the frame, and frames with only noise. A region much fainter per pixel than the planet (< 30 % of the
+  typical) is "planet missing", not "partly outside" (noise patches touching the edge).
+- **Throughput**: frames are read with one `pread` each. Through the memory map they faulted page by page at
+  ~0.45 GB/s on the internal SSD that reads the same file at 4.3 GB/s (dd); now ~0.85 GB/s per process. Four
+  captures in parallel: 20000 frames / 11.2 GB in 6.7 s (~3000 frames/s). The SER reader got the same change.
+  No Numba: detection runs in OpenCV at ~0.4 ms per 480 x 480 frame.
+- **Crop**: 1.5 x the planet's extent (95th percentile, rings included) + 32 px, a multiple of 16, at most the
+  frame (PIPP/AS!3 kept the full 480 / 240 px on these nights; `--crop 480` reproduces that).
+
+## 6b Quality grading (2026-11-30)
+
+`derot grade <captures|folders> [--keep 25%|N] [--noise-robust 6] [--out DIR]` (`core/stack/quality.py`;
+rules in `recommend_rules.yaml`, `stack:`). Writes `<capture>.grade.json` (scores, quality curve, kept frames,
+reason, quality-weighted mid-time).
+
+- **Metric** (the app's sharpness family, on each frame's own planet region): detail = std of the Laplacian of
+  the brightness smoothed with sigma = k/4 px (`lapl<k>`, k = 6; AS!3's "Laplace, noise robust 6" on these
+  nights), inside the planet shrunk by 3 px, sky noise removed; edge = 90th percentile of the gradient along the
+  planet's edge; score = sqrt(detail x edge).
+- **Within a capture both are divided by the capture's typical brightness, not each frame's own.** The first
+  version normalised per frame and on 1958_2 ranked the faintest (clouded) frames best: their noise looked like
+  detail. Fixed; a test keeps dim frames below clear ones.
+- **Selection** (rules, each with a reason): 25 % by default; 15 % when the median frame is below 55 % of the
+  best; 35 % when it is at least 80 %; 200 to 3000 frames.
+
+| Capture | Graded | Kept | Rule | Rank corr. with PIPP | Our top-N in PIPP's kept N | Frames/s |
+|---|---|---|---|---|---|---|
+| Saturn 2008_6 | 4986 | 1246 (25 %) | default, median 73 % | 0.47 (its 1250 frames) | 65 % | 504 |
+| Saturn 2003_3 | 4999 | 1250 (25 %) | default, median 75 % | 0.47 | 63 % | 466 |
+| Saturn 1958_2 | 2191 (clouds out) | 548 (25 %) | default, median 72 % | 0.74 | 92 % | 573 |
+| Saturn 2025-08-05 (mono) | 10000 | 3000 (30 %) | flat (85 %), capped | - | - | 1301 |
+| Uranus 2023_3 | 4964 | 1241 (25 %) | default, median 65 % | (PIPP joined 3 captures) | - | 2174 |
+
+PIPP's ranking is a reference, not the truth: whose selection stacks better is decided by the stack sharpness
+in 6c. AS!3 does not write per-frame qualities (its `.as3` gives the median and quartiles only).
+
+## 6c Alignment and stacking (2026-11-30)
+
+`core/stack/stack.py` (`stack_capture`); comparison tool `scripts/compare_stacks.py` (registers AS!3's stack
+onto ours, reports the offset and the app's sharpness score of both, writes side-by-side crops to out/compare/).
+
+- Reference = best ~10 % of the kept frames registered by phase correlation and averaged; global shift per frame
+  by phase correlation; AP grid auto (~18 % of the planet's extent, 24-96 px, spacing half the size, kept where the
+  reference is bright and structured); local shift per AP by normalised cross-correlation (+-size/6), sub-pixel;
+  warp field by Gaussian interpolation (sigma = spacing); weights = local sharpness per AP (power 1); optional
+  drizzle; RGB aligned on the stack; scaled to 70 % (AS!3's normalisation on these nights); `_conv` twin.
+- Output: `<capture folder>/stacks/AS_P<pct>/<mid UT>-<Planet>_lapl<k>_ap<n>[_Drizzle15][_conv].tif` + `.stack.json`
+  (frames, AP grid, global shifts, dropped AP share, RGB shift, timing). The time is the quality-weighted
+  **mid-time** of the stacked frames (AS!3 names the stack after the capture's start, ~50 s earlier on these
+  100 s captures), which is what derotation needs.
+
+### Our raw stacks vs AS!3's (AS_P25, stacked from the same AVIs), app sharpness score
+
+| Capture | Frames | APs | Ours | AS!3 | Difference | Offset (px) | Time |
+|---|---|---|---|---|---|---|---|
+| Saturn 2008_6 (best seeing) | 1246 | 34 x 48 px | 0.0237 | 0.0233 | +1.8 % | -0.18, +0.31 | 7.5 s |
+| Saturn 2003_3 | 1250 | 35 x 48 px | 0.0226 | 0.0197 | +15.2 % | -0.38, +0.43 | 7.7 s |
+| Saturn 1958_2 (clouds) | 548 | 46 x 48 px | 0.0134 | 0.0123 | +8.6 % | +1.29, -1.67 | 4.5 s |
+| Uranus 2023_3 | 1241 | 12 x 24 px | 0.0571 | 0.0616 | -7.3 % | (tiny disc) | 0.9 s |
+
+- **Saturn: equal or better than AS!3 on every capture.** Uranus is not a like-for-like comparison: AS!3 stacked
+  PIPP's SER of three joined captures (about 3x the frames to choose from).
+- Disc texture (fine-scale std on the disc) equals AS!3's (0.00646 vs 0.00650 on 2008_6); the sky is somewhat noisier
+  (0.00109 vs 0.00085: AS!3 probably smooths the background).
+- `_conv`: ours 0.065 / 0.051 / 0.022 vs AS!3's 0.083 / 0.072 / 0.040 - deliberately gentler (no halos, less sky
+  noise); it is used for measuring and the quick preview, final sharpening is the Process tab's job.
+- **Tuning, measured on these captures** (sharpness vs AS!3, 2008_6 / 2003_3 / 1958_2):
+  - frame weight power: 0 (equal) slightly softer, 2 gave 35 % more sky noise; **1** chosen;
+  - warp-field smoothing 1 / 2 / 3 AP spacings: **+1.8 / +15.2 / +8.6 %** vs -0.2 / -2.7 / +8.2 % and -1.4 / -3.7 /
+    +7.6 %: real seeing distorts at fine scales;
+  - band-pass (DoG) AP matching: +3.7 / +1.9 / +18.4 % - inconsistent, kept as an option (`bandpass`);
+  - global alignment only: -0.6 / +0.9 % on the clear captures (APs add +2.4 / +14.3 points). On a synthetic test the
+    APs only break even (the unit test checks they never hurt); their gain shows on real data.
+- 24 px APs on soft, featureless data (the mono 2025 capture, Uranus) mostly fail the correlation test and fall back
+  to the global shift (91 % / 56 % of AP measurements) - the intended behaviour there.
+- Drizzle 1.5x / 2x works (Uranus: 168 x 168 from 112 x 112 crops); no reference to judge it against.
+- Speed: ~160 frames/s per capture (448 x 448 Saturn crops, 34 APs), ~1300 frames/s on Uranus.
+
+## 6d Whole night (2026-11-30)
+
+`derot stack <captures|folders> [--keep 25%|N] [--ap-size N] [--drizzle 1.5] [--no-conv] [--workers 4]`
+(`core/stack/pipeline.py`: ingest -> grade -> stack per capture, saved ingest results reused, captures in
+parallel) and night presets `stack-and-derotate` (captures -> stacks -> measure -> derotate + preview) and
+`stack-only`.
+
+### Saturn 2026-11-27, the whole night with one command
+`derot night <folder with the 21 AVIs> --preset stack-and-derotate`: 21 captures (67 GB) -> 21 stacks (raw +
+_conv) -> 21 measured (2 to review) -> one derotated image + preview, **in 131-158 s** on the owner's Mac.
+
+- **Measuring our stacks**: on our gentle `_conv` the limb model read the radius 6 % small (56.8 px; the
+  ephemeris diameter 18.78" at 0.155"/px gives ~60.6 px), which left a thin rim along the limb after derotation.
+  The stacks themselves are right (limb-to-limb span 95 px, the same as AS!3's), and measured on the **raw** twin
+  they give 60.58 px (AS!3's raw 60.71, AS!3's _conv 60.3). Stronger _conv sharpening did not help (58.5 / 55.9 px).
+  So `derot stack` writes `[pairing] measure = "raw"` into each stacks folder's derot.toml and the pairing measures
+  the raw twin there (the _conv gets the copy). Rerun: radius 60.58 px, no rim.
+- Derotated result vs the derotation of the owner's AS!3 stacks of the same night: sharpness 0.0249 vs 0.0261
+  (-4.6 %); offset 0.35 px. Not the same selection: the owner's derot.toml for that night leaves out 15 of the 21
+  stacks, our preset uses its 20-minute window.
+
+### Stack tab (native app)
+Between Night and Measure: capture list (frames used, keep, quality sparkline, status), the stage shows the best
+graded frame or the stack with the AP grid overlay, the quality curve with the kept share below it, an inspector
+(keep: rules / 15-50 %, AP size, drizzle, _conv) and Analyse / Stack selected / Stack all as jobs with progress and
+cancel. When stacking finishes the Measure tab opens the new stacks folder. Service: `/api/stack/captures`,
+`/api/stack/frame`, `/api/stack/result`, job `stack` (`service/stack_api.py`). The app's self-test stacks two
+synthetic AVI captures (70 checks pass); a screenshot of the tab on real data is still to be taken.
+
+## Phase 6 status
+Done against the acceptance criteria: our Saturn stacks are equal or better than AS!3's on good seeing (+1.8 %,
++15.2 %) and better on the clouded capture (+8.6 %); a full night (21 AVIs, 67 GB) runs end to end with one command
+in ~2.5 min. Open points: no raw-Bayer capture exists to test debayering on real data; no Jupiter captures remain;
+Uranus (-7.3 %) was compared with an AS!3 stack of three joined captures; the derotated night is 4.6 % softer than the
+owner's AS!3-based one with a different stack selection.

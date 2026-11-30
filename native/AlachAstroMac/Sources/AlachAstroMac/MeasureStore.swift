@@ -13,6 +13,7 @@ final class MeasureStore {
     /// Bumped whenever this step's outcome changes (folder opened, measurements saved), so the
     /// next step (Derotate) picks it up when it is shown.
     var outcomeGen = 0
+    var handedGen = -1   // the Stack tab's outcomeGen this tab last loaded
     var frames: [FrameRow] = []
     var selection: FrameRow.ID? { didSet { if selection != oldValue { Task { await load(selection) } } } }
     var status = "Open a night's folder of stacked images."

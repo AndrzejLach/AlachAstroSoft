@@ -70,3 +70,24 @@ Saturn 2026-11-08 (`2043_8` conv derotation, denoise followed by the same wavele
 Colour noise drops about 4x with no visible loss of brightness detail. Non-local means removes as much brightness
 noise as the wavelet method while keeping all of the structure; strength 1 = h of 2.5 sigma.
 
+## Wavelet options (2026-11-29)
+
+Wavelets step: **Channels** brightness only (default: the brightness is sharpened and the same change added to R, G,
+B) or each colour channel (classic); **Layers** edge-aware (default; edge-avoiding à trous, Dammertz et al. 2010: B3
+taps weighted by exp(-d²/2σ²), σ = edge contrast × the planet's median brightness, layers + residual sum back exactly)
+or classic B3; **Layer N denoise** sliders (the per-layer soft thresholds, before only internal).
+
+Saturn 2026-11-08 `2043_8` with the owner's strong gains (4, 3, 1.3, ...) and deringing off (before sharpening: edge
+0.58, shadow 0.28):
+
+| Wavelets | Rims at the rings' shadow | Shadow core | Belt detail | Colour fine noise |
+|---|---|---|---|---|
+| classic, each colour (old) | 0.75 | 0.02 | 1.00 | 1.00 |
+| classic, brightness only | 0.76 | 0.00 | 1.01 | 0.48 |
+| edge-aware 0.08, brightness | 0.61 | 0.28 | 0.81 | 0.57 |
+| edge-aware 0.15, brightness (default) | 0.65 | 0.23 | 0.96 | 0.57 |
+
+Brightness only removes the colour fringes along the shadow and halves the colour noise at no cost in detail.
+Edge-aware layers take most of the halo and keep the shadow from being crushed to black; 0.15 keeps 96 % of the belt
+detail. Deringing still cleans up what remains. Comparison: out/compare/wavelets-edge-aware-saturn-2026-11-08.png.
+

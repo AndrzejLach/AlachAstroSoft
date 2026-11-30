@@ -703,3 +703,28 @@ def test_process_deconvolution_choices_and_psf_preview(session: Path, server: An
     recipe["deconv"]["method"] = "wiener"
     png = _req(server, "/api/process/render", "POST", {"path": str(f), "recipe": recipe}).read()
     assert png[:4] == b"\x89PNG"
+
+
+def test_stack_tab_api_and_job(tmp_path: Path, server: Any) -> None:
+    from tests.test_ingest import write_avi
+    from tests.test_stack import seeing_frames
+
+    frames, _ = seeing_frames(20)
+    cap = write_avi(tmp_path / "2026-11-27-2010_0-Saturn.AVI", frames)
+    q = urllib.parse.urlencode({"folder": str(tmp_path)})
+    lst = json.load(_req(server, f"/api/stack/captures?{q}"))
+    assert [c["name"] for c in lst["captures"]] == [cap.name] and not lst["captures"][0]["ingested"]
+    pq = urllib.parse.urlencode({"path": str(cap)})
+    assert _req(server, f"/api/stack/frame?{pq}").read()[:4] == b"\x89PNG"  # before ingest
+    assert _code(lambda: _req(server, f"/api/stack/result?{pq}")) == 404
+    last = _wait(server.jobs.start("stack", {"captures": [str(cap)], "analyse_only": True}), 300)
+    assert last["kind"] == "done", last
+    c = json.load(_req(server, f"/api/stack/captures?{q}"))["captures"][0]
+    assert c["ingested"] and c["graded"] and c["curve"][0] == 100 and c["stack"] is None
+    last = _wait(server.jobs.start("stack", {"captures": [str(cap)], "keep": "50%"}), 300)
+    assert last["kind"] == "done" and last["result"]["status"] == "Stacked 1 of 1 captures", last
+    c = json.load(_req(server, f"/api/stack/captures?{q}"))["captures"][0]
+    assert c["stack"]["ap_grid"]["count"] >= 1 and c["stack"]["raw"].endswith(".tif")
+    assert _req(server, f"/api/stack/result?{pq}").read()[:4] == b"\x89PNG"
+    assert _req(server, f"/api/stack/frame?{pq}").read()[:4] == b"\x89PNG"  # best graded frame
+    assert _wait(server.jobs.start("stack", {"captures": []}))["kind"] == "error"

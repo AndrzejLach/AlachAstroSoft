@@ -8,12 +8,11 @@ from typing import Annotated
 import typer
 
 from derot.core.io.images import IMAGE_SUFFIXES, read_image
-from derot.core.io.ser import SerReader
 from derot.core.io.timestamps import capture_time
 
 app = typer.Typer(help="Planetary ephemerides, measurement and derotation.", no_args_is_help=True)
 
-MEDIA_SUFFIXES = IMAGE_SUFFIXES | {".ser"}
+MEDIA_SUFFIXES = IMAGE_SUFFIXES | {".ser", ".avi"}
 
 
 def _register() -> None:
@@ -25,6 +24,7 @@ def _register() -> None:
     from derot.cli.night import night_cmd, presets_app
     from derot.cli.process import animate_cmd, process_cmd
     from derot.cli.serve import serve_cmd
+    from derot.cli.stack import grade_cmd, ingest_cmd, stack_cmd
 
     app.command()(ephem)
     app.command()(measure)
@@ -38,6 +38,9 @@ def _register() -> None:
     app.command("rate")(rate_cmd)
     app.command("serve")(serve_cmd)
     app.command("align-rgb")(align_rgb_cmd)
+    app.command("ingest")(ingest_cmd)
+    app.command("grade")(grade_cmd)
+    app.command("stack")(stack_cmd)
     app.add_typer(presets_app, name="presets")
     app.add_typer(kernels_app, name="kernels")
 
@@ -74,9 +77,16 @@ def info(
     errors = 0
     for f in files:
         try:
-            if f.suffix.lower() == ".ser":
-                with SerReader(f) as ser:
-                    meta = ser.meta
+            vt = None
+            if f.suffix.lower() in (".ser", ".avi"):
+                from derot.core.io.video import frame_times, open_video
+
+                src = open_video(f)
+                try:
+                    meta = src.meta
+                    vt = frame_times(src)
+                finally:
+                    src.close()
             else:
                 meta = read_image(f).meta
             ts = capture_time(f)
@@ -86,6 +96,9 @@ def info(
             continue
         flag = " (uncertain)" if ts.uncertain else ""
         detail = f" [{ts.detail}]" if ts.detail else ""
+        if vt is not None and vt.times is not None:  # a video: its first frame's time
+            ts = type(ts)(vt.times[0], ts.source, ts.instant, vt.uncertain, ts.detail)
+            detail, flag = f" [{vt.source}: {vt.note}]", " (uncertain)" if vt.uncertain else ""
         typer.echo(
             f"{f.name[:58]:<58} {meta.width:>4}x{meta.height:<4} {meta.bit_depth:>4} "
             f"{meta.layout.value:<10} {meta.frame_count:>7}  {ts.iso[:23]:<23} "

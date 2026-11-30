@@ -331,3 +331,24 @@ def test_full_run_on_testdata_is_sensible(tmp_path: Path) -> None:
     assert t0 <= ref <= t1
     assert rec.window_half_min <= 20
     assert all(math.isfinite(s.score) for s in an.stacks)
+
+
+def test_session_chart_draws_without_a_ui_toolkit() -> None:
+    from types import SimpleNamespace
+
+    from astropy.time import Time
+
+    from derot.core.analysis.chart import session_chart
+
+    t0 = Time("2026-11-08T20:30:00", scale="utc")
+    stacks = [
+        SimpleNamespace(
+            tag=f"20{30 + 2 * k}_0", time=t0 + k * 120 / 86400, score=50 + 5 * k,
+            sky=SimpleNamespace(altitude_deg=30.0 + k),
+        )
+        for k in range(6)
+    ]  # fmt: skip
+    img = session_chart(SimpleNamespace(stacks=stacks), {"2032_0", "2034_0"}, t0 + 240 / 86400, 3)
+    assert img.shape == (240, 900, 3) and img.dtype.name == "uint8"
+    assert len({tuple(p) for p in img.reshape(-1, 3)[::50]}) > 3  # something was drawn
+    assert session_chart(SimpleNamespace(stacks=[]), set()).shape == (240, 900, 3)

@@ -35,11 +35,14 @@ Drift charts, projection maps, observation planning, measurement CSV databases b
 - Core: `numpy`, `opencv-python`, `scipy`, `numba` (hot loops), `astropy` (FITS, time, units),
   `skyfield` + JPL `de440s.bsp` (planet positions). Satellite kernels (e.g. `jup365`, `sat441`)
   via `spiceypy` or Skyfield's SPK support.
-- UI: `PySide6` (Qt 6) desktop app.
+- UI: SwiftUI app (`native/AlachAstroMac`, macOS 26, Liquid Glass) talking to the Python core through
+  `derot serve` (local HTTP + token). The PySide6 app was retired on 2026-11-30.
 - CLI: `typer`.
 - Tests: `pytest`. Lint/format: `ruff`. Types: `mypy` (strict on `core/`).
-- Packaging (Phase 5): `.app` bundle via `briefcase` or `pyinstaller`. Optional signing and
-  notarization with an Apple Developer account.
+- Packaging: the SwiftUI app with the core embedded as a PyInstaller-built `derot-service`
+  (`scripts/build_native_app.sh` → `dist/AlachAstroSoft.app`). Optional signing and notarization
+  with an Apple Developer account.
+- CI: GitHub Actions (`.github/workflows/ci.yml`, macos-latest, uv): ruff, mypy on `core/`, pytest.
 
 ## Project layout
 ```
@@ -52,7 +55,8 @@ src/derot/
     video/        # frame tracking, per-frame measurement, derotated SER writer
     batch/        # job queue, folder scanning, presets
   cli/            # typer app: `derot ephem|measure|derotate|video ...`
-  ui/             # PySide6 app
+  service/        # `derot serve`: local HTTP API + jobs for the SwiftUI app
+native/AlachAstroMac/  # SwiftUI app (Swift package), fonts in Resources/fonts
 tests/
 testdata/         # owner-supplied samples + WinJUPOS reference outputs (read-only)
 out/              # generated output (git-ignored)
@@ -138,16 +142,23 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Rolling series (unprocessed, `rolling-N5/raw` + `/conv`): `uv run derot derotate <folder> --rolling 5 [--step 1]`;
   then `uv run derot process <folder>/derotated/rolling-N5/raw` and
   `uv run derot animate <that folder> [--fps 8] [--reverse] [--formats gif,apng,webp]`; night presets `rolling-5`, `rolling-5-anim`
+- Phase 6 ingest (PIPP replacement): `uv run derot ingest <captures|folders> [--crop N] [--bayer RGGB] [--ser] [--out DIR] [--workers 4]`
+  → `<capture folder>/stacks/ingest/<capture>.ingest.json` (+ cropped SER with timestamps); `derot info` reads AVI too
+- Phase 6 grading (AS!3 analysis): `uv run derot grade <captures|folders> [--keep 25%|800] [--noise-robust 6] [--out DIR]` → `<capture>.grade.json`;
+  keep rules in recommend_rules.yaml `stack:`
+- Phase 6 stacking (PIPP + AS!3 replacement): `uv run derot stack <captures|folders> [--keep 25%|N] [--ap-size N] [--drizzle 1.5] [--no-conv]`
+  → `<capture folder>/stacks/AS_P<pct>/<mid UT>-<Planet>_lapl<k>_ap<n>[_conv].tif` + `.stack.json`;
+  whole night from captures: `uv run derot night <folder> --preset stack-and-derotate` (or `stack-only`);
+  compare with AS!3: `uv run python scripts/compare_stacks.py <ours.tif> <as3.tif> --out out/compare/x.png`
+- Link ASICap captures + their PIPP/AS!3 results into testdata (symlinks): `uv run python scripts/link_captures.py ~/ASICAP/Saturn/2026-11-27Z/<capture>.AVI ...`
 - Recommender validation report: `uv run python scripts/recommend_report.py` → docs/validation/recommend.md
-- UI: `uv run derot-ui`
 - Whole night: `uv run derot night <night folder> [--preset series-20m|single-mid|winjupos-like|measure-only] [--outputs raw,preview] [--dry-run]`
 - Local service for native/browser UIs: `uv run derot serve [--port 0] [--parent-stdin]` (prints a JSON handshake, localhost + token)
-- Native SwiftUI app (macOS 26, Liquid Glass; Measure tab ported): `cd native/AlachAstroMac && ./build_app.sh`, then
+- Dev build of the app (spawns `uv run derot serve` in this repo): `cd native/AlachAstroMac && ./build_app.sh`, then
   `open .build/AlachAstroMac.app --args <session folder>`; end-to-end check on a scratch copy:
   `DEROT_SELFTEST=1 .build/AlachAstroMac.app/Contents/MacOS/AlachAstroMac out/<copy>`; design + status in docs/design/native-ui.md
-- Build the app: `./scripts/build_app.sh` → `dist/AlachAstroSoft.app` + zip (builds in `.venv-build`, runs `--selftest` in a clean env)
-- Build the native app: `./scripts/build_native_app.sh` → `dist/AlachAstroSoft-Native.app` + zip (SwiftUI + embedded `derot-service`,
-  no Qt; Swift self-test in a clean env against the embedded service). Dev build: `native/AlachAstroMac/build_app.sh`
+- Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
+  embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
 ## Working agreements for Claude
 - Before each phase, propose a short design (modules, data types, tests) and wait for an OK.
@@ -168,8 +179,14 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [x] Session analysis + rule-based recommendations, layers 1–2 (2026-11-28): see docs/validation/recommend.md; layer 3 (learning) only logged
 - [x] Extras (2026-11-28): frame selection + sharpness scores, zoom in all previews, post-processing (Process tab, `derot process`, recipes, NASA palettes), see docs/validation/postprocess.md
 
-- [ ] Phase 6 — Capture pre-processing + lucky-imaging stacking (replace PIPP and AutoStakkert!3), see the 2026-11-29 decision
-- [ ] Retire the Qt UI (SwiftUI only), see the 2026-11-29 decision
+- [x] Phase 6 — Capture pre-processing + lucky-imaging stacking (replace PIPP and AutoStakkert!3), 2026-11-30; see docs/validation/phase-6.md
+  - [x] 6a Ingest (2026-11-30): AVI reader (ASICap's >2 GB files), ASICap log times, centre/crop/reject, `derot ingest`; see docs/validation/phase-6.md
+  - [x] 6b Quality grading (2026-11-30): frame score (lapl<k> detail x edge, capture-normalised), keep rules, `derot grade`
+  - [x] 6c Alignment + stacking (2026-11-30): reference, global + multi-point alignment, warp, local-sharpness weights, drizzle,
+    RGB, AS!3-style raw + _conv output; Saturn stacks +2 to +15 % sharper than AS!3's (docs/validation/phase-6.md)
+  - [x] 6d Whole night (2026-11-30): `derot stack`, night presets stack-and-derotate / stack-only, Stack tab in the app;
+    21 AVIs (67 GB) -> derotated preview with one command in ~2.5 min
+- [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
 - 2026-11-28: Python + PySide6 + typer chosen for speed of development and mature scientific libraries.
@@ -303,3 +320,30 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   AutoStakkert!3 (frame quality grading, global + multi-point alignment, stacking, raw + _conv output with
   the same crop and AS!3-style naming so the existing pairing keeps working). Validate against PIPP and
   AS!3 outputs of the same captures from ~/ASICAP.
+- 2026-11-29: Wavelets: default brightness-only sharpening (same change added to R, G, B) and edge-aware layers
+  (edge-avoiding à trous, edge contrast 0.15 x planet brightness); classic B3 / per-channel still selectable;
+  per-layer denoise sliders exposed. See docs/validation/postprocess.md.
+- 2026-11-30: Qt UI retired (owner, 2026-11-29 decision): the SwiftUI app is `AlachAstroSoft.app` (bundle id
+  pl.alach.alachastrosoft), built only by scripts/build_native_app.sh; the session chart for reports moved to
+  core/analysis/chart.py (OpenCV), Geist fonts to native/AlachAstroMac/Resources/fonts (now also copied into the
+  release bundle). Tests needing testdata/ or the JPL kernels skip cleanly; CI on GitHub Actions.
+
+- 2026-11-30: Phase 6a: the owner's captures are ASICap AVI (+ .txt log), not SER. ASICap AVI > 2 GB is malformed (third part
+  without its RIFF header, wrong first movi size): frames are found by walking chunks from the first movi to EOF, never by
+  RIFF sizes. ASICap log times are local despite "Z": the reading matching the file name's UT stamp wins, else local is
+  assumed. Frames are read with pread (memmap faulting was ~9x slower than the SSD). Ingest results go to
+  <capture folder>/stacks/ingest/. Captures and PIPP/AS!3 references are symlinked into testdata/<planet>/<date>/captures/
+  and references/ (git-ignored); capture notes live in docs/validation/phase-6.md (testdata/ stays read-only).
+- 2026-11-30: Phase 6b: frame scores are normalised by the capture's typical brightness, not each frame's (per-frame
+  normalisation ranked clouded frames' noise as detail). Ingest also rejects frames below 0.5 x the capture's clear
+  flux (90th percentile): a long cloud fools a running median (Saturn 2026-11-27 1958_2 was clouded for ~3000 frames).
+  Saved ingest results carry INGEST_VERSION and are made again when it changes.
+- 2026-11-30: Phase 6c defaults chosen on the owner's captures against AS!3 (not on synthetic data, which did not show
+  the AP gain): frame weight power 1, warp-field smoothing 1 AP spacing, brightness (not band-pass) AP matching, AP
+  ~18 % of the planet's extent. Stacks are named after the quality-weighted mid-time; output scaled to 70 % like AS!3.
+  The _conv twin is our own gentler wavelet sharpening (AS!3's algorithm is unpublished).
+- 2026-11-30: Phase 6d: our stacks are measured on the RAW twin (`[pairing] measure = "raw"`, written by derot stack into each
+  stacks folder): our gentle _conv made the limb model read the radius 6 % small (rim after derotation); raw is within 0.2 %
+  of the ephemeris. Night presets stack-and-derotate / stack-only stack every capture first; a whole night (21 AVIs, 67 GB)
+  runs in ~2.5 min.
+

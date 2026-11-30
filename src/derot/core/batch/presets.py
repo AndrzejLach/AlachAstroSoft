@@ -54,6 +54,8 @@ class Preset:
     moons: bool | None = None  # moon correction (None: engine default = on)
     rings: bool | None = None  # Saturn ring handling (None: on for Saturn)
     overwrite: bool = False
+    stack: bool = False  # Phase 6: stack the night's SER/AVI captures first (ingest, grade, align)
+    stack_keep: str | None = None  # "25%" or a frame count; None = the stack rules
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -94,6 +96,21 @@ BUILTIN: dict[str, Preset] = {
     ),
     "measure-only": Preset(
         name="measure-only", derotate=False, description="Measure every stack, no derotation"
+    ),
+    "stack-and-derotate": Preset(
+        name="stack-and-derotate",
+        stack=True,
+        mode="mid",
+        window_min=20.0,
+        description="Captures -> stacks (raw + _conv) -> measure -> one derotated image + preview "
+        "per session",
+    ),
+    "stack-only": Preset(
+        name="stack-only",
+        stack=True,
+        measure=False,
+        derotate=False,
+        description="Stack every SER/AVI capture (replaces PIPP + AutoStakkert!3), nothing else",
     ),
 }
 

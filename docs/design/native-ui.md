@@ -1,10 +1,27 @@
-# Native macOS UI with Liquid Glass: options, recommendation, migration plan
+# Native macOS UI (SwiftUI, Liquid Glass)
 
-Status (2026-11-28): the owner chose option (b). All five tabs are ported (round 1: groundwork +
-Measure; round 2: Ephemeris, Night, Derotate, Process). See "Migration round 2" for per-tab parity
-and what is still missing. The PySide6 app is unchanged and still ships.
+Status (2026-11-30): **SwiftUI is the only UI.** The app is `AlachAstroSoft.app` (bundle id
+`pl.alach.alachastrosoft`), built by `scripts/build_native_app.sh` with the Python core embedded as
+`Contents/Resources/derot-service`. The PySide6 app (`derot-ui`, `src/derot/ui`, the Qt
+`AlachAstroSoft.app`) was retired on 2026-11-30 (owner's decision of 2026-11-29), once all five tabs
+(Night, Measure, Derotate, Process, Ephemeris) were native.
 
-## Question
+## Today
+
+- Source: `native/AlachAstroMac` (Swift package, macOS 26). Fonts: `native/AlachAstroMac/Resources/fonts`
+  (Geist, SIL OFL), copied into the bundle.
+- Core: `derot serve` (local HTTP on 127.0.0.1 + token, jobs with progress and cancel); the dev build
+  spawns `uv run derot serve` in the repo, the release build the embedded service.
+- Self-test: `DEROT_SELFTEST=1 <app>/Contents/MacOS/AlachAstroSoft <session>`; run by the build script in a
+  clean environment (empty HOME, no uv).
+- The rounds below record how the app got here, newest last.
+
+## History
+
+The sections below are the original decision record (2026-11-28) and the migration rounds. They
+compare the then-current PySide6 app with the SwiftUI prototype; the Qt app no longer exists.
+
+### Question
 
 Can AlachAstroSoft look and feel like a native macOS 26 app, with Liquid Glass?
 
@@ -13,7 +30,7 @@ close to an ordinary native Mac app, but not to Liquid Glass. The recommended pa
 shell that talks to the existing Python core through a small local service. That service also
 gives the planned browser UI its API. A prototype of that path runs today (screenshots below).
 
-## Screenshots
+### Screenshots
 
 Same session (Saturn 2026-11-08, `saturnPiPPConv`, 16 `_conv` stacks) and same frame
 (20:38:18 UT), in a 1240×780 window.
@@ -33,9 +50,9 @@ with glass button groups and a segmented tab switcher, SF Symbols, a native insp
 `.glassEffect`) over the black image stage. The same outline frame as the Qt app is drawn on
 top: limb and axes in astro teal, rings and moons in run orange.
 
-## Options
+### Options
 
-### (a) Keep PySide6 and make it feel native
+#### (a) Keep PySide6 and make it feel native
 
 - **How:** drop the custom dark QSS for the `macos` style on native widgets, use
   `QMainWindow.setUnifiedTitleAndToolBarOnMac(True)` for a unified title bar and toolbar, and put
@@ -54,7 +71,7 @@ top: limb and axes in astro teal, rings and moons in run orange.
 - **Image throughput:** best of the three. NumPy goes to `QImage` in-process with no copy or encode.
 - **Requirements:** whatever Qt 6 supports (macOS 12+), Apple Silicon or Intel.
 
-### (b) SwiftUI shell + Python core behind a local service (`derot serve`)
+#### (b) SwiftUI shell + Python core behind a local service (`derot serve`)
 
 - **How:** a SwiftUI app (macOS 26 SDK) owns all UI. It starts the Python core as a child process
   and talks JSON over HTTP on `127.0.0.1` with a per-launch random token. The core stays exactly
@@ -91,7 +108,7 @@ top: limb and axes in astro teal, rings and moons in run orange.
 - **Bonus:** the same service is the backend for the planned browser UI (`fetch` + `<canvas>`),
   and for scripting.
 
-### (c) Hybrid
+#### (c) Hybrid
 
 There are two ways to mix them:
 
@@ -105,7 +122,7 @@ There are two ways to mix them:
 
 Option (c2) is not really a third architecture. It is the rollout strategy for (b).
 
-### Comparison
+#### Comparison
 
 | | (a) Native-feeling Qt | (b) SwiftUI + service | (c) Hybrid (incremental b) |
 |---|---|---|---|
@@ -118,7 +135,7 @@ Option (c2) is not really a third architecture. It is the rollout strategy for (
 | Browser UI reuse | None | **Same API** | Same API |
 | Python core changes | None | None (adapter only) | None |
 
-## Recommendation
+### Recommendation
 
 **Option (b), rolled out incrementally as (c2).** Only (b) delivers what the owner asked for,
 real Liquid Glass and current macOS controls. It also produces the service the browser version
@@ -128,7 +145,7 @@ throughput is not a blocker at planetary frame sizes.
 Do **not** spend time on (a). It costs 1–2 weeks and the result still looks like a
 pre-Tahoe Qt app with a blurred sidebar.
 
-## Prototype (on this branch)
+### Prototype (on this branch)
 
 - `src/derot/service/api.py`: pure functions returning JSON-ready dicts: `health`,
   `session(folder)` (one row per raw/_conv pair, the same pairing and sidecar lookup as the Measure tab),
@@ -164,7 +181,7 @@ Lessons from the prototype:
 - The service child must die with the app: a stdin pipe held by the app plus `--parent-stdin`
   covers crashes too, and `applicationWillTerminate` closes it on a normal quit.
 
-## Migration round 1: groundwork + editable Measure tab (2026-11-28)
+### Migration round 1: groundwork + editable Measure tab (2026-11-28)
 
 | Dark | Light, with an unsaved edit | Auto-measure all running |
 |---|---|---|
@@ -241,7 +258,7 @@ fully coloured.
 - Swift has no XCTest target (the Command Line Tools ship no XCTest). The self-test above is the
   automated check for the Swift side.
 
-## Migration round 2: the whole app (2026-11-28)
+### Migration round 2: the whole app (2026-11-28)
 
 One commit per tab: Ephemeris `31262a8`, Night `37c5995`, Derotate `60530d4`, Process `4b71331`.
 Every tab segment is live (⌘1–⌘5). Each tab has its own store, split view, toolbar and inspector,
@@ -276,7 +293,7 @@ their behaviour is unchanged): `run_plan` → `core/batch/night.py`, `CONTROLS`/
 Derotate 13, Process 16 checks; 55 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one tab.
 `scripts/build_native_app.sh` runs all of it in a clean environment against the embedded service.
 
-### Parity by tab
+#### Parity by tab
 
 | Tab | At parity with the Qt tab | Not at parity / different |
 |---|---|---|
@@ -294,7 +311,7 @@ Derotate 13, Process 16 checks; 55 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one
 - The screenshots were captured with the window inactive, so the sidebar and accent buttons look
   dimmed.
 
-### Round 3: rolling batches + RGB alignment (2026-11-28, mirrors `main` 54f21fd)
+#### Round 3: rolling batches + RGB alignment (2026-11-28, mirrors `main` 54f21fd)
 
 ![Derotate after Save rolling, RGB edges on](img/native-derotate-rolling-dark.jpg)
 
@@ -321,7 +338,7 @@ Derotate 13, Process 16 checks; 55 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one
   card the same way as the others. `derot align-rgb` and the rolling CLI flags are CLI-only, as on
   `main`.
 
-### Round 4: Process histogram, hints, new steps (2026-11-29, follows `main` 73abd78)
+#### Round 4: Process histogram, hints, new steps (2026-11-29, follows `main` 73abd78)
 
 ![Process with Background & glow and RGB balance on, histogram panel](img/native-process-histogram-dark.jpg)
 
@@ -340,7 +357,7 @@ Derotate 13, Process 16 checks; 55 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one
 - **Self-test:** Process adds checks for 11 steps, hints, the render histogram, and the histogram
   following Show original (55 checks in all).
 
-### Can the native app replace the Qt app?
+#### Can the native app replace the Qt app?
 
 **This is the owner's decision.** It is not decided here, and nothing was renamed or removed:
 `AlachAstroSoft.app` (Qt) and `AlachAstroSoft-Native.app` both build and ship.
@@ -351,7 +368,7 @@ Derotate 13, Process 16 checks; 55 in all). `DEROT_SELFTEST_ONLY=<tab>` runs one
 - CLAUDE.md was **not** updated with this decision. It is the owner's to record, and the request
   to note it came from another agent session, not from the owner directly.
 
-## Migration plan by tab
+### Migration plan by tab
 
 Shared groundwork first (about 1 week):
 - **Service:** job API for long work. `POST /api/jobs {kind, params}` returns an id, then
@@ -387,7 +404,7 @@ Risks and mitigations:
   hardened-runtime entitlement `com.apple.security.cs.disable-library-validation` if any
   unsigned dylibs remain. Validate this when the Developer ID arrives.
 
-### Round 4: rolling without processing + animation in Process (2026-11-29)
+#### Round 4: rolling without processing + animation in Process (2026-11-29)
 
 - **Derotate → Rolling:** batch, step and *Save rolling* only; the animation picker is gone. Output: `rolling-N<n>/raw`
   and `/conv`, listed under the button with *Process & animate* (opens the folder in the Process tab) and Reveal in Finder.
@@ -397,7 +414,7 @@ Risks and mitigations:
   format, *Make animation* (job `animate`; `GET /api/process/animation` counts frames and lists animations).
 - **Zoom:** 100 % = 1 image pixel per point (macOS Actual Size); nearest-neighbour from 100 % up.
 
-### Round 5: empty start, step hand-off, recipe tabs (2026-11-29)
+#### Round 5: empty start, step hand-off, recipe tabs (2026-11-29)
 
 - **Start empty:** only a folder passed on the command line is opened; the last session is no longer restored (it was
   often the self-test's synthetic Jupiter session).
@@ -419,4 +436,9 @@ Risks and mitigations:
   manual, values that leave the image unchanged (gains 1, strengths 0, 0 iterations); reset buttons return there until
   Auto runs. Auto runs only on demand: Auto all (from an all-off start it first switches on the usual steps), a step's
   Auto box, or a built-in recipe.
+
+#### Round 6: Stack tab (2026-11-30, Phase 6d)
+Tabs are now Night, Stack, Measure, Derotate, Process, Ephemeris. The Stack tab lists a folder's SER/AVI captures,
+shows the best frame or the stack (AP grid overlay) and the quality curve, and runs Analyse / Stack as service
+jobs (`service/stack_api.py`). Finished stacks are handed to Measure (newest `stacks/AS_P<pct>`).
 

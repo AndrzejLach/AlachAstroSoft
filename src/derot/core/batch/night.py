@@ -202,6 +202,8 @@ def process_night(
     report = NightReport(
         night, preset.name, started=datetime.now(UTC).isoformat(timespec="seconds")
     )
+    if preset.stack and groups is None and not (cancel and cancel.is_set()):
+        report.notes += _stack_captures(roots, preset, say, cancel)
     if groups is None:
         groups, notes = discover(roots, preset)
         report.notes += notes
@@ -459,6 +461,47 @@ def _night_rolling(
             entry["animations"] = [str(p) for p in anims]
         except ValueError as exc:
             entry.setdefault("warnings", []).append(str(exc))
+
+
+def _stack_captures(
+    roots: list[Path], preset: Preset, say: Callable[..., None], cancel: threading.Event | None
+) -> list[str]:
+    """Phase 6: stack every SER/AVI capture under the night folder (core/stack/pipeline); the
+    stacks land in <capture folder>/stacks/AS_P<pct>/ and are then found as ordinary groups."""
+    from derot.core.stack.pipeline import StackJob, find_captures, run_many
+    from derot.core.stack.quality import GradeOptions
+
+    caps = find_captures(roots, recursive=True)
+    if not caps:
+        return ["no SER/AVI captures to stack"]
+    keep = preset.stack_keep
+    g = GradeOptions()
+    if keep:
+        if keep.endswith("%"):
+            g.keep_pct = float(keep[:-1])
+        else:
+            g.keep_frames = int(keep)
+    say(kind="step", group="captures", step="stack", n=len(caps), index=0, total=1)
+    notes = []
+    done = 0
+
+    def finished(r: Any) -> None:
+        nonlocal done
+        done += 1
+        name = Path(r.capture).name
+        text = (
+            f"{name}: {r.kept}/{r.used} frames stacked -> {Path(r.stack['raw']).name}"
+            if r.ok and r.stack
+            else f"{name}: stacking failed ({r.error})"
+        )
+        say(kind="progress", group="captures", text=text, fraction=done / len(caps))
+        notes.append(text)
+
+    run_many(
+        [StackJob(c, grade=g) for c in caps], workers=preset.workers or 4,
+        on_done=finished, cancel=cancel,
+    )  # fmt: skip
+    return notes
 
 
 def _write_report(report: NightReport) -> None:

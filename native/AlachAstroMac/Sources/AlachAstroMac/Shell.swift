@@ -1,11 +1,12 @@
 import SwiftUI
 
 enum AppTab: Int, CaseIterable, Identifiable {
-    case night, measure, derotate, process, ephemeris
+    case night, stack, measure, derotate, process, ephemeris
     var id: Int { rawValue }
     var title: String {
         switch self {
         case .night: "Night"
+        case .stack: "Stack"
         case .measure: "Measure"
         case .derotate: "Derotate"
         case .process: "Process"
@@ -22,6 +23,7 @@ final class AppModel {
     let measure: MeasureStore
     let ephemeris: EphemerisStore
     let night: NightStore
+    let stack: StackStore
     let derotate: DerotateStore
     let process: ProcessStore
 
@@ -30,6 +32,7 @@ final class AppModel {
         measure = MeasureStore(service: service)
         ephemeris = EphemerisStore(service: service)
         night = NightStore(service: service)
+        stack = StackStore(service: service)
         derotate = DerotateStore(service: service)
         process = ProcessStore(service: service)
         tab = AppTab.allCases[0]   // a new app always opens on the first tab
@@ -48,6 +51,7 @@ struct RootView: View {
         Group {
             switch app.tab {
             case .night: NightView().environment(app.night)
+            case .stack: StackView().environment(app.stack)
             case .measure: MeasureView().environment(app.measure)
             case .derotate: DerotateView().environment(app.derotate)
             case .process: ProcessView().environment(app.process)
@@ -68,7 +72,7 @@ struct TabPicker: View {
         }
         .pickerStyle(.segmented)
         .fixedSize()
-        .help("⌘1–⌘5")
+        .help("⌘1–⌘6")
     }
 }
 

@@ -97,9 +97,19 @@ def test_winjupos_outputs_skipped_and_oriented_on_their_own() -> None:
 N1127 = Path.home() / "Documents/Astrophotgraphy/2026/11-27/raw/saturnConv"
 
 
+def _have_kernels() -> bool:
+    from derot.core.ephem import kernels
+
+    try:
+        kernels.load_planetary()
+        return True
+    except kernels.KernelMissing:
+        return False
+
+
 @pytest.mark.skipif(
-    not any(N1127.glob("*.tif")) if N1127.exists() else True,
-    reason="owner's 2026-11-27 night not on this machine",
+    not (any(N1127.glob("*.tif")) if N1127.exists() else False) or not _have_kernels(),
+    reason="owner's 2026-11-27 night or the JPL kernels not on this machine",
 )
 def test_saturn_2026_11_27_orientation_is_consistent() -> None:
     """No bright moon in frame: the globe's shadow on the rings must decide, and every frame

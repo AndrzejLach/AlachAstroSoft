@@ -134,6 +134,39 @@ def atrous(a: F32, levels: int = 6) -> tuple[list[F32], F32]:
     return layers, cur
 
 
+def _edge_smooth(a: F32, level: int, sigma_r: float) -> F32:
+    """One edge-avoiding à-trous step (Dammertz et al. 2010): the B3 5x5 kernel at spacing 2^level,
+    each tap weighted by exp(-d^2 / 2 sigma_r^2) with d its difference to the centre, so light
+    is not averaged across steep edges."""
+    step = 2**level
+    pad = 2 * step
+    p = np.pad(a, pad, mode="reflect")
+    h, w = a.shape
+    acc = np.zeros_like(a, dtype=np.float32)
+    wsum = np.zeros_like(a, dtype=np.float32)
+    inv = 1.0 / (2.0 * sigma_r * sigma_r)
+    for i, ky in enumerate(_B3):
+        for j, kx in enumerate(_B3):
+            y0, x0 = pad + (i - 2) * step, pad + (j - 2) * step
+            sh = p[y0 : y0 + h, x0 : x0 + w]
+            wt = (ky * kx) * np.exp(-((sh - a) ** 2) * inv)
+            acc += wt * sh
+            wsum += wt
+    return np.asarray(acc / np.maximum(wsum, 1e-12), dtype=np.float32)
+
+
+def atrous_edge(a: F32, levels: int, sigma_r: float) -> tuple[list[F32], F32]:
+    """Edge-aware decomposition: like ``atrous`` (layers + residual sum back exactly), but steep
+    edges (differences >> sigma_r) stay in the residual instead of the detail layers - so
+    boosting the layers sharpens texture without halos along the edges."""
+    layers, cur = [], a.astype(np.float32)
+    for i in range(levels):
+        sm = _edge_smooth(cur, i, sigma_r)
+        layers.append((cur - sm).astype(np.float32))
+        cur = sm
+    return layers, cur
+
+
 def _per_channel(img: F32, fn: Any) -> F32:
     if img.ndim == 2:
         return np.asarray(fn(img), dtype=np.float32)
@@ -153,15 +186,23 @@ def layer_noise(a: F32, levels: int = 6, region: NDArray[Any] | None = None) -> 
 
 
 def wavelet_sharpen(
-    img: F32, gains: list[float], thresholds: list[float] | None = None, mask: F32 | None = None
+    img: F32,
+    gains: list[float],
+    thresholds: list[float] | None = None,
+    mask: F32 | None = None,
+    luminance: bool = False,
+    edge_sigma: float = 0.0,
 ) -> F32:
     """Multiply each detail layer by its gain after soft-thresholding at k x its noise level.
-    Gains of 1 leave the image unchanged; mask (0..1) limits the effect to the planet."""
+    Gains of 1 leave the image unchanged; mask (0..1) limits the effect to the planet.
+    ``luminance``: sharpen the brightness only and add the same change to every channel (colour
+    is not sharpened: no colour fringes, no boosted colour noise). ``edge_sigma`` > 0: edge-aware
+    layers (``atrous_edge``) with that edge contrast (absolute, in image units)."""
     n = len(gains)
     thr = thresholds or [0.0] * n
 
     def one(a: F32) -> F32:
-        layers, res = atrous(a, n)
+        layers, res = atrous_edge(a, n, edge_sigma) if edge_sigma > 0 else atrous(a, n)
         noise = layer_noise(a, n)
         out = res.copy()
         for i, d in enumerate(layers):
@@ -171,11 +212,20 @@ def wavelet_sharpen(
             out += gains[i] * d
         return out.astype(np.float32)
 
-    sharp = _per_channel(img, one)
+    if luminance and img.ndim == 3:
+        y = luminance_of(img)
+        sharp = img + (one(y) - y)[..., None]
+    else:
+        sharp = _per_channel(img, one)
     if mask is not None:
         mm = mask[..., None] if img.ndim == 3 else mask
         sharp = img + (sharp - img) * mm
     return sharp.astype(np.float32)
+
+
+def luminance_of(img: F32) -> F32:
+    """Rec. 601 brightness (the same weights as the denoise brightness/colour split)."""
+    return np.asarray(img @ np.array([0.299, 0.587, 0.114], np.float32), dtype=np.float32)
 
 
 def denoise(img: F32, strength: float, levels: int = 3, mask: F32 | None = None) -> F32:

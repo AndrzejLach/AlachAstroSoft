@@ -37,31 +37,38 @@ def pair_jobs(
     return jobs, bad
 
 
-def raw_measurement(conv_m: Measurement, raw: Path, conv: Path) -> Measurement:
-    m = copy.deepcopy(conv_m)
-    m.image = raw.name
-    m.measured_on = conv.name
-    m.pair = conv.name
+def twin_measurement(measured_m: Measurement, twin: Path, measured: Path) -> Measurement:
+    """The measurement copied to the other file of a pair (it records where it was measured)."""
+    m = copy.deepcopy(measured_m)
+    m.image = twin.name
+    m.measured_on = measured.name
+    m.pair = measured.name
     return m
 
 
+def raw_measurement(conv_m: Measurement, raw: Path, conv: Path) -> Measurement:
+    return twin_measurement(conv_m, raw, conv)
+
+
 def transfer_to_raw(res: SessionResult, pairs: list[StackPair]) -> list[str]:
-    """Add a measurement for every raw stack whose sharpened twin was measured (in place).
+    """Add a measurement for the twin of every measured file of a pair (in place): normally the
+    raw stack gets its sharpened twin's; with [pairing] measure = "raw" the other way round.
     Returns notes about time mismatches."""
     notes = []
     for pr in pairs:
-        if not pr.paired or pr.conv not in res.measurements:
+        twin = pr.twin
+        if twin is None or pr.measure_path not in res.measurements:
             continue
         assert pr.raw is not None and pr.conv is not None
-        cm = res.measurements[pr.conv]
-        cm.pair = pr.raw.name
+        cm = res.measurements[pr.measure_path]
+        cm.pair = twin.name
         cm.measured_on = None
         dt = float((capture_time(pr.conv).time - capture_time(pr.raw).time).sec)
         if abs(dt) > TIME_TOLERANCE_S:
             cm.needs_review = True
             cm.fit["time_mismatch_s"] = round(dt, 2)
             notes.append(f"{pr.raw.name}: its sharpened twin's time differs by {dt:+.1f} s")
-        res.measurements[pr.raw] = raw_measurement(cm, pr.raw, pr.conv)
+        res.measurements[twin] = twin_measurement(cm, twin, pr.measure_path)
     return notes
 
 
@@ -88,8 +95,8 @@ def save_pair(m: Measurement, pr: StackPair) -> None:
     from derot.core.measure.model import save_sidecar
 
     save_sidecar(m, pr.measure_path)
-    if pr.paired:
-        assert pr.raw is not None and pr.conv is not None
-        m.pair = pr.raw.name
-        save_sidecar(m, pr.conv)
-        save_sidecar(raw_measurement(m, pr.raw, pr.conv), pr.raw)
+    twin = pr.twin
+    if twin is not None:
+        m.pair = twin.name
+        save_sidecar(m, pr.measure_path)
+        save_sidecar(twin_measurement(m, twin, pr.measure_path), twin)

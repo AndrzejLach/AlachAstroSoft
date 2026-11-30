@@ -16,7 +16,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>AlachAstroSoft</string>
   <key>CFBundleDisplayName</key><string>AlachAstroSoft</string>
-  <key>CFBundleIdentifier</key><string>pl.alach.alachastrosoft.native-prototype</string>
+  <key>CFBundleIdentifier</key><string>pl.alach.alachastrosoft.dev</string>
   <key>CFBundleExecutable</key><string>AlachAstroMac</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1</string>
