@@ -83,6 +83,9 @@ class MeasureOptions:
     min_radius_px: float = 20.0
     saturation_warn: float = 0.002
     faint_warn: float = 0.12
+    # screen capture of a capture program's preview: pixel levels are its display stretch and
+    # the frame is a window (or a region of it), so level and off-axis warnings do not apply
+    display: bool = False
 
 
 def luma(data: NDArray[Any], bayer: bool = False) -> NDArray[np.float32]:
@@ -333,7 +336,9 @@ def _measure(data: NDArray[Any], bayer: bool, opts: MeasureOptions, out: Reading
         or out.cx + out.radius > w - 2 or out.cy + out.radius > h - 2
     ):  # fmt: skip
         warn.append("The star touches the frame edge: centre it.")
-    if out.saturated > opts.saturation_warn:
+    if opts.display:
+        pass
+    elif out.saturated > opts.saturation_warn:
         warn.append(f"Saturated ({out.saturated:.1%} of the disc): shorten the exposure.")
     elif math.isfinite(out.peak_level) and out.peak_level < opts.faint_warn:
         warn.append(f"Faint (peak {out.peak_level:.0%} of full scale): raise exposure or gain.")
@@ -341,7 +346,7 @@ def _measure(data: NDArray[Any], bayer: bool, opts: MeasureOptions, out: Reading
         warn.append(f"Noisy (S/N {out.snr:.0f}): raise exposure or gain.")
     if depth > 0.45:
         warn.append("The shadow is washed out: defocus more.")
-    if out.star_offset > opts.off_axis_warn:
+    if out.star_offset > opts.off_axis_warn and not opts.display:
         warn.append(
             f"Star {out.star_offset:.0%} off the frame centre: centre it "
             "(off-axis coma looks like miscollimation)."

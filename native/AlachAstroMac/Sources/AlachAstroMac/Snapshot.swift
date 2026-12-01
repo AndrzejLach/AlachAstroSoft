@@ -5,6 +5,7 @@ import ScreenCaptureKit
 ///   DEROT_SNAPSHOT=out.png [DEROT_SNAPSHOT_SIZE=1320x820] [DEROT_SNAPSHOT_DARK=1|0] [DEROT_SNAPSHOT_DELAY=8]
 ///   [DEROT_SNAPSHOT_TAB=night|measure|derotate|process|ephemeris] [DEROT_SNAPSHOT_ROW=n] (select frame n) [DEROT_SNAPSHOT_EDIT=1] (nudge the outline: unsaved state)
 ///   [DEROT_SNAPSHOT_JOB=1] (start Auto-measure all: progress HUD; writes sidecars)
+///   Collimate: [DEROT_SNAPSHOT_RUN=1] (probes) [DEROT_SNAPSHOT_NV=1] [DEROT_SNAPSHOT_LIVE=<app>] (capture that app's window)
 /// Captures this app's own window with ScreenCaptureKit (`SCShareableContent.currentProcess`,
 /// which needs no Screen Recording permission), so Liquid Glass renders exactly as on screen,
 /// then quits. `cacheDisplay` cannot be used: it does not render glass/backdrop layers.

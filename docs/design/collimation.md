@@ -34,11 +34,22 @@ Feel-tuned simulator constants are not a ray trace; the real-rig path uses no co
 | # | Source | Status |
 |---|---|---|
 | 7a | Watched folder (ASICap / FireCapture snapshots, short AVI/SER), simulator | built |
-| 7b | ScreenCaptureKit on the ASICap preview window | planned |
+| 7b | ScreenCaptureKit on the ASICap preview window (region, follow star) | built |
 | 7c | ZWO ASI SDK direct (only when ASICap is closed) | optional |
 
 Owner's choice: keep ASICap open (manual exposure/gain, histogram peak ~50-70 %, star centred,
 donut radius ~100-200 px, one side of focus for the whole session).
+
+## Live window (7b)
+
+ScreenCaptureKit streams the chosen window (5 fps, BGRA). Each frame is turned into 8-bit grey in
+the app (only the selected region, binned to at most 900 px) and pushed as base64 JSON to
+`/api/collimate/push`; a frame is dropped while the previous one is being measured. The stage shows
+exactly the pushed frame, so a rectangle dragged on it maps back to a normalised window region.
+"Follow the star" re-centres the region when the star drifts more than 12 % from its centre.
+Display levels are the capture program's stretch and the window is not the sensor, so saturation,
+faint and off-axis warnings are off for this source (`MeasureOptions.display`). Needs the Screen
+Recording permission (ad-hoc signed builds may be asked again after a rebuild).
 
 ## Service
 

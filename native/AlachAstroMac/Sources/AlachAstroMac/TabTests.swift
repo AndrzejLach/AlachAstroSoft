@@ -263,11 +263,57 @@ extension TabTests {
         let n = c.state?.segments.count ?? 0
         await c.post("undo")
         check(c.state?.segments.count == n - 1, "collimate: undo last turn")
+        await liveStream(c)
         app.nightVision = true
         check(app.nightVision, "collimate: night vision on")
         app.nightVision = false
         await c.close()
         check(c.state?.running == false, "collimate: stopped")
+    }
+}
+
+extension TabTests {
+    /// A fake capture-program window: grey UI, bright buttons and text, and a defocused star with the
+    /// shadow 15 % right of centre.
+    static func fakeWindow(width: Int = 900, height: Int = 600) -> CGImage? {
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        ctx.setFillColor(CGColor(gray: 0.18, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.setFillColor(CGColor(gray: 0.02, alpha: 1)); ctx.fill(CGRect(x: 180, y: 0, width: width - 180, height: height - 40))
+        ctx.setFillColor(CGColor(gray: 0.95, alpha: 1))
+        for k in 0..<8 { ctx.fill(CGRect(x: 14, y: 40 + k * 60, width: 150, height: 14)) }   // labels
+        ctx.fill(CGRect(x: 200, y: height - 30, width: 300, height: 18))                       // title text
+        let c = CGPoint(x: 560, y: 300), r = 110.0
+        ctx.setFillColor(CGColor(gray: 0.85, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+        ctx.setFillColor(CGColor(gray: 0.02, alpha: 1))
+        let hr = 0.35 * r, hx = c.x + 0.15 * r
+        ctx.fillEllipse(in: CGRect(x: hx - hr, y: c.y - hr, width: 2 * hr, height: 2 * hr))
+        return ctx.makeImage()
+    }
+
+    /// The live-window path without a real window: same grey conversion, push, region crop.
+    static func liveStream(_ c: CollimateStore) async {
+        guard let img = fakeWindow() else { check(false, "collimate live: fake window"); return }
+        await c.openStream()
+        check(c.state?.source == "stream" && c.state?.running == true, "collimate live: stream session open")
+        for _ in 0..<4 { if let f = greyFrame(img, region: nil) { await c.push(f, name: "FakeCap") } }
+        await SelfTest.waitFor(10) { (c.state?.current?.n ?? 0) >= 4 && c.image != nil }
+        let off = c.state?.current?.offX ?? 0
+        check(abs(off - 0.15) < 0.01 && c.state?.last?.ok == true,
+              "collimate live: whole-window frames measured past the UI clutter (\(String(format: "%.3f", off)))")
+        c.region = CGRect(x: 0.4, y: 0.2, width: 0.45, height: 0.6)
+        if let f = greyFrame(img, region: c.region) {
+            check(f.width == 405 && f.height == 360, "collimate live: region crop \(f.width) × \(f.height)")
+            for _ in 0..<3 { await c.push(f, name: "FakeCap") }
+        }
+        await SelfTest.waitFor(10) { (c.state?.last?.width ?? 0) == 405 }
+        check(abs((c.state?.last?.offX ?? 0) - 0.15) < 0.01, "collimate live: region frames keep the offset")
+        let big = greyFrame(img, region: nil).map { ($0.width, $0.height) }
+        check(big.map { $0.0 <= 900 && $0.1 <= 900 } ?? false, "collimate live: frames binned to ≤ 900 px")
+        c.region = nil
+        await c.close()
     }
 }
 
@@ -328,6 +374,16 @@ extension TabTests {
                 }
             }
             app.nightVision = env["DEROT_SNAPSHOT_NV"] == "1"
+            if let appName = env["DEROT_SNAPSHOT_LIVE"] {   // dev check: capture a real window
+                await c.chooseWindow()
+                if let w = c.windows.first(where: { $0.app.localizedCaseInsensitiveContains(appName) }) {
+                    c.showWindowPicker = false
+                    await c.startLive(w)
+                    print("live: capturing \(w.label)"); fflush(stdout)
+                } else {
+                    print("live: no window for \(appName) (permission: \(!c.needsPermission))"); fflush(stdout)
+                }
+            }
         default: break
         }
     }

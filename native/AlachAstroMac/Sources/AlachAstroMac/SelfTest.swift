@@ -25,7 +25,7 @@ import AppKit
                     await test(app, s.folder ?? "")
                 }
                 print(ok ? "SELFTEST OK" : "SELFTEST FAILED"); fflush(stdout)
-                NSApp.terminate(nil)
+                quit()
             }
             return
         }
@@ -96,7 +96,14 @@ import AppKit
                 await test(app, folder)
             }
             print(ok ? "SELFTEST OK" : "SELFTEST FAILED"); fflush(stdout)
-            NSApp.terminate(nil)
+            quit()
         }
+    }
+
+    /// Terminate; in the clean-env release run AppKit sometimes drops a terminate requested from
+    /// a task (the app then idles and the build waits forever), so exit after a grace period.
+    static func quit() {
+        NSApp.terminate(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { exit(ok ? 0 : 1) }
     }
 }

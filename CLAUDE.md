@@ -191,7 +191,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [ ] Phase 7 — Collimation helper (GSO 8" CC primary): design docs/design/collimation.md
   - [x] 7a (2026-12-01): measure + learned response + advice, watched folder + simulator, Collimate tab, night vision;
     synthetic offsets within 0.5 % of R, 40/40 simulated rigs collimated (docs/validation/phase-7.md). Real frames still to test
-  - [ ] 7b ScreenCaptureKit live source (ASICap preview window)
+  - [x] 7b (2026-12-01): live window via ScreenCaptureKit (region, follow star), `/api/collimate/push`; self-test on a fake
+    capture window; a real-window run still needs the Screen Recording permission
   - [ ] 7c Direct ZWO ASI SDK (optional: the owner keeps ASICap open)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
@@ -361,3 +362,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   ScreenCaptureKit (7b); direct ZWO SDK is optional. Night vision = CIColorMatrix on the window frame view (covers
   toolbar and glass; a SwiftUI colorMultiply on the root broke the window layout). The service must never emit NaN
   in JSON (Swift's decoder rejects it): send null.
+- 2026-12-01: Phase 7b: the app (not the Python service) captures the window, because only native code can use
+  ScreenCaptureKit; frames go to the service as base64 8-bit grey in JSON (the service keeps JSON-only bodies), one in
+  flight at a time. Regions are stored normalised to the window so they survive the stage showing a crop.
+

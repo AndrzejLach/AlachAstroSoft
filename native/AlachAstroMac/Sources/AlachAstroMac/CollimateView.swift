@@ -1,5 +1,6 @@
 import AppKit
 import Charts
+import ScreenCaptureKit
 import SwiftUI
 
 // MARK: - model (mirrors derot.service.collimate_api, snake case converted)
@@ -95,6 +96,17 @@ final class CollimateStore {
     var manualScrew = 0
     var manualSixteenths = 2
     var manualClockwise = true
+    // live capture of another app's window (7b)
+    var windows: [CaptureWindow] = []
+    var showWindowPicker = false
+    var needsPermission = false
+    var liveWindow: CaptureWindow?
+    var regionMode = false
+    var followStar = true
+    /// Normalised (0...1) rectangle of the window that is measured; nil = whole window.
+    var region: CGRect? { didSet { streamer?.region = region } }
+    private var streamer: WindowStreamer?
+    private var scWindows: [CGWindowID: SCWindow] = [:]
     private var poller: Task<Void, Never>?
     private var shownSeq = -1
     private var fitted = false
@@ -116,6 +128,7 @@ final class CollimateStore {
     }
 
     private func open(_ body: [String: JSONValue]) async {
+        if body["source"]?.string != "stream" { await stopLive() }
         do {
             image = nil; shownSeq = -1; fitted = false
             state = try await service.postJSON("api/collimate/open", body)
@@ -124,6 +137,7 @@ final class CollimateStore {
     }
 
     func close() async {
+        await stopLive()
         poller?.cancel(); poller = nil
         _ = try? await service.postData("api/collimate/close", [:])
         await refresh()
@@ -143,6 +157,7 @@ final class CollimateStore {
         do {
             let s: CollState = try await service.getJSON("api/collimate/state")
             state = s
+            if let r = s.last { follow(r) }
             if s.seq != shownSeq, s.seq > 0 {
                 shownSeq = s.seq
                 let data = try await service.getData("api/collimate/frame")
@@ -194,6 +209,90 @@ final class CollimateStore {
     func setOption(_ key: String, _ value: Double) async { await post("options", [key: .number(value)]) }
 
     func analyse(_ path: String) async { await post("analyse", ["path": .string(path)]) }
+
+    // MARK: live window (7b)
+
+    var isLive: Bool { streamer != nil }
+
+    /// List windows to capture; asks for Screen Recording the first time.
+    func chooseWindow() async {
+        if !ScreenAccess.granted { ScreenAccess.request() }
+        do {
+            let (list, byID) = try await capturableWindows()
+            windows = list; scWindows = byID
+            needsPermission = false
+        } catch {
+            windows = []; needsPermission = true
+        }
+        showWindowPicker = true
+    }
+
+    func startLive(_ w: CaptureWindow, logFolder: String? = nil) async {
+        guard let sc = scWindows[w.id] else { error = "That window is gone: list the windows again."; return }
+        var body: [String: JSONValue] = ["source": .string("stream")]
+        if let f = logFolder { body["folder"] = .string(f) }
+        await open(body)
+        guard state?.source == "stream" else { return }
+        let s = makeStreamer(name: w.app)
+        s.region = region
+        do {
+            try await s.start(window: sc)
+            streamer = s; liveWindow = w
+        } catch {
+            self.error = "Cannot capture \(w.label): \(error.localizedDescription)"
+            await close()
+        }
+    }
+
+    /// Opens a stream session fed by `push(_:)` only (self-test, stills).
+    func openStream() async { await open(["source": .string("stream")]) }
+
+    func push(_ f: GreyFrame, name: String = "live") async {
+        _ = try? await service.postData("api/collimate/push", [
+            "width": .number(Double(f.width)), "height": .number(Double(f.height)),
+            "data": .string(f.data.base64EncodedString()), "name": .string(name)])
+    }
+
+    private func makeStreamer(name: String) -> WindowStreamer {
+        let service = self.service
+        return WindowStreamer(send: { f in
+            _ = try? await service.postData("api/collimate/push", [
+                "width": .number(Double(f.width)), "height": .number(Double(f.height)),
+                "data": .string(f.data.base64EncodedString()), "name": .string(name)])
+        }, failed: { [weak self] msg in
+            Task { @MainActor in self?.error = msg; await self?.stopLive() }
+        })
+    }
+
+    func stopLive() async {
+        guard let s = streamer else { return }
+        streamer = nil; liveWindow = nil; regionMode = false
+        await s.stop()
+    }
+
+    /// A rectangle dragged on the stage (image px of the frame shown) becomes the measured region.
+    func setRegion(from a: CGPoint, to b: CGPoint) {
+        guard imageSize.width > 0 else { return }
+        let cur = region ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        let r = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+        guard r.width > 12, r.height > 12 else { return }
+        region = CGRect(x: cur.minX + r.minX / imageSize.width * cur.width,
+                        y: cur.minY + r.minY / imageSize.height * cur.height,
+                        width: r.width / imageSize.width * cur.width,
+                        height: r.height / imageSize.height * cur.height)
+        regionMode = false
+    }
+
+    /// Keep the region centred on the star as it drifts with each turn.
+    private func follow(_ r: CollReading) {
+        guard followStar, isLive, let reg = region, r.ok, r.width > 0 else { return }
+        let fx = r.cx / Double(r.width), fy = r.cy / Double(r.height)
+        guard abs(fx - 0.5) > 0.12 || abs(fy - 0.5) > 0.12 else { return }
+        var n = reg.offsetBy(dx: (fx - 0.5) * reg.width, dy: (fy - 0.5) * reg.height)
+        n.origin.x = min(max(n.minX, 0), 1 - n.width)
+        n.origin.y = min(max(n.minY, 0), 1 - n.height)
+        region = n
+    }
 }
 
 // MARK: - view
@@ -209,18 +308,21 @@ struct CollimateView: View {
         } detail: {
             VStack(spacing: 0) {
                 ImageStage(image: store.image, pixelSize: store.imageSize, camera: store.camera, fitRect: store.donutRect) { cam in
-                    if let r = store.state?.last, r.ok { DonutOverlay(r: r, camera: cam) }
+                    if let r = store.state?.last, r.ok, !store.regionMode { DonutOverlay(r: r, camera: cam) }
                 }
+                .overlay { if store.regionMode { RegionDragLayer() } }
                 .overlay {
                     if store.state == nil || (store.image == nil && !store.isOpen) {
                         ContentUnavailableView {
                             Label("Collimate", systemImage: "scope")
                         } description: {
-                            Text("Watch the folder ASICap saves snapshots to (defocused star, star centred), or practise on the simulator.")
+                            Text("Read ASICap's preview window live, watch the folder it saves snapshots to, or practise on the simulator. Defocus a bright star and centre it.")
                         } actions: {
                             HStack {
-                                Button("Watch folder…") { if let d = chooseFolder(prompt: "Watch") { Task { await store.openFolder(d) } } }
+                                Button("Live window…") { Task { await store.chooseWindow() } }
                                     .buttonStyle(.glassProminent)
+                                Button("Watch folder…") { if let d = chooseFolder(prompt: "Watch") { Task { await store.openFolder(d) } } }
+                                    .buttonStyle(.glass)
                                 Button("Simulator") { Task { await store.openSimulator() } }.buttonStyle(.glass)
                             }
                         }
@@ -261,10 +363,17 @@ struct CollimateView: View {
                 CollimateInspector().inspectorColumnWidth(min: 300, ideal: 340, max: 440)
             }
         }
+        .sheet(isPresented: Binding(get: { store.showWindowPicker }, set: { store.showWindowPicker = $0 })) {
+            WindowPickerSheet().environment(store)
+        }
         .navigationTitle("Collimate")
         .navigationSubtitle(subtitle)
         .toolbar {
-            ToolbarItem(placement: .navigation) {
+            ToolbarItemGroup(placement: .navigation) {
+                Button { Task { await store.chooseWindow() } } label: {
+                    Label("Live window", systemImage: "macwindow.badge.plus")
+                }
+                .help("Read the capture program's preview window live (ASICap keeps the camera)")
                 Button { if let d = chooseFolder(prompt: "Watch") { Task { await store.openFolder(d) } } } label: {
                     Label("Watch folder", systemImage: "folder.badge.gearshape")
                 }
@@ -297,6 +406,7 @@ struct CollimateView: View {
     private var subtitle: String {
         guard let s = store.state, !s.source.isEmpty else { return "" }
         if s.source == "simulator" { return "Simulator" }
+        if s.source == "stream" { return store.liveWindow.map { "Live · \($0.app)" } ?? "Live" }
         return s.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
     }
 }
@@ -392,8 +502,11 @@ struct CollimateSidebar: View {
         List {
             if let s = store.state, !s.source.isEmpty {
                 Section("Source") {
-                    Label(s.source == "simulator" ? "Simulator (hidden rig)" : (s.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""),
-                          systemImage: s.source == "simulator" ? "cube.transparent" : "folder")
+                    Label(s.source == "simulator" ? "Simulator (hidden rig)"
+                          : s.source == "stream" ? (store.liveWindow?.label ?? "Live window")
+                          : (s.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""),
+                          systemImage: s.source == "simulator" ? "cube.transparent" : s.source == "stream" ? "macwindow" : "folder")
+                        .lineLimit(2)
                     LabeledContent("Frames") { Text("\(s.seq)").monospacedDigit() }
                     if s.source == "folder" { LabeledContent("Files") { Text("\(s.files)").monospacedDigit() } }
                     if !s.frameName.isEmpty { Text(s.frameName).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
@@ -451,6 +564,27 @@ struct CollimateInspector: View {
         @Bindable var store = store
         Form {
             if let s = store.state, !s.source.isEmpty {
+                if s.source == "stream" {
+                    Section("Live window") {
+                        if let w = store.liveWindow {
+                            Text(w.label).font(.callout).lineLimit(2)
+                        }
+                        HStack {
+                            Button(store.regionMode ? "Drag on the image…" : "Select region") {
+                                if store.regionMode { store.regionMode = false } else { store.regionMode = true }
+                            }
+                            .help("Drag a rectangle around the star on the image: only that part of the window is measured (keeps the capture program's buttons and text out)")
+                            Button("Whole window") { store.region = nil; store.regionMode = false }
+                                .disabled(store.region == nil)
+                        }
+                        Toggle("Follow the star", isOn: $store.followStar)
+                            .help("Move the region with the star as it drifts after each turn")
+                        Text("Set the capture program's preview to a fixed zoom with no auto-stretch; keep exposure and gain on manual.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("Stop live capture", systemImage: "stop.circle") { Task { await store.close() } }
+                            .disabled(!store.isLive)
+                    }
+                }
                 Section("Advice") {
                     CellDiagram(advice: s.advice).frame(height: 190).frame(maxWidth: .infinity)
                     if let a = s.advice {
@@ -593,4 +727,89 @@ struct CellDiagram: View {
 
 extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+/// Pick the capture program's window (Screen Recording permission is needed once).
+struct WindowPickerSheet: View {
+    @Environment(CollimateStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var pick: CGWindowID?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Live window").font(Theme.brand(18, .semibold))
+            if store.needsPermission {
+                Label("AlachAstroSoft needs Screen Recording permission to read another app's window.", systemImage: "lock.shield")
+                Text("Allow it in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen AlachAstroSoft. Rebuilt test versions may ask again.")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Button("Open Privacy Settings") { ScreenAccess.openSettings() }
+                    Spacer()
+                    Button("Try again") { Task { await store.chooseWindow() } }
+                }
+            } else if store.windows.isEmpty {
+                Text("No windows found. Open ASICap with its preview showing, then try again.").foregroundStyle(.secondary)
+                Button("Try again") { Task { await store.chooseWindow() } }
+            } else {
+                Text("Choose the capture program's preview window. It keeps the camera; this app reads the picture a few times a second.")
+                    .font(.callout).foregroundStyle(.secondary)
+                List(store.windows, selection: $pick) { w in
+                    HStack {
+                        Image(systemName: w.preferred ? "camera.aperture" : "macwindow").foregroundStyle(w.preferred ? Theme.astro : .secondary)
+                        VStack(alignment: .leading) {
+                            Text(w.app).font(.callout.weight(.medium))
+                            if !w.title.isEmpty { Text(w.title).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        }
+                        Spacer()
+                        Text("\(Int(w.size.width)) × \(Int(w.size.height))").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    .tag(w.id)
+                }
+                .frame(minHeight: 220)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Start") {
+                    if let id = pick, let w = store.windows.first(where: { $0.id == id }) {
+                        dismiss()
+                        Task { await store.startLive(w) }
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(pick == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .onAppear { pick = store.windows.first(where: \.preferred)?.id }
+    }
+}
+
+/// Drag a rectangle on the stage to choose the measured region of the live window.
+struct RegionDragLayer: View {
+    @Environment(CollimateStore.self) private var store
+    @State private var start: CGPoint?
+    @State private var end: CGPoint?
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.25)
+            if let a = start, let b = end {
+                Rectangle()
+                    .path(in: CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)))
+                    .stroke(Theme.runOnPlate, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            }
+            Text("Drag around the star").font(.callout).padding(8).glassEffect(.regular, in: .capsule)
+                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 60)
+        }
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 3)
+            .onChanged { v in start = v.startLocation; end = v.location }
+            .onEnded { v in
+                let a = store.camera.toImage(v.startLocation), b = store.camera.toImage(v.location)
+                store.setRegion(from: a, to: b)
+                start = nil; end = nil
+            })
+    }
 }

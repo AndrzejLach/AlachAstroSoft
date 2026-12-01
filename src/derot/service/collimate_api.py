@@ -12,10 +12,14 @@ watched folder (snapshots from ASICap / FireCapture) or by the simulator (practi
     POST /api/collimate/reset    start over (same source)
     POST /api/collimate/options  {window?, min_readings?, tolerance?, probe_sixteenths?}
     POST /api/collimate/analyse  {path}: measure one file now
+    POST /api/collimate/push     {width, height, data: base64 8-bit grey, name?}: one live frame
+                                 (source "stream": the app captures the ASICap window, 7b)
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import threading
 import time
 from pathlib import Path
@@ -25,7 +29,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from derot.core.collimate.measure import Reading, luma, measure
+from derot.core.collimate.measure import MeasureOptions, Reading, luma, measure
 from derot.core.collimate.session import CollimationSession, SessionOptions
 from derot.core.collimate.sources import FolderWatcher, read_frames
 from derot.core.collimate.synth import Rig, random_rig
@@ -52,6 +56,7 @@ class Controller:
         self._saved = 0.0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._live = False  # a pushed (stream) source is open
 
     # --- lifecycle ----------------------------------------------------------------------------
 
@@ -77,6 +82,14 @@ class Controller:
                     d, include_existing=bool(body.get("include_existing", False))
                 )
                 target = self._watch
+            elif src == "stream":
+                self.source, self.folder, self.rig = "stream", None, None
+                d = Path(str(body.get("folder") or "")).expanduser() if body.get("folder") else None
+                if d is not None and d.is_dir():
+                    self.folder = d  # where the session log goes
+                self._stop = threading.Event()
+                self._live = True
+                return self.state()
             else:
                 raise ApiError(400, f"unknown source {src!r}")
             self._stop = threading.Event()
@@ -86,6 +99,7 @@ class Controller:
         return self.state()
 
     def close(self) -> dict[str, Any]:
+        self._live = False
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=3)
@@ -123,6 +137,25 @@ class Controller:
             r.time, r.source = t, f"simulator #{rig.frame_no}"
             self._add(r, data, False, r.source)
             stop.wait(SIM_FRAME_S)
+
+    def push(self, body: dict[str, Any]) -> dict[str, Any]:
+        """One frame from the app's live capture: 8-bit grey, row-major, base64."""
+        if self.source != "stream" or not self._live:
+            raise ApiError(409, "no live source open")
+        w, h = int(body["width"]), int(body["height"])
+        try:
+            raw = base64.b64decode(str(body["data"]), validate=True)
+        except (binascii.Error, ValueError) as e:
+            raise ApiError(400, f"bad frame data: {e}") from e
+        if w <= 0 or h <= 0 or len(raw) != w * h:
+            raise ApiError(400, f"frame is {len(raw)} bytes, expected {w} x {h}")
+        data = np.frombuffer(raw, np.uint8).reshape(h, w).copy()
+        r = measure(data, opts=MeasureOptions(display=True))
+        name = str(body.get("name") or "live")
+        r.time, r.source = time.time(), name
+        self._add(r, data, False, name)
+        with self.lock:
+            return {"seq": self.seq, "ok": r.ok, "error": r.error}
 
     def analyse_file(self, f: Path) -> int:
         n = 0
@@ -191,7 +224,7 @@ class Controller:
             st = self.session.state()
             st.update(
                 source=self.source, folder=str(self.folder) if self.folder else None,
-                running=self._thread is not None and self._thread.is_alive(),
+                running=self._live or (self._thread is not None and self._thread.is_alive()),
                 seq=self.seq, frame_name=self.frame_name, files=self.files, errors=self.errors,
                 log=str(self.log) if self.log else None,
             )  # fmt: skip
@@ -254,6 +287,8 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return c.reset()
     if path == "/api/collimate/options":
         return c.options(body)
+    if path == "/api/collimate/push":
+        return c.push(body)
     if path == "/api/collimate/analyse":
         f = Path(str(body["path"])).expanduser()
         if not f.is_file():

@@ -329,3 +329,25 @@ def test_cli_analyse(tmp_path: Path) -> None:
     res = CliRunner().invoke(app, ["collimate", "analyse", str(tmp_path)])
     assert res.exit_code == 0, res.output
     assert "offset  10.0% up" in res.output and "Average of 1 frames" in res.output
+
+
+def test_service_stream_push(http: Any, tmp_path: Path) -> None:
+    import base64
+    import urllib.error
+
+    st = http("open", {"source": "stream", "folder": str(tmp_path)})
+    assert st["source"] == "stream" and st["running"]
+    g16 = render_donut(DonutSpec(off_x=-0.1, off_y=0.05, cx=170, cy=330, peak=90000))
+    g8 = (np.clip(g16, 0, 65535) / 257).astype(np.uint8)  # a stretched, clipped display
+    for _ in range(3):
+        r = http("push", {"width": 640, "height": 480, "name": "ASICap",
+                          "data": base64.b64encode(g8.tobytes()).decode()})  # fmt: skip
+        assert r["ok"], r
+    st = http("state")
+    assert st["current"]["n"] == 3 and abs(st["current"]["off_x"] + 0.1) < 0.006
+    assert not st["warnings"]  # display levels and window position are not judged
+    with pytest.raises(urllib.error.HTTPError) as e:
+        http("push", {"width": 10, "height": 10, "data": "AAAA"})
+    assert e.value.code == 400
+    http("close", {})
+    assert list((tmp_path / "collimation").glob("*.collimate.json"))

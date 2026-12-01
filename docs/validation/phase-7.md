@@ -37,6 +37,19 @@ and that empty / in-focus / unresolved frames say why. 11-28 ms per frame.
   snapshots into a watched folder; the session log (`<folder>/collimation/*.collimate.json`) keeps
   every reading and turn for review.
 
-## Not done (later phases)
+# Phase 7b - live window (ScreenCaptureKit), 2026-12-01
 
-7b ScreenCaptureKit live source (ASICap preview window), 7c direct ZWO SDK.
+- Collimate tab → Live window…: lists other apps' windows (ASICap, ASIStudio, FireCapture, SharpCap
+  first), streams the chosen one at 5 fps; Select region (drag around the star), Whole window,
+  Follow the star.
+- Service: source `stream`, `POST /api/collimate/push` (8-bit grey, base64); readings skip the
+  display-level and off-axis warnings.
+- Tests: `test_service_stream_push` (a clipped 8-bit display of a donut: offset within 0.6 % of R,
+  no level warnings). App self-test, through the same grey conversion as the stream: a fake
+  capture-program window with bright labels and title text around the star measures 15.0 %
+  (truth 15 %) on the whole window and on a region crop; frames are binned to at most 900 px.
+- Not yet run against a real window: the dev build has no Screen Recording permission yet.
+
+## Not done
+
+7c direct ZWO SDK (optional: the owner keeps ASICap open).
