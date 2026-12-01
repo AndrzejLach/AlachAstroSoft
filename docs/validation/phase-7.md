@@ -48,7 +48,10 @@ and that empty / in-focus / unresolved frames say why. 11-28 ms per frame.
   no level warnings). App self-test, through the same grey conversion as the stream: a fake
   capture-program window with bright labels and title text around the star measures 15.0 %
   (truth 15 %) on the whole window and on a region crop; frames are binned to at most 900 px.
-- Not yet run against a real window: the dev build has no Screen Recording permission yet.
+- Real window (2026-12-01, release build, Screen Recording allowed): a synthetic donut (truth
+  -12 %, +8 % = 14.42 % down-left, radius 150 px) open in Preview ("Podgląd") captured as a whole
+  window, toolbar included: 110 frames in ~25 s (~4.4 fps), **14.4 % down-left**, ±0.0 % (still
+  image). Screenshot: out/compare/collimate-live.png. Still to do: ASICap with a real star.
 
 ## Not done
 

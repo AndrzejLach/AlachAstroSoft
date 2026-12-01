@@ -192,7 +192,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - [x] 7a (2026-12-01): measure + learned response + advice, watched folder + simulator, Collimate tab, night vision;
     synthetic offsets within 0.5 % of R, 40/40 simulated rigs collimated (docs/validation/phase-7.md). Real frames still to test
   - [x] 7b (2026-12-01): live window via ScreenCaptureKit (region, follow star), `/api/collimate/push`; self-test on a fake
-    capture window; a real-window run still needs the Screen Recording permission
+    capture window; real Preview window captured at ~4.4 fps, 14.4 % vs 14.42 % truth. ASICap + real star still to test
   - [ ] 7c Direct ZWO ASI SDK (optional: the owner keeps ASICap open)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
