@@ -1,0 +1,53 @@
+# Collimation helper (Phase 7)
+
+Approved by the owner on 2026-12-01. Concept: the "Star Test Bench" artifact
+(https://claude.ai/artifact/9feBht6cGyQEm5K4AnSvDr): read a defocused star, tell which primary-mirror
+screw of a GSO 8" Classical Cassegrain to turn, by how much and which way.
+
+## Model
+
+- **Reading** (`core/collimate/measure.py`): one frame -> outer disc circle (radial half-level edges,
+  robust Kåsa fit), secondary-shadow circle (dark mask inside 0.88 R, eroded by ~3.5 % R so vane
+  shadows vanish, then a robust edge fit), offset = (shadow - disc) / R in **image coordinates**
+  (x right, y down). Also: obstruction, hole depth, saturation, star distance from the frame centre,
+  warnings (defocus more, saturated, too faint, off-axis, touching the edge).
+- **Averaging** (`average.py`): seeing makes single frames noisy; readings in one *segment* (between
+  two recorded turns) are combined with outlier rejection into a mean and standard error.
+- **Response** (`calibrate.py`): screw turns move the offset linearly, Δo = M·(U·t), with
+  U = unit vectors of screws A, B, C (at 90°, 210°, 330°, seen from behind, A on top) and M a
+  similarity (scale x rotation, possibly mirrored). M is fitted from every recorded step (complex
+  least squares, both parities, the better residual wins). Two probes (A then B) determine it fully,
+  including the mirror parity, so camera rotation, cell clocking, barlows or diagonals never need to
+  be known. Every later correction refines M.
+- **Advice** (`solve.py`): the turns that null the offset with Σ turns = 0 (focus does not move):
+  v* = M⁻¹(-o), t = (2/3)·Uᵀv*. Deadband 1/128 turn; "collimated" when |o| is below the tolerance
+  or within 2 standard errors.
+- **Turn sign**: + = clockwise as seen from behind the telescope. Amber = clockwise, blue =
+  counter-clockwise (colour-coded, not only glyphs).
+- **Simulator** (`synth.py`): renders defocused stars (annulus, secondary, spider, seeing blur,
+  noise) for a hidden rig, so the whole loop can be practised and tested without a telescope.
+
+Feel-tuned simulator constants are not a ray trace; the real-rig path uses no constants at all.
+
+## Frame sources
+
+| # | Source | Status |
+|---|---|---|
+| 7a | Watched folder (ASICap / FireCapture snapshots, short AVI/SER), simulator | built |
+| 7b | ScreenCaptureKit on the ASICap preview window | planned |
+| 7c | ZWO ASI SDK direct (only when ASICap is closed) | optional |
+
+Owner's choice: keep ASICap open (manual exposure/gain, histogram peak ~50-70 %, star centred,
+donut radius ~100-200 px, one side of focus for the whole session).
+
+## Service
+
+`/api/collimate/*` (see `service/collimate_api.py`): open a source, poll state, record turns
+(probe or applied advice), undo, reset, PNG of the last frame. Session log:
+`<folder>/collimation/<UT>.collimate.json`.
+
+## UI
+
+Collimate tab: live stage with fitted circles and a 5x offset arrow, trail of recent offsets,
+cell diagram seen from behind with per-screw advice, calibration steps, convergence chart,
+night-vision red mode.

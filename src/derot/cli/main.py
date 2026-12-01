@@ -18,6 +18,7 @@ MEDIA_SUFFIXES = IMAGE_SUFFIXES | {".ser", ".avi"}
 def _register() -> None:
     from derot.cli.align import align_rgb_cmd
     from derot.cli.analyze import analyze_cmd, rate_cmd, recommend_cmd
+    from derot.cli.collimate import collimate_app
     from derot.cli.derotate import derotate_cmd
     from derot.cli.ephem import ephem, kernels_app
     from derot.cli.measure import import_winjupos_cmd, measure
@@ -42,6 +43,7 @@ def _register() -> None:
     app.command("grade")(grade_cmd)
     app.command("stack")(stack_cmd)
     app.add_typer(presets_app, name="presets")
+    app.add_typer(collimate_app, name="collimate")
     app.add_typer(kernels_app, name="kernels")
 
 

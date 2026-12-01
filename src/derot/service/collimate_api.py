@@ -1,0 +1,266 @@
+"""Service endpoints of the Collimate tab (Phase 7a). One collimation session at a time, fed by a
+watched folder (snapshots from ASICap / FireCapture) or by the simulator (practice + self-test).
+
+    POST /api/collimate/open     {source: folder|simulator, folder?, include_existing?, seed?,
+                                  options?}
+    POST /api/collimate/close
+    GET  /api/collimate/state    session state + source info (poll it)
+    GET  /api/collimate/frame    PNG of the newest frame (full frame, stretched)
+    POST /api/collimate/record   {turns: [A, B, C], kind: probe|advice|manual}
+                                 (+ = clockwise seen from behind)
+    POST /api/collimate/undo     forget the last recorded turn
+    POST /api/collimate/reset    start over (same source)
+    POST /api/collimate/options  {window?, min_readings?, tolerance?, probe_sixteenths?}
+    POST /api/collimate/analyse  {path}: measure one file now
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+
+from derot.core.collimate.measure import Reading, luma, measure
+from derot.core.collimate.session import CollimationSession, SessionOptions
+from derot.core.collimate.sources import FolderWatcher, read_frames
+from derot.core.collimate.synth import Rig, random_rig
+from derot.service.api import ApiError
+
+POLL_S = 0.5
+SIM_FRAME_S = 0.25
+SAVE_EVERY_S = 2.0
+
+
+class Controller:
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.session = CollimationSession()
+        self.source = ""
+        self.folder: Path | None = None
+        self.rig: Rig | None = None
+        self.seq = 0
+        self.frame: tuple[NDArray[Any], bool] | None = None
+        self.frame_name = ""
+        self.files = 0
+        self.errors: list[str] = []
+        self.log: Path | None = None
+        self._saved = 0.0
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    # --- lifecycle ----------------------------------------------------------------------------
+
+    def open(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.close()
+        src = str(body.get("source", "folder"))
+        opts = _options(SessionOptions(), body.get("options") or {})
+        with self.lock:
+            self.session = CollimationSession(opts)
+            self.seq, self.frame, self.frame_name, self.files, self.errors = 0, None, "", 0, []
+            self.log, self._saved = None, 0.0
+            if src == "simulator":
+                self.source, self.folder = "simulator", None
+                self.rig = random_rig(int(body.get("seed", 1)))
+                target = self._simulate
+                watcher = None
+            elif src == "folder":
+                d = Path(str(body.get("folder", ""))).expanduser()
+                if not d.is_dir():
+                    raise ApiError(404, f"not a folder: {d}")
+                self.source, self.folder, self.rig = "folder", d, None
+                watcher = FolderWatcher(
+                    d, include_existing=bool(body.get("include_existing", False))
+                )
+                target = self._watch
+            else:
+                raise ApiError(400, f"unknown source {src!r}")
+            self._stop = threading.Event()
+            args = (self._stop, watcher) if watcher else (self._stop,)
+            self._thread = threading.Thread(target=target, args=args, daemon=True)
+            self._thread.start()
+        return self.state()
+
+    def close(self) -> dict[str, Any]:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=3)
+        with self.lock:
+            self._save(force=True)
+            self._thread, self.source = None, ""
+        return {"closed": True}
+
+    # --- feeding ----------------------------------------------------------------------------
+
+    def _add(self, r: Reading, data: NDArray[Any], bayer: bool, name: str) -> None:
+        with self.lock:
+            self.session.add(r)
+            self.frame, self.frame_name = (data, bayer), name
+            self.seq += 1
+            self._save()
+
+    def _watch(self, stop: threading.Event, watcher: FolderWatcher) -> None:
+        while not stop.is_set():
+            try:
+                for f in watcher.poll():
+                    self.analyse_file(f)
+            except Exception as e:  # keep watching; report in the state
+                self._error(str(e))
+            stop.wait(POLL_S)
+
+    def _simulate(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            with self.lock:
+                rig = self.rig
+                if rig is None:
+                    return
+                data, t = rig.frame(), time.time()
+            r = measure(data)
+            r.time, r.source = t, f"simulator #{rig.frame_no}"
+            self._add(r, data, False, r.source)
+            stop.wait(SIM_FRAME_S)
+
+    def analyse_file(self, f: Path) -> int:
+        n = 0
+        for data, bayer, t in read_frames(f):
+            r = measure(data, bayer)
+            r.time, r.source = t, str(f)
+            self._add(r, data, bayer, f.name)
+            n += 1
+        with self.lock:
+            self.files += 1
+        return n
+
+    def _error(self, text: str) -> None:
+        with self.lock:
+            self.errors = [*self.errors, text][-5:]
+
+    def _save(self, force: bool = False) -> None:
+        if self.folder is None or not self.session.history:
+            return
+        now = time.time()
+        if force or now - self._saved > SAVE_EVERY_S:
+            try:
+                self.log = self.session.save(self.folder)
+            except OSError as e:
+                self.errors = [*self.errors, f"log not saved: {e}"][-5:]
+            self._saved = now
+
+    # --- actions -------------------------------------------------------------------------------
+
+    def record(self, body: dict[str, Any]) -> dict[str, Any]:
+        turns = [float(x) for x in body.get("turns") or []]
+        kind = str(body.get("kind", "manual"))
+        if len(turns) != 3:
+            raise ApiError(400, "turns must be [A, B, C]")
+        if not any(turns):
+            raise ApiError(400, "no turn to record")
+        with self.lock:
+            if self.rig is not None:  # the simulator turns its hidden screws
+                self.rig.apply(turns)
+            self.session.record(turns, kind)
+            self._save(force=True)
+        return self.state()
+
+    def undo(self) -> dict[str, Any]:
+        with self.lock:
+            last = self.session.segments[-1]
+            if self.session.undo() and self.rig is not None:
+                self.rig.apply(-last.turns)
+            self._save(force=True)
+        return self.state()
+
+    def reset(self) -> dict[str, Any]:
+        with self.lock:
+            self._save(force=True)
+            self.session = CollimationSession(self.session.opts)
+            self.log = None
+        return self.state()
+
+    def options(self, body: dict[str, Any]) -> dict[str, Any]:
+        with self.lock:
+            _options(self.session.opts, body)
+        return self.state()
+
+    def state(self) -> dict[str, Any]:
+        with self.lock:
+            st = self.session.state()
+            st.update(
+                source=self.source, folder=str(self.folder) if self.folder else None,
+                running=self._thread is not None and self._thread.is_alive(),
+                seq=self.seq, frame_name=self.frame_name, files=self.files, errors=self.errors,
+                log=str(self.log) if self.log else None,
+            )  # fmt: skip
+            if self.rig is not None:
+                o = self.rig.true_offset()
+                st["simulator"] = {"true_off_x": float(o[0]), "true_off_y": float(o[1])}
+            return st
+
+    def frame_png(self) -> bytes:
+        with self.lock:
+            if self.frame is None:
+                raise ApiError(404, "no frame yet")
+            data, bayer = self.frame
+        a = luma(data, bayer)
+        lo = float(np.percentile(a, 5))
+        hi = float(np.percentile(a, 99.9))
+        if hi <= lo:
+            hi = lo + 1
+        img = np.clip((a - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
+        ok, buf = cv2.imencode(".png", img, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        if not ok:
+            raise ApiError(500, "PNG encoding failed")
+        return bytes(buf)
+
+
+def _options(o: SessionOptions, d: dict[str, Any]) -> SessionOptions:
+    if "window" in d:
+        o.window = max(1, int(d["window"]))
+    if "min_readings" in d:
+        o.min_readings = max(1, int(d["min_readings"]))
+    if "tolerance" in d:
+        o.tolerance = min(max(float(d["tolerance"]), 0.002), 0.2)
+    if "probe_sixteenths" in d:
+        o.probe_sixteenths = min(max(int(d["probe_sixteenths"]), 1), 16)
+    return o
+
+
+CTRL = Controller()
+
+
+def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> Any:
+    if not path.startswith("/api/collimate"):
+        return None
+    c = CTRL
+    if method == "GET" and path == "/api/collimate/state":
+        return c.state()
+    if method == "GET" and path == "/api/collimate/frame":
+        return c.frame_png()
+    if method != "POST":
+        return None
+    if path == "/api/collimate/open":
+        return c.open(body)
+    if path == "/api/collimate/close":
+        return c.close()
+    if path == "/api/collimate/record":
+        return c.record(body)
+    if path == "/api/collimate/undo":
+        return c.undo()
+    if path == "/api/collimate/reset":
+        return c.reset()
+    if path == "/api/collimate/options":
+        return c.options(body)
+    if path == "/api/collimate/analyse":
+        f = Path(str(body["path"])).expanduser()
+        if not f.is_file():
+            raise ApiError(404, f"no such file: {f}")
+        try:
+            n = c.analyse_file(f)
+        except Exception as e:
+            raise ApiError(422, f"{f.name}: {e}") from e
+        return {**c.state(), "added": n}
+    return None

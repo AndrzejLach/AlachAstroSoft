@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack)] }
+    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -232,6 +232,45 @@ extension TabTests {
     }
 }
 
+extension TabTests {
+    /// Collimate tab on the simulator (hidden random rig): probes -> calibration -> advice -> collimated.
+    static func collimate(_ app: AppModel, _ folder: String) async {
+        let c = app.collimate
+        await c.openSimulator(seed: 4)
+        await SelfTest.waitFor(30) { c.state?.guide.phase == "probe-a" && c.image != nil }
+        check(c.state?.guide.phase == "probe-a" && c.image != nil && c.state?.last?.ok == true,
+              "collimate: simulator frames measured, asks for probe A (\(c.state?.guide.phase ?? "none"))")
+        func settle() async {
+            let n = c.state?.segments.count ?? 0
+            await SelfTest.waitFor(30) { (c.state?.segments.count ?? 0) == n && (c.state?.current?.n ?? 0) >= (c.state?.options.minReadings ?? 3) }
+        }
+        for _ in 0..<4 where c.state?.response == nil {
+            await c.recordProbe()
+            await settle()
+        }
+        check(c.state?.response != nil && c.state?.advice != nil,
+              "collimate: two probes calibrate (\(c.state?.response.map { String(format: "%.2f/turn", $0.gain) } ?? "none"))")
+        let start = c.state?.current?.magnitude ?? 0
+        for _ in 0..<5 where c.state?.advice?.collimated == false {
+            await c.applyAdvice()
+            await settle()
+        }
+        let sim = c.state?.simulator
+        let truth = sim.map { hypot($0.trueOffX, $0.trueOffY) } ?? 1
+        check(c.state?.advice?.collimated == true && truth < 0.03,
+              "collimate: advice collimates the simulator (\(String(format: "%.1f%% -> %.1f%%", start * 100, truth * 100)))")
+        check((c.state?.history.count ?? 0) > 5, "collimate: convergence history")
+        let n = c.state?.segments.count ?? 0
+        await c.post("undo")
+        check(c.state?.segments.count == n - 1, "collimate: undo last turn")
+        app.nightVision = true
+        check(app.nightVision, "collimate: night vision on")
+        app.nightVision = false
+        await c.close()
+        check(c.state?.running == false, "collimate: stopped")
+    }
+}
+
 /// Puts a tab into a representative state for screenshots.
 @MainActor enum TabDemo {
     static func prepare(_ tab: AppTab, app: AppModel, env: [String: String]) async {
@@ -277,6 +316,18 @@ extension TabTests {
                 await app.stack.open(f)
                 if let c = app.stack.captures.first(where: { $0.stack != nil }) { await app.stack.select(c.path) }
             }
+        case .collimate:
+            let c = app.collimate
+            await c.openSimulator(seed: Int(env["DEROT_SNAPSHOT_SEED"] ?? "4") ?? 4)
+            await SelfTest.waitFor(20) { c.state?.guide.phase == "probe-a" }
+            if env["DEROT_SNAPSHOT_RUN"] == "1" {
+                for _ in 0..<3 where c.state?.response == nil {
+                    await c.recordProbe()
+                    let n = c.state?.segments.count ?? 0
+                    await SelfTest.waitFor(20) { (c.state?.segments.count ?? 0) == n && (c.state?.current?.n ?? 0) >= 4 }
+                }
+            }
+            app.nightVision = env["DEROT_SNAPSHOT_NV"] == "1"
         default: break
         }
     }
