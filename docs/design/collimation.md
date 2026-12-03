@@ -49,7 +49,16 @@ exactly the pushed frame, so a rectangle dragged on it maps back to a normalised
 "Follow the star" re-centres the region when the star drifts more than 12 % from its centre.
 Display levels are the capture program's stretch and the window is not the sensor, so saturation,
 faint and off-axis warnings are off for this source (`MeasureOptions.display`). Needs the Screen
-Recording permission (ad-hoc signed builds may be asked again after a rebuild).
+Recording permission. macOS ties that grant to the app's code signature: an ad-hoc signature is the
+build's own hash, so every rebuild lost it while System Settings still showed the switch on. The
+build scripts therefore sign with a stable identity: `$DEROT_SIGN_IDENTITY`, else the self-signed
+"AlachAstroSoft Local" code-signing certificate in the owner's login keychain (created 2026-12-03,
+10 years, not trusted system-wide, which signing does not need), else ad hoc. The designated
+requirement is then the bundle id + that certificate, so the grant survives rebuilds. To recreate
+the certificate on another Mac: openssl req -x509 with keyUsage digitalSignature and
+extendedKeyUsage codeSigning, export to .p12, `security import ... -T /usr/bin/codesign`.
+Testing note: an app started from a terminal or by Claude borrows that parent's Screen Recording
+permission, so only an app opened from Finder/Dock proves its own grant.
 
 Not every bright thing in a window is a star: readings must pass shape checks (round edge on most
 rays, every ring sector lit, dark surroundings, dark centre), up to three bright blobs are tried,

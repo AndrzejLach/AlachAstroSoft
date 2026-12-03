@@ -376,3 +376,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   non-black interface masked). A lost star clears the offset and advice. Practice runs through the live path via the
   app's own "Star simulator" window (the only own window live capture lists). Real frames recorded indoors stay in
   out/ (they show the owner's room), never in tests or git.
+- 2026-12-03: Builds are signed with a stable identity (DEROT_SIGN_IDENTITY, else the self-signed "AlachAstroSoft Local"
+  certificate in the login keychain, else ad hoc) so macOS permissions survive rebuilds; ad-hoc signatures tied the Screen
+  Recording grant to one build. An app launched from a terminal/Claude borrows the parent's permission: verify grants by
+  opening the app from Finder.

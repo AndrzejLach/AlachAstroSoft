@@ -25,5 +25,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>DerotRepo</key><string>${REPO}</string>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP" >/dev/null 2>&1 || true
+SIGN_ID="${DEROT_SIGN_IDENTITY:-AlachAstroSoft Local}"   # stable identity keeps permissions across rebuilds
+security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_ID\"" || SIGN_ID="-"
+codesign --force --sign "$SIGN_ID" "$APP" >/dev/null 2>&1 || true
 echo "$APP"

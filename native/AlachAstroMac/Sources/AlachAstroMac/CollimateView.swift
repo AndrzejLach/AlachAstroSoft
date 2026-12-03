@@ -786,7 +786,7 @@ struct WindowPickerSheet: View {
             Text("Live window").font(Theme.brand(18, .semibold))
             if store.needsPermission {
                 Label("AlachAstroSoft needs Screen Recording permission to read another app's window.", systemImage: "lock.shield")
-                Text("Allow it in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen AlachAstroSoft. Rebuilt test versions may ask again.")
+                Text("Allow it in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen AlachAstroSoft. If AlachAstroSoft is already switched on there, that permission belongs to an earlier build: remove it with −, reopen the app and allow it again.")
                     .font(.callout).foregroundStyle(.secondary)
                 HStack {
                     Button("Open Privacy Settings") { ScreenAccess.openSettings() }

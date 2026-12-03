@@ -39,12 +39,21 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
-echo "== 3/4 sign (ad hoc, inside out)"
+# A stable identity keeps macOS permissions (Screen Recording for the Collimate live window) across
+# rebuilds: ad-hoc signatures are tied to each build's hash, so every rebuild loses the grant.
+# Uses $DEROT_SIGN_IDENTITY, else the local self-signed "AlachAstroSoft Local" certificate when the
+# login keychain has it (docs/design/collimation.md), else ad hoc.
+SIGN_ID="${DEROT_SIGN_IDENTITY:-AlachAstroSoft Local}"
+if ! security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_ID\""; then
+  SIGN_ID="-"
+fi
+echo "== 3/4 sign (${SIGN_ID/#-/ad hoc}, inside out)"
 find "$APP/Contents/Resources/derot-service" -type f \( -name "*.so" -o -name "*.dylib" \) \
-  -exec codesign --force --sign - {} + 2>/dev/null
-codesign --force --sign - "$APP/Contents/Resources/derot-service/derot-service"
-codesign --force --sign - "$APP"
+  -exec codesign --force --sign "$SIGN_ID" {} + 2>/dev/null
+codesign --force --sign "$SIGN_ID" "$APP/Contents/Resources/derot-service/derot-service"
+codesign --force --sign "$SIGN_ID" "$APP"
 codesign --verify --strict "$APP" && echo "signature ok"
+codesign -dr - "$APP" 2>&1 | grep designated
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
 
 echo "== 4/4 self-test in a clean environment (empty HOME, no uv: must use the embedded service)"
