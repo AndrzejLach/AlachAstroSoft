@@ -336,12 +336,13 @@ struct DerotateView: View {
     @Environment(DerotateStore.self) private var store
     @Environment(AppModel.self) private var app
     @State private var showPanel = true
+    @State private var showOptions = true
 
     var body: some View {
         @Bindable var store = store
         NavigationSplitView {
-            DerotateSidebar()
-                .navigationSplitViewColumnWidth(min: 330, ideal: 380)
+            DerotateFrameList()
+                .navigationSplitViewColumnWidth(min: 290, ideal: 310)
         } detail: {
             VStack(spacing: 0) {
                 ImageStage(image: store.image, pixelSize: store.imageSize, camera: store.camera, fitRect: store.fitRect) { cam in
@@ -367,6 +368,9 @@ struct DerotateView: View {
                     SessionPanel()
                         .frame(height: 250)
                 }
+            }
+            .inspector(isPresented: $showOptions) {
+                DerotateSidebar().inspectorColumnWidth(min: 320, ideal: 340, max: 460)
             }
         }
         .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Derotate")
@@ -395,6 +399,10 @@ struct DerotateView: View {
                     .disabled(store.frames.isEmpty || store.running)
                     .keyboardShortcut(.return, modifiers: .command)
             }
+            ToolbarSpacer(.fixed)
+            ToolbarItem(placement: .primaryAction) {
+                Button { showOptions.toggle() } label: { Label("Options", systemImage: "sidebar.trailing") }
+            }
         }
         .task {
             // load the previous step's outcome: Measure's folder, again whenever it changed there
@@ -422,14 +430,15 @@ struct LimbLayer: View {
     }
 }
 
+/// Derotation options (right inspector): reference, window, outputs, rolling.
 struct DerotateSidebar: View {
     @Environment(DerotateStore.self) private var store
     @Environment(AppModel.self) private var app
-    @State private var selectedRow: String?
 
     var body: some View {
         @Bindable var store = store
         Form {
+            Section("Recommended preset") { RecommendationCard() }
             Section("Reference") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {
@@ -523,66 +532,106 @@ struct DerotateSidebar: View {
                     Button("Reveal in Finder", systemImage: "folder") { store.revealRolling() }
                 }
             }
-            Section {
-                ForEach(store.frames) { f in
-                    HStack(spacing: 8) {
-                        Toggle("", isOn: Binding(get: { f.selected }, set: { _ in Task { await store.toggle(f.tag) } }))
-                            .labelsHidden().toggleStyle(.checkbox)
-                            .help(f.why.isEmpty ? "used" : f.why)
-                        Text(f.time).font(.body.monospacedDigit())
-                        Spacer()
-                        Text("\(f.score)").monospacedDigit().foregroundStyle(f.selected ? .primary : .secondary)
-                            .frame(width: 34, alignment: .trailing).help("Score")
-                        Text(f.fit.map { String(format: "%.2f", $0) } ?? "—").monospacedDigit().foregroundStyle(.secondary)
-                            .frame(width: 38, alignment: .trailing).help("Fit quality")
-                        Text(f.rgb.map { String(format: "%.1f", $0) } ?? "—").monospacedDigit().foregroundStyle(.secondary)
-                            .frame(width: 30, alignment: .trailing).help(f.rgbTip ?? "RGB shift |B−R| (px)")
-                        Text(f.badge).font(.caption2).foregroundStyle(.secondary).frame(width: 58, alignment: .trailing)
-                            .help([f.raw.map { "raw: " + URL(fileURLWithPath: $0).lastPathComponent }, f.conv.map { "conv: " + URL(fileURLWithPath: $0).lastPathComponent }].compactMap { $0 }.joined(separator: "\n"))
-                    }
-                    .contentShape(Rectangle())
-                    .padding(.vertical, 1)
-                    .background(selectedRow == f.tag ? Theme.astro.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                    .onTapGesture { selectedRow = f.tag; Task { await store.previewFrame(f) } }
-                    .help(f.name + (f.why.isEmpty ? "" : " — \(f.why)") + "\nClick to preview")
-                }
-                HStack {
-                    Button("Auto select") { Task { await store.autoSelect() } }
-                        .help("Forget your ticks: leave out flagged and soft frames automatically")
-                    Spacer()
-                    Text("min score").foregroundStyle(.secondary)
-                    TextField("min", value: Binding(get: { store.minSharpness }, set: { v in Task { await store.setMinSharpness(min(max(v, 0), 1)) } }),
-                              format: .number.precision(.fractionLength(2)))
-                        .labelsHidden().frame(width: 48).multilineTextAlignment(.trailing)
-                    Stepper("", value: Binding(get: { store.minSharpness }, set: { v in Task { await store.setMinSharpness(min(max(v, 0), 1)) } }), in: 0...1, step: 0.05)
-                        .labelsHidden()
-                }
-                .disabled(store.frames.isEmpty)
-            } header: {
-                HStack {
-                    Text("Frames")
-                    Spacer()
-                    Text("Score  Fit  RGB  Stacks").font(.caption2).foregroundStyle(.secondary)
-                }
-            }
         }
         .formStyle(.grouped)
     }
 }
 
-/// Score chart (stacks in/out, window, reference, altitude) + recommendation card.
+/// The session's frames (left, full height): thumbnail, tick, time, score, fit, RGB shift, stacks.
+/// Click a row to preview that frame; the tick decides whether it is stacked.
+struct DerotateFrameList: View {
+    @Environment(DerotateStore.self) private var store
+    @State private var selectedRow: String?
+
+    var body: some View {
+        List(selection: Binding(get: { selectedRow }, set: { tag in
+            selectedRow = tag
+            if let f = store.frames.first(where: { $0.tag == tag }) { Task { await store.previewFrame(f) } }
+        })) {
+            Section {
+                ForEach(store.frames) { f in DerotFrameRow(f: f).tag(f.tag) }
+            } header: {
+                HStack(spacing: 6) {
+                    Text(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Frames")
+                    Spacer()
+                    Text("Score").frame(width: 34, alignment: .trailing)
+                    Text("Fit").frame(width: 36, alignment: .trailing)
+                    Text("RGB").frame(width: 28, alignment: .trailing)
+                    Color.clear.frame(width: 16)
+                }
+            }
+        }
+        .overlay {
+            if store.frames.isEmpty {
+                ContentUnavailableView {
+                    Label("No frames", systemImage: "rotate.3d")
+                } description: {
+                    Text("Open a measured folder to derotate it.")
+                } actions: {
+                    Button("Open folder…") { if let f = chooseFolder(prompt: "Open") { Task { await store.open(f) } } }
+                        .buttonStyle(.glassProminent)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            HStack {
+                Button("Auto select") { Task { await store.autoSelect() } }
+                    .help("Forget your ticks: leave out flagged and soft frames automatically")
+                Spacer()
+                Text("min score").foregroundStyle(.secondary)
+                TextField("min", value: Binding(get: { store.minSharpness }, set: { v in Task { await store.setMinSharpness(min(max(v, 0), 1)) } }),
+                          format: .number.precision(.fractionLength(2)))
+                    .labelsHidden().frame(width: 48).multilineTextAlignment(.trailing)
+                Stepper("", value: Binding(get: { store.minSharpness }, set: { v in Task { await store.setMinSharpness(min(max(v, 0), 1)) } }), in: 0...1, step: 0.05)
+                    .labelsHidden()
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .disabled(store.frames.isEmpty)
+        }
+    }
+}
+
+struct DerotFrameRow: View {
+    @Environment(DerotateStore.self) private var store
+    let f: DerotFrame
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Toggle("", isOn: Binding(get: { f.selected }, set: { _ in Task { await store.toggle(f.tag) } }))
+                .labelsHidden().toggleStyle(.checkbox)
+                .help(f.why.isEmpty ? "used" : f.why)
+            Thumbnail(path: f.conv ?? f.path, service: store.service, size: 34)
+                .opacity(f.selected ? 1 : 0.45)
+            Text(f.time).font(Theme.brand(13, .medium).monospacedDigit())
+                .foregroundStyle(f.selected ? .primary : .secondary)
+                .lineLimit(1).fixedSize()
+            Spacer(minLength: 4)
+            Text("\(f.score)").monospacedDigit().foregroundStyle(f.selected ? .primary : .secondary)
+                .frame(width: 34, alignment: .trailing).help("Score")
+            Text(f.fit.map { String(format: "%.2f", $0) } ?? "—").monospacedDigit().foregroundStyle(.secondary)
+                .frame(width: 36, alignment: .trailing).help("Fit quality")
+            Text(f.rgb.map { String(format: "%.1f", $0) } ?? "—").monospacedDigit().foregroundStyle(.secondary)
+                .frame(width: 28, alignment: .trailing).help(f.rgbTip ?? "RGB shift |B−R| (px)")
+            Image(systemName: f.raw != nil && f.conv != nil ? "square.on.square" : "square")
+                .font(.caption).foregroundStyle(.secondary).frame(width: 16)
+                .help([f.raw.map { "raw: " + URL(fileURLWithPath: $0).lastPathComponent },
+                       f.conv.map { "conv: " + URL(fileURLWithPath: $0).lastPathComponent }].compactMap { $0 }.joined(separator: "\n"))
+        }
+        .padding(.vertical, 2)
+        .help(f.name + (f.why.isEmpty ? "" : " — \(f.why)") + "\nClick to preview")
+    }
+}
+
+/// Score chart (stacks in/out, window, reference, altitude); the recommendation is in the options.
 struct SessionPanel: View {
     @Environment(DerotateStore.self) private var store
 
     var body: some View {
-        HStack(spacing: 12) {
-            SessionChartView()
-                .padding(12)
-                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
-            RecommendationCard()
-                .frame(width: 380)
-        }
-        .padding(12)
+        SessionChartView()
+            .frame(minWidth: 200)
+            .padding(12)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+            .padding(12)
     }
 }
 
@@ -661,8 +710,7 @@ struct RecommendationCard: View {
     var body: some View {
         @Bindable var store = store
         VStack(alignment: .leading, spacing: 8) {
-            Text("Recommended preset").font(Theme.brand(14, .semibold))
-            ScrollView {
+            Group {
                 VStack(alignment: .leading, spacing: 4) {
                     if let c = store.analysis?.card {
                         Text(LocalizedStringKey("**\(c.referenceLabel) UT** · window ±\(c.windowHalfMin.formatted()) min · \(c.included) of \(c.total) stacks · limb fit \(c.fitMode)"
@@ -694,7 +742,5 @@ struct RecommendationCard: View {
             .labelsHidden()
             .disabled(!store.canRate)
         }
-        .padding(14)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
     }
 }

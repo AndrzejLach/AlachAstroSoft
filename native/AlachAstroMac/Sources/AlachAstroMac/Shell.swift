@@ -1,7 +1,8 @@
+import CoreImage
 import SwiftUI
 
 enum AppTab: Int, CaseIterable, Identifiable {
-    case night, stack, measure, derotate, process, ephemeris
+    case night, stack, measure, derotate, process, ephemeris, collimate
     var id: Int { rawValue }
     var title: String {
         switch self {
@@ -11,6 +12,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .derotate: "Derotate"
         case .process: "Process"
         case .ephemeris: "Ephemeris"
+        case .collimate: "Collimate"
         }
     }
 }
@@ -26,6 +28,9 @@ final class AppModel {
     let stack: StackStore
     let derotate: DerotateStore
     let process: ProcessStore
+    let collimate: CollimateStore
+    /// Red-on-black display for the observing site (keeps dark adaptation).
+    var nightVision = false { didSet { NightVision.apply(nightVision) } }
 
     init(service: DerotService) {
         self.service = service
@@ -35,6 +40,7 @@ final class AppModel {
         stack = StackStore(service: service)
         derotate = DerotateStore(service: service)
         process = ProcessStore(service: service)
+        collimate = CollimateStore(service: service)
         tab = AppTab.allCases[0]   // a new app always opens on the first tab
     }
 
@@ -56,6 +62,7 @@ struct RootView: View {
             case .derotate: DerotateView().environment(app.derotate)
             case .process: ProcessView().environment(app.process)
             case .ephemeris: EphemerisView().environment(app.ephemeris)
+            case .collimate: CollimateView().environment(app.collimate)
             }
         }
         .id(app.tab)  // each tab brings its own split view, toolbar and inspector
@@ -72,7 +79,7 @@ struct TabPicker: View {
         }
         .pickerStyle(.segmented)
         .fixedSize()
-        .help("⌘1–⌘6")
+        .help("⌘1–⌘7")
     }
 }
 
@@ -114,5 +121,27 @@ struct ErrorBanner: View {
             .glassEffect(.regular.tint(Theme.run.opacity(0.35)), in: .capsule)
             .padding(.top, 12)
             .onTapGesture(perform: dismiss)
+    }
+}
+
+/// Night vision: a red-on-black colour matrix on every window's frame view (content, toolbar and
+/// glass alike), so the whole app keeps the observer's dark adaptation.
+@MainActor enum NightVision {
+    static func apply(_ on: Bool) {
+        for w in NSApp.windows {
+            guard let frame = w.contentView?.superview else { continue }
+            frame.wantsLayer = true
+            frame.contentFilters = on ? [filter()] : []
+        }
+    }
+
+    private static func filter() -> CIFilter {
+        let f = CIFilter(name: "CIColorMatrix")!
+        f.setDefaults()
+        let lum = CIVector(x: 0.3, y: 0.59, z: 0.11, w: 0)  // luminance -> mostly red
+        f.setValue(CIVector(x: 0.3 * 0.9, y: 0.59 * 0.9, z: 0.11 * 0.9, w: 0), forKey: "inputRVector")
+        f.setValue(CIVector(x: lum.x * 0.05, y: lum.y * 0.05, z: lum.z * 0.05, w: 0), forKey: "inputGVector")
+        f.setValue(CIVector(x: lum.x * 0.03, y: lum.y * 0.03, z: lum.z * 0.03, w: 0), forKey: "inputBVector")
+        return f
     }
 }

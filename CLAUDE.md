@@ -157,6 +157,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Dev build of the app (spawns `uv run derot serve` in this repo): `cd native/AlachAstroMac && ./build_app.sh`, then
   `open .build/AlachAstroMac.app --args <session folder>`; end-to-end check on a scratch copy:
   `DEROT_SELFTEST=1 .build/AlachAstroMac.app/Contents/MacOS/AlachAstroMac out/<copy>`; design + status in docs/design/native-ui.md
+- Collimation (Phase 7a): `uv run derot collimate analyse <frames|captures|folders> [--json]`,
+  `uv run derot collimate watch <folder>`; in the app: Collimate tab (watched folder or simulator)
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -186,6 +188,12 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     RGB, AS!3-style raw + _conv output; Saturn stacks +2 to +15 % sharper than AS!3's (docs/validation/phase-6.md)
   - [x] 6d Whole night (2026-11-30): `derot stack`, night presets stack-and-derotate / stack-only, Stack tab in the app;
     21 AVIs (67 GB) -> derotated preview with one command in ~2.5 min
+- [ ] Phase 7 — Collimation helper (GSO 8" CC primary): design docs/design/collimation.md
+  - [x] 7a (2026-12-01): measure + learned response + advice, watched folder + simulator, Collimate tab, night vision;
+    synthetic offsets within 0.5 % of R, 40/40 simulated rigs collimated (docs/validation/phase-7.md). Real frames still to test
+  - [x] 7b (2026-12-01): live window via ScreenCaptureKit (region, follow star), `/api/collimate/push`; self-test on a fake
+    capture window; real Preview window captured at ~4.4 fps, 14.4 % vs 14.42 % truth. ASICap + real star still to test
+  - [ ] 7c Direct ZWO ASI SDK (optional: the owner keeps ASICap open)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -346,4 +354,15 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   stacks folder): our gentle _conv made the limb model read the radius 6 % small (rim after derotation); raw is within 0.2 %
   of the ephemeris. Night presets stack-and-derotate / stack-only stack every capture first; a whole night (21 AVIs, 67 GB)
   runs in ~2.5 min.
+- 2026-12-01: Phase 7 (collimation helper, concept: Star Test Bench artifact). Offsets in image axes (y down),
+  fraction of the donut radius. The screw response is a similarity fitted from recorded steps (complex least squares,
+  both mirror parities); two probes (A, B) are required, so camera rotation / cell clocking / extra mirrors are never
+  entered and every correction refines the fit. Turns: + = clockwise seen from behind; amber = clockwise, blue =
+  counter-clockwise. Owner keeps ASICap open, so live sources are a watched folder (7a) and the ASICap window via
+  ScreenCaptureKit (7b); direct ZWO SDK is optional. Night vision = CIColorMatrix on the window frame view (covers
+  toolbar and glass; a SwiftUI colorMultiply on the root broke the window layout). The service must never emit NaN
+  in JSON (Swift's decoder rejects it): send null.
+- 2026-12-01: Phase 7b: the app (not the Python service) captures the window, because only native code can use
+  ScreenCaptureKit; frames go to the service as base64 8-bit grey in JSON (the service keeps JSON-only bodies), one in
+  flight at a time. Regions are stored normalised to the window so they survive the stage showing a crop.
 

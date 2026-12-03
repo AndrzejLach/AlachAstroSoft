@@ -81,7 +81,7 @@ struct FrameList: View {
         List(selection: $store.selection) {
             Section(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "No session") {
                 ForEach(store.frames) { f in
-                    FrameRowView(frame: f, edited: store.hasDraft(f.id)).tag(f.id)
+                    FrameRowView(frame: f, edited: store.hasDraft(f.id), service: store.service).tag(f.id)
                 }
             }
         }
@@ -102,10 +102,16 @@ struct FrameList: View {
 struct FrameRowView: View {
     let frame: FrameRow
     var edited = false
+    let service: DerotService
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: icon).foregroundStyle(tint).frame(width: 18)
+            Thumbnail(path: frame.path, service: service)
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: icon).font(.system(size: 11, weight: .bold)).foregroundStyle(tint)
+                        .background(Circle().fill(Theme.panel).padding(-1.5))
+                        .offset(x: 4, y: 4)
+                }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(frame.clock + " UT").font(Theme.brand(13, .medium).monospacedDigit())
@@ -389,6 +395,54 @@ struct OutlineSlider: View {
             }
             Slider(value: value, in: range.lowerBound...max(range.upperBound, range.lowerBound + step))
                 .tint(Theme.astro)
+        }
+    }
+}
+
+/// Small previews for the frame lists, fetched once per file from the service and kept for the session.
+@MainActor final class ThumbnailCache {
+    static let shared = ThumbnailCache()
+    private var images: [String: NSImage] = [:]
+    private var loading: [String: Task<NSImage?, Never>] = [:]
+
+    func cached(_ path: String) -> NSImage? { images[path] }
+
+    func image(_ path: String, service: DerotService, side: Int = 96) async -> NSImage? {
+        if let i = images[path] { return i }
+        if let t = loading[path] { return await t.value }
+        let t = Task { () -> NSImage? in
+            guard let data = try? await service.getData("api/preview", ["path": path, "max": String(side)]) else { return nil }
+            return NSImage(data: data)
+        }
+        loading[path] = t
+        let img = await t.value
+        loading[path] = nil
+        if let img { images[path] = img }
+        return img
+    }
+}
+
+struct Thumbnail: View {
+    let path: String
+    let service: DerotService
+    var size: CGFloat = 44
+    @State private var image: NSImage?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 7).fill(Theme.plate)
+            if let image {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+            } else {
+                ProgressView().controlSize(.mini)
+            }
+        }
+        .frame(width: size, height: size)
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line, lineWidth: 0.5))
+        .task(id: path) {
+            image = ThumbnailCache.shared.cached(path)
+            if image == nil { image = await ThumbnailCache.shared.image(path, service: service) }
         }
     }
 }
