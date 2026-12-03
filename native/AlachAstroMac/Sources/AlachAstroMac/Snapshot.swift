@@ -54,7 +54,7 @@ import ScreenCaptureKit
     private static func capture(to path: String) async throws {
         let content = try await SCShareableContent.currentProcess
         FileHandle.standardError.write(Data("snapshot: sc windows \(content.windows.map { ($0.windowID, $0.frame) }), app \(NSApp.windows.map { ($0.windowNumber, $0.isVisible) })\n".utf8))
-        guard let num = NSApp.windows.first(where: { $0.isVisible })?.windowNumber,
+        guard let num = NSApp.windows.first(where: { $0.isVisible && $0.title != SimulatorWindow.title })?.windowNumber,
               let win = content.windows.first(where: { Int($0.windowID) == num }) ?? content.windows.first
         else { throw CocoaError(.fileNoSuchFile) }
         let filter = SCContentFilter(desktopIndependentWindow: win)

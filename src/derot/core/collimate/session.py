@@ -166,7 +166,20 @@ class CollimationSession:
         return fit_response(self.steps())
 
     def current(self) -> Average | None:
+        """Average of the newest segment, or None while there is no star: the newest
+        ``min_readings`` frames all failed, or fewer than half of the window measured (a stray
+        reading among failures is not shown as the offset)."""
+        win = self.segments[-1].readings[-self.opts.window :]
+        if self.star_lost():
+            return None
+        good = sum(1 for r in win if r.ok)
+        if win and good * 2 < len(win):
+            return None
         return self.average(self.segments[-1])
+
+    def star_lost(self) -> bool:
+        recent = self.segments[-1].readings[-self.opts.min_readings :]
+        return bool(recent) and not any(r.ok for r in recent)
 
     def total_turns(self) -> NDArray[np.float64]:
         return np.sum([s.turns for s in self.segments], axis=0)
@@ -176,6 +189,12 @@ class CollimationSession:
         cur = self.current()
         need = self.opts.min_readings
         resp = self.response()
+        if cur is None and self.segments[-1].readings:
+            return {
+                "phase": "no-star",
+                "text": "No defocused star in view: point at a bright star, defocus it and "
+                "centre it.",
+            }
         if cur is None or cur.n < need:
             n = cur.n if cur else 0
             return {"phase": "wait", "text": f"Waiting for readings ({n}/{need})."}
@@ -225,9 +244,8 @@ class CollimationSession:
     def warnings(self) -> list[str]:
         out: list[str] = []
         cur = self.segments[-1].readings
-        last = next((r for r in reversed(cur) if r.ok), None)
-        if last is not None:
-            out += last.warnings
+        if cur and cur[-1].ok:  # a lost star keeps no stale warnings
+            out += cur[-1].warnings
         first = next((self._ready(s) for s in self.segments if self._ready(s)), None)
         now = self.current()
         if first and now and first.radius > 0:

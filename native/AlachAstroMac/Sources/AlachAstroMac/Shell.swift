@@ -128,7 +128,7 @@ struct ErrorBanner: View {
 /// glass alike), so the whole app keeps the observer's dark adaptation.
 @MainActor enum NightVision {
     static func apply(_ on: Bool) {
-        for w in NSApp.windows {
+        for w in NSApp.windows where w.title != SimulatorWindow.title {   // the practice camera stays true
             guard let frame = w.contentView?.superview else { continue }
             frame.wantsLayer = true
             frame.contentFilters = on ? [filter()] : []

@@ -14,12 +14,16 @@ watched folder (snapshots from ASICap / FireCapture) or by the simulator (practi
     POST /api/collimate/analyse  {path}: measure one file now
     POST /api/collimate/push     {width, height, data: base64 8-bit grey, name?}: one live frame
                                  (source "stream": the app captures the ASICap window, 7b)
+    GET  /api/collimate/simframe PNG of the hidden rig as a capture program would show it
+                                 (stream opened with {simulate: seed}: the app shows it in a
+                                 window and captures that window, so practice runs the live path)
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import os
 import threading
 import time
 from pathlib import Path
@@ -38,6 +42,10 @@ from derot.service.api import ApiError
 POLL_S = 0.5
 SIM_FRAME_S = 0.25
 SAVE_EVERY_S = 2.0
+# DEROT_COLLIMATE_RECORD=<folder>: keep every RECORD_EVERY-th pushed frame as PNG (test data from a
+# real capture window), at most RECORD_MAX per service run
+RECORD_EVERY = 3
+RECORD_MAX = 150
 
 
 class Controller:
@@ -57,6 +65,8 @@ class Controller:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._live = False  # a pushed (stream) source is open
+        self._pushed = 0
+        self._recorded = 0
 
     # --- lifecycle ----------------------------------------------------------------------------
 
@@ -83,7 +93,9 @@ class Controller:
                 )
                 target = self._watch
             elif src == "stream":
-                self.source, self.folder, self.rig = "stream", None, None
+                self.source, self.folder = "stream", None
+                sim = body.get("simulate")
+                self.rig = random_rig(int(sim)) if sim is not None else None
                 d = Path(str(body.get("folder") or "")).expanduser() if body.get("folder") else None
                 if d is not None and d.is_dir():
                     self.folder = d  # where the session log goes
@@ -150,12 +162,40 @@ class Controller:
         if w <= 0 or h <= 0 or len(raw) != w * h:
             raise ApiError(400, f"frame is {len(raw)} bytes, expected {w} x {h}")
         data = np.frombuffer(raw, np.uint8).reshape(h, w).copy()
-        r = measure(data, opts=MeasureOptions(display=True))
+        self._record(data)
+        r = measure(data, opts=MeasureOptions(display=True, crop_to_preview=True))
         name = str(body.get("name") or "live")
         r.time, r.source = time.time(), name
         self._add(r, data, False, name)
         with self.lock:
             return {"seq": self.seq, "ok": r.ok, "error": r.error}
+
+    def _record(self, data: NDArray[Any]) -> None:
+        d = os.environ.get("DEROT_COLLIMATE_RECORD")
+        self._pushed += 1
+        if not d or self._recorded >= RECORD_MAX or (self._pushed - 1) % RECORD_EVERY:
+            return
+        out = Path(d).expanduser()
+        out.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        cv2.imwrite(str(out / f"live-{stamp}-{self._pushed:05d}.png"), data)
+        self._recorded += 1
+
+    def sim_png(self) -> bytes:
+        """The stream's hidden rig, display-stretched like a capture program's preview."""
+        with self.lock:
+            rig = self.rig
+            if rig is None or self.source != "stream":
+                raise ApiError(409, "no simulator window open")
+            data = rig.frame()
+        a = data.astype(np.float32)
+        bg = float(np.median(a))
+        top = float(np.percentile(a, 99.7)) - bg
+        img = np.clip(10 + (a - bg) * (215.0 / max(top, 1.0)), 0, 255).astype(np.uint8)
+        ok, buf = cv2.imencode(".png", img, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        if not ok:
+            raise ApiError(500, "PNG encoding failed")
+        return bytes(buf)
 
     def analyse_file(self, f: Path) -> int:
         n = 0
@@ -273,6 +313,8 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return c.state()
     if method == "GET" and path == "/api/collimate/frame":
         return c.frame_png()
+    if method == "GET" and path == "/api/collimate/simframe":
+        return c.sim_png()
     if method != "POST":
         return None
     if path == "/api/collimate/open":

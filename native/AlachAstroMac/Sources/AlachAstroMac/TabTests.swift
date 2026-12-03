@@ -364,7 +364,27 @@ extension TabTests {
             }
         case .collimate:
             let c = app.collimate
-            await c.openSimulator(seed: Int(env["DEROT_SNAPSHOT_SEED"] ?? "4") ?? 4)
+            let seed = Int(env["DEROT_SNAPSHOT_SEED"] ?? "4") ?? 4
+            if env["DEROT_SNAPSHOT_LIVE"] == "simulator" {   // practice window through the live path
+                await c.openSimulatorWindow(seed: seed)
+                print("live: \(c.liveWindow?.label ?? "no simulator window") \(c.error ?? "")"); fflush(stdout)
+                await SelfTest.waitFor(20) { c.state?.guide.phase == "probe-a" }
+                if env["DEROT_SNAPSHOT_RUN"] == "1" {
+                    for _ in 0..<6 {
+                        let n = (c.state?.segments.count ?? 0) + 1
+                        if c.state?.guide.probe != nil { await c.recordProbe() }
+                        else if let a = c.state?.advice, !a.collimated { await c.applyAdvice() }
+                        else { break }
+                        await SelfTest.waitFor(20) { (c.state?.segments.count ?? 0) == n && (c.state?.current?.n ?? 0) >= 4 }
+                    }
+                    let t = c.state?.simulator
+                    print(String(format: "live: simulator truth %.1f %%, reading %.1f %%, %@",
+                                 hypot(t?.trueOffX ?? 0, t?.trueOffY ?? 0) * 100, (c.state?.current?.magnitude ?? -1) * 100,
+                                 c.state?.guide.text ?? "")); fflush(stdout)
+                }
+                break
+            }
+            await c.openSimulator(seed: seed)
             await SelfTest.waitFor(20) { c.state?.guide.phase == "probe-a" }
             if env["DEROT_SNAPSHOT_RUN"] == "1" {
                 for _ in 0..<3 where c.state?.response == nil {

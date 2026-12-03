@@ -51,6 +51,13 @@ Display levels are the capture program's stretch and the window is not the senso
 faint and off-axis warnings are off for this source (`MeasureOptions.display`). Needs the Screen
 Recording permission (ad-hoc signed builds may be asked again after a rebuild).
 
+Not every bright thing in a window is a star: readings must pass shape checks (round edge on most
+rays, every ring sector lit, dark surroundings, dark centre), up to three bright blobs are tried,
+and the live stream is first cropped to the window's preview (flat, non-black interface masked).
+When the star is lost the offset, advice and level warnings disappear instead of showing the last
+value. "Practise on a simulator window" shows a hidden rig in a window of the app that is captured
+like ASICap's, so the whole live path can be practised indoors.
+
 ## Service
 
 `/api/collimate/*` (see `service/collimate_api.py`): open a source, poll state, record turns

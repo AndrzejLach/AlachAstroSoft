@@ -159,6 +159,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   `DEROT_SELFTEST=1 .build/AlachAstroMac.app/Contents/MacOS/AlachAstroMac out/<copy>`; design + status in docs/design/native-ui.md
 - Collimation (Phase 7a): `uv run derot collimate analyse <frames|captures|folders> [--json]`,
   `uv run derot collimate watch <folder>`; in the app: Collimate tab (watched folder or simulator)
+- Collimation live checks: `DEROT_SNAPSHOT_TAB=collimate DEROT_SNAPSHOT_LIVE=ASICap|simulator [DEROT_SNAPSHOT_RUN=1]` on
+  dist/AlachAstroSoft.app/Contents/MacOS/AlachAstroSoft (+ DEROT_SNAPSHOT=out.png, DEROT_SNAPSHOT_DELAY);
+  record pushed live frames: `DEROT_COLLIMATE_RECORD=out/<dir> uv run derot serve`, attach the app with
+  DEROT_SERVICE_URL + DEROT_SERVICE_TOKEN from its handshake
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -193,6 +197,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     synthetic offsets within 0.5 % of R, 40/40 simulated rigs collimated (docs/validation/phase-7.md). Real frames still to test
   - [x] 7b (2026-12-01): live window via ScreenCaptureKit (region, follow star), `/api/collimate/push`; self-test on a fake
     capture window; real Preview window captured at ~4.4 fps, 14.4 % vs 14.42 % truth. ASICap + real star still to test
+  - [x] Live without a star (2026-12-03): real ASICap window (indoors) gave false readings -> shape checks, preview
+    crop, lost star clears the reading; simulator window practises the live path (11.5 % -> 2.2 %, truth 1.8 %)
   - [ ] 7c Direct ZWO ASI SDK (optional: the owner keeps ASICap open)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
@@ -365,4 +371,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-12-01: Phase 7b: the app (not the Python service) captures the window, because only native code can use
   ScreenCaptureKit; frames go to the service as base64 8-bit grey in JSON (the service keeps JSON-only bodies), one in
   flight at a time. Regions are stored normalised to the window so they survive the stage showing a crop.
-
+- 2026-12-03: A collimation reading must look like a defocused star (shape checks in core/collimate/measure.py); anything
+  else is "not a defocused star", never an offset. Live windows are cropped to the capture program's preview (flat,
+  non-black interface masked). A lost star clears the offset and advice. Practice runs through the live path via the
+  app's own "Star simulator" window (the only own window live capture lists). Real frames recorded indoors stay in
+  out/ (they show the owner's room), never in tests or git.

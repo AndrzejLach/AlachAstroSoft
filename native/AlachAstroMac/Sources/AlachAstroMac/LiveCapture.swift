@@ -13,6 +13,8 @@ struct CaptureWindow: Identifiable, Hashable, Sendable {
     let size: CGSize
     let preferred: Bool
     var label: String { title.isEmpty ? app : "\(app) — \(title)" }
+    /// This app's own practice window (SimulatorWindow).
+    var isSimulator: Bool { title == SimulatorWindow.title }
 }
 
 enum ScreenAccess {
@@ -162,7 +164,9 @@ func capturableWindows() async throws -> (list: [CaptureWindow], byID: [CGWindow
     let mine = ProcessInfo.processInfo.processIdentifier
     var list: [CaptureWindow] = [], byID: [CGWindowID: SCWindow] = [:]
     for w in content.windows where w.windowLayer == 0 && w.frame.width >= 200 && w.frame.height >= 150 {
-        guard let app = w.owningApplication, app.processID != mine, app.bundleIdentifier != me else { continue }
+        guard let app = w.owningApplication else { continue }
+        let own = app.processID == mine || app.bundleIdentifier == me
+        if own && w.title != SimulatorWindow.title { continue }   // only our practice window
         let name = app.applicationName
         let pref = ScreenAccess.preferredApps.contains { name.localizedCaseInsensitiveContains($0) }
         list.append(CaptureWindow(id: w.windowID, app: name, title: w.title ?? "", size: w.frame.size, preferred: pref))
