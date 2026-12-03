@@ -99,6 +99,7 @@ class SessionOptions:
     tolerance: float = 0.02  # fraction of R
     probe_sixteenths: int = 2  # probe size (1/8 turn)
     radius_change_warn: float = 0.3
+    expected_obstruction: float | None = None  # the scope's (Settings -> Equipment)
 
 
 class CollimationSession:
@@ -256,6 +257,14 @@ class CollimationSession:
                     "start: keep the focus fixed (through focus the response reverses: "
                     "recalibrate)."
                 )
+        eo = self.opts.expected_obstruction
+        if eo and now and now.n >= self.opts.min_readings and abs(now.obstruction - eo) > 0.08:
+            out.append(
+                f"The shadow is {now.obstruction:.0%} of the disc, the scope's obstruction is "
+                f"{eo:.0%}: "
+                + ("defocus more (close to focus the shadow shrinks)." if now.obstruction < eo
+                   else "check the obstruction in Settings -> Equipment.")
+            )  # fmt: skip
         resp = self.response()
         if resp is not None and resp.residual > 0.35 and resp.steps >= 3:
             out.append(

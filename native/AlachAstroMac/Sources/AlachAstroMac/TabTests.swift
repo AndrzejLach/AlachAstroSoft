@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -34,6 +34,24 @@ import AppKit
 }
 
 extension TabTests {
+    /// Settings -> Equipment: the owner's setup and its optics; bad sets are refused, nothing is saved.
+    static func equipment(_ app: AppModel, _ folder: String) async {
+        let eq = app.equipment
+        await eq.load()
+        let o = eq.state.flatMap { $0.optics[$0.active] }
+        check(o != nil && abs((o?.arcsecPerPx ?? 0) - 0.1637) < 0.0005 && o?.adc == true,
+              "equipment: active setup optics (\(o.map { String(format: "%.4f\"/px, f/%.1f", $0.arcsecPerPx, $0.fRatio) } ?? "none"))")
+        check((eq.planets?.planets.count ?? 0) == 7, "equipment: planet sizes now (\(eq.planets?.planets.count ?? 0))")
+        let saved = eq.state?.saved ?? false
+        eq.cameras[0].pixelUm = 0.01
+        check(eq.dirty, "equipment: edit marks unsaved")
+        await eq.save()
+        check(eq.error?.contains("pixel size") == true, "equipment: bad camera refused (\(eq.error ?? "no error"))")
+        eq.revert()
+        check(!eq.dirty && (eq.state?.saved ?? false) == saved, "equipment: revert, nothing written")
+        eq.error = nil
+    }
+
     static func night(_ app: AppModel, _ folder: String) async {
         let n = app.night
         await n.loadPresets()

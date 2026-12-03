@@ -29,6 +29,9 @@ final class AppModel {
     let derotate: DerotateStore
     let process: ProcessStore
     let collimate: CollimateStore
+    let equipment: EquipmentStore
+    /// Bumped to open Settings -> Equipment from code (snapshots, "set up your equipment" links).
+    var settingsRequest = 0
     /// Red-on-black display for the observing site (keeps dark adaptation).
     var nightVision = false { didSet { NightVision.apply(nightVision) } }
 
@@ -41,6 +44,7 @@ final class AppModel {
         derotate = DerotateStore(service: service)
         process = ProcessStore(service: service)
         collimate = CollimateStore(service: service)
+        equipment = EquipmentStore(service: service)
         tab = AppTab.allCases[0]   // a new app always opens on the first tab
     }
 
@@ -52,6 +56,7 @@ final class AppModel {
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Group {
@@ -66,6 +71,7 @@ struct RootView: View {
             }
         }
         .id(app.tab)  // each tab brings its own split view, toolbar and inspector
+        .onChange(of: app.settingsRequest) { openSettings() }
     }
 }
 
@@ -74,12 +80,15 @@ struct TabPicker: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        Picker("Tab", selection: Binding(get: { app.tab }, set: { app.select($0) })) {
-            ForEach(AppTab.allCases) { Text($0.title).tag($0) }
+        HStack(spacing: 10) {
+            Picker("Tab", selection: Binding(get: { app.tab }, set: { app.select($0) })) {
+                ForEach(AppTab.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            .help("⌘1–⌘7")
+            SetupMenu()
         }
-        .pickerStyle(.segmented)
-        .fixedSize()
-        .help("⌘1–⌘7")
     }
 }
 

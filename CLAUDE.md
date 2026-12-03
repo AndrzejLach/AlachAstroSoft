@@ -163,6 +163,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   dist/AlachAstroSoft.app/Contents/MacOS/AlachAstroSoft (+ DEROT_SNAPSHOT=out.png, DEROT_SNAPSHOT_DELAY);
   record pushed live frames: `DEROT_COLLIMATE_RECORD=out/<dir> uv run derot serve`, attach the app with
   DEROT_SERVICE_URL + DEROT_SERVICE_TOKEN from its handshake
+- Equipment (scope, camera, barlow, ADC): `uv run derot equipment list|show [setup]|use <setup>|set [--barlow 2|0] [--adc/--no-adc]`;
+  in the app: Settings (⌘,) and the setup menu beside the tabs; per night: derot.toml `[equipment] setup/barlow/adc`
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -200,6 +202,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - [x] Live without a star (2026-12-03): real ASICap window (indoors) gave false readings -> shape checks, preview
     crop, lost star clears the reading; simulator window practises the live path (11.5 % -> 2.2 %, truth 1.8 %)
   - [ ] 7c Direct ZWO ASI SDK (optional: the owner keeps ASICap open)
+- [x] Equipment (2026-12-03): scopes, cameras, setups (barlow, ADC); image-scale check + measured barlow, ADC dispersion
+  check, collimation obstruction check, SER header; Settings pane + setup menu (docs/design/equipment.md, docs/validation/equipment.md)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -380,3 +384,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   certificate in the login keychain, else ad hoc) so macOS permissions survive rebuilds; ad-hoc signatures tied the Screen
   Recording grant to one build. An app launched from a terminal/Claude borrows the parent's permission: verify grants by
   opening the app from Finder.
+- 2026-12-03: Equipment lives in Application Support equipment.toml (setups = scope + camera + barlow + ADC, one active;
+  derot.toml [equipment] pins one per night). Until saved, the owner's setup from the notes is used. The nominal barlow is
+  only a check (12 % tolerance): measured scales teach the real factor. The camera's colour is NOT a Bayer fallback (it
+  debayered mono captures). Tests use a private DEROT_SUPPORT_DIR (tests/conftest.py). The app escapes "+" in queries.

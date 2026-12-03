@@ -51,7 +51,7 @@ struct AlachAstroMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
 
     var body: some Scene {
-        Settings { EmptyView() }
+        Settings { EquipmentSettings().environment(delegate.app) }
             .commands {
                 CommandGroup(after: .newItem) {
                     Button("Open Session…") { delegate.measure.chooseFolder() }

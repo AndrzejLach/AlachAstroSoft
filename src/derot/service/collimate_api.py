@@ -74,6 +74,12 @@ class Controller:
         self.close()
         src = str(body.get("source", "folder"))
         opts = _options(SessionOptions(), body.get("options") or {})
+        if src != "simulator":  # the simulator's scope is not the owner's
+            from derot.core.equipment import session_optics
+
+            folder = Path(str(body["folder"])).expanduser() if body.get("folder") else None
+            o = session_optics(folder)
+            opts.expected_obstruction = o.scope.obstruction if o else None
         with self.lock:
             self.session = CollimationSession(opts)
             self.seq, self.frame, self.frame_name, self.files, self.errors = 0, None, "", 0, []

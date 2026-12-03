@@ -71,7 +71,8 @@ planets:
   neptune: {window: {half_min: 60}}
 
 profiles: {}
-  # c8-asi462:                   # an example telescope/camera profile
+  # A profile named like an equipment setup (Settings -> Equipment) is used for its sessions.
+  # "C8 CC + ASI462MC":          # an example telescope/camera profile
   #   selection: {min_score_pct: 75}
   #   planets:
   #     jupiter: {window: {half_min: 15}}
