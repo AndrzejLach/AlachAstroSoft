@@ -30,6 +30,23 @@ Indoors (no sky), ASICap closed, the dev app's snapshot mode printing once a sec
 - Service: `test_service_push_camera_frames` (raw camera frames measured as data, no window crop).
 - Release build: 100 / 100 checks with the SDK bundled in Contents/Frameworks.
 
+## 8c — presets, seeing trace, expected disc, highest planet, auto-ingest (2026-12-03)
+
+Self-test on SimCamera (in the release build's clean-environment run):
+
+- Presets: choosing Jupiter applies its defaults (8 ms, seconds limit); a remembered Jupiter gain (333)
+  comes back after switching to Saturn and back; Reset returns to the defaults; recording stores the
+  settings used as that target's preset.
+- Expected disc: Saturn 114 px across for "C8 CC + ASI462MC" now (18.6″ at 0.164″/px), drawn as the
+  orange dashed circle; rings ≈ 2.25 x the globe shown in the inspector.
+- Seeing trace: 60 points in ~6 s from the simulator's wandering blur, spread 8 % (Laplacian RMS /
+  disc brightness inside 0.9 of the detected radius), current value as % of the last minute's 95th percentile.
+- Highest planet: without an observing site it says to set one (the owner's machine has none configured
+  yet); `/api/equipment/planets` altitude matches Skyfield's alt/az within 0.1° (`test_planets_disc_and_altitude`).
+- Auto-ingest: the finished recording is ingested and graded ("Analysed 1 of 1 captures").
+
+Not yet tried on the sky: the seeing trace and expected disc on a real planet.
+
 ## 8b — SER recording, timestamps, sidecar, ROI follow (2026-12-03)
 
 ### Real camera: 60 s at 480 x 480, RAW8, 5 ms, gain 275, USB 100 (indoors)

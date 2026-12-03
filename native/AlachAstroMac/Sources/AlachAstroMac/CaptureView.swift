@@ -24,8 +24,24 @@ final class CaptureStore {
     // recording (8b)
     @ObservationIgnored weak var equipment: EquipmentStore?
     var target = UserDefaults.standard.string(forKey: "captureTarget") ?? "Saturn" {
-        didSet { UserDefaults.standard.set(target, forKey: "captureTarget") }
+        didSet {
+            UserDefaults.standard.set(target, forKey: "captureTarget")
+            if target != oldValue, !isRecording { applyPreset(target) }
+        }
     }
+    /// Last settings used to record each target (seeded with sensible planet defaults).
+    var presets: [String: CapturePreset] = CapturePreset.load()
+    /// Run ingest + grading on each finished recording (Stack tab shows the result).
+    var autoIngest = UserDefaults.standard.bool(forKey: "captureAutoIngest") {
+        didSet { UserDefaults.standard.set(autoIngest, forKey: "captureAutoIngest") }
+    }
+    var ingestNotes: [String: String] = [:]
+    /// Disc sizes (and altitudes when a site is set) for the active equipment setup, now.
+    var planets: EqPlanets?
+    private var planetsLoaded = Date.distantPast
+    /// Sharpness of the planet over the last two minutes (seeing indicator).
+    var seeing: [SeeingPoint] = []
+    private var lastSeeing = Date.distantPast
     var root = UserDefaults.standard.string(forKey: "captureRoot") ?? (NSHomeDirectory() + "/ASICAP") {
         didSet { UserDefaults.standard.set(root, forKey: "captureRoot") }
     }
@@ -109,6 +125,68 @@ final class CaptureStore {
 
     func uses(_ user: String) -> Bool { users.contains(user) }
 
+    // MARK: presets, planets, seeing (8c)
+
+    func applyPreset(_ t: String) {
+        guard let p = presets[t] ?? CapturePreset.defaults[t] else { return }
+        var st = settings
+        st.exposureUs = p.exposureUs; st.gain = p.gain; st.width = p.width; st.height = p.height; st.raw16 = p.raw16
+        settings = st
+        limitKind = p.limitKind; limitFrames = p.limitFrames; limitSeconds = p.limitSeconds
+    }
+
+    func rememberPreset() {
+        presets[target] = CapturePreset(exposureUs: settings.exposureUs, gain: settings.gain, width: settings.width,
+                                        height: settings.height, raw16: settings.raw16, limitKind: limitKind,
+                                        limitFrames: limitFrames, limitSeconds: limitSeconds)
+        CapturePreset.save(presets)
+    }
+
+    func resetPreset() {
+        presets[target] = nil
+        CapturePreset.save(presets)
+        applyPreset(target)
+    }
+
+    func loadPlanets(force: Bool = false) async {
+        guard force || Date().timeIntervalSince(planetsLoaded) > 300 else { return }
+        planetsLoaded = Date()
+        if let eq = equipment, eq.state == nil { await eq.load() }
+        planets = try? await service.getJSON("api/equipment/planets", ["setup": equipment?.active ?? ""])
+    }
+
+    /// The target's expected equatorial disc diameter in px (equipment setup + ephemeris), for this bin.
+    var expectedDiscPx: Double? {
+        guard let p = planets?.planets.first(where: { $0.planet == target.lowercased() }) else { return nil }
+        return p.discPx / Double(max(settings.bin, 1))
+    }
+
+    /// The highest planet above 10° (needs the observing site); nil and a note otherwise.
+    func pickHighest() async {
+        await loadPlanets(force: true)
+        guard planets?.site == true else { error = "Set your observing site (derot config, DEROT_SITE) to pick by altitude."; return }
+        guard let best = planets?.planets.filter({ ($0.altitudeDeg ?? -90) > 10 }).max(by: { ($0.altitudeDeg ?? -90) < ($1.altitudeDeg ?? -90) })
+        else { error = "No planet is more than 10° up now."; return }
+        target = best.planet.prefix(1).uppercased() + best.planet.dropFirst()
+    }
+
+    /// Recent best sharpness (95th percentile of the last minute) and the current value as a share of it.
+    var seeingNow: (value: Double, best: Double)? {
+        guard let last = seeing.last else { return nil }
+        let recent = seeing.filter { last.t.timeIntervalSince($0.t) < 60 }.map(\.v).sorted()
+        guard recent.count >= 5 else { return nil }
+        return (last.v, recent[Int(Double(recent.count - 1) * 0.95)])
+    }
+
+    private func noteSeeing() {
+        guard let v = stats.sharpness, Date().timeIntervalSince(lastSeeing) >= 0.1 else { return }
+        lastSeeing = Date()
+        seeing.append(SeeingPoint(t: lastSeeing, v: v))
+        if let first = seeing.first, lastSeeing.timeIntervalSince(first.t) > 120 {
+            seeing.removeFirst(seeing.prefix { lastSeeing.timeIntervalSince($0.t) > 120 }.count)
+        }
+    }
+
     var isRecording: Bool { stats.recording.map { !$0.finished } ?? false }
 
     /// Records every frame to <root>/<Target>/<YYYY-MM-DD>Z/<YYYY-MM-DD-HHMM_T>-<Target>.ser.
@@ -137,6 +215,7 @@ final class CaptureStore {
         ]
         do {
             _ = try c.startRecording(req, meta: meta)
+            rememberPreset()
             error = nil
         } catch { self.error = error.localizedDescription }
     }
@@ -146,6 +225,17 @@ final class CaptureStore {
     private func recorded(_ r: RecordingStats) {
         recordings.insert(r, at: 0)
         if let e = r.error { error = e }
+        if autoIngest, r.error == nil, r.frames > 0 { Task { await ingest(r.path) } }
+    }
+
+    /// Ingest + grade one recording (what the Stack tab's Analyse does).
+    func ingest(_ path: String) async {
+        let j = JobState(title: "Ingest")
+        ingestNotes[path] = "ingesting…"
+        do {
+            try await service.runJob("stack", params: ["captures": .array([.string(path)]), "analyse_only": .bool(true)], into: j)
+            ingestNotes[path] = j.finished == "done" ? (j.raw?["status"]?.string ?? "ingested") : "ingest: \(j.text)"
+        } catch { ingestNotes[path] = "ingest failed: \(error.localizedDescription)" }
     }
 
     /// Frames for another consumer (Collimate) at most every `interval` seconds.
@@ -180,6 +270,7 @@ final class CaptureStore {
             if !fitted { stage.fit(nil, margin: 0.96); fitted = true }
         }
         followTarget()
+        noteSeeing()
     }
 
     /// ROI follow: re-centre when the planet has drifted more than ~6 % of the frame (at most every 0.7 s).
@@ -216,7 +307,9 @@ struct CaptureView: View {
         } detail: {
             VStack(spacing: 0) {
                 ImageStage(image: store.image, pixelSize: store.pixelSize, camera: store.stage) { cam in
-                    if store.isRunning { TargetOverlay(target: store.stats.target, size: store.pixelSize, camera: cam) }
+                    if store.isRunning {
+                        TargetOverlay(target: store.stats.target, size: store.pixelSize, expected: store.expectedDiscPx, camera: cam)
+                    }
                 }
                 .overlay {
                     if !store.isRunning {
@@ -239,8 +332,11 @@ struct CaptureView: View {
                     if let e = store.error { ErrorBanner(text: e) { store.error = nil }.padding(.horizontal, 80) }
                 }
                 if store.isRunning {
-                    HistogramView(hist: store.stats.histogram, peakPct: store.stats.peakPct, saturatedPct: store.stats.saturatedPct)
-                        .frame(height: 120).padding(.horizontal, 16).padding(.vertical, 10)
+                    HStack(alignment: .top, spacing: 20) {
+                        HistogramView(hist: store.stats.histogram, peakPct: store.stats.peakPct, saturatedPct: store.stats.saturatedPct)
+                        SeeingTrace(points: store.seeing, now: store.seeingNow)
+                    }
+                    .frame(height: 120).padding(.horizontal, 16).padding(.vertical, 10)
                 }
             }
             .inspector(isPresented: $showInspector) {
@@ -284,7 +380,10 @@ struct CaptureView: View {
                 Button { showInspector.toggle() } label: { Label("Controls", systemImage: "sidebar.trailing") }
             }
         }
-        .task { if store.cameras.isEmpty { await store.refresh() } }
+        .task {
+            if store.cameras.isEmpty { await store.refresh() }
+            await store.loadPlanets()
+        }
     }
 }
 
@@ -335,6 +434,7 @@ struct RecordingHUD: View {
 struct TargetOverlay: View {
     let target: FrameTarget?
     let size: CGSize
+    var expected: Double?     // expected equatorial diameter, px
     let camera: StageCamera
 
     var body: some View {
@@ -350,8 +450,56 @@ struct TargetOverlay: View {
                 ctx.stroke(Path(ellipseIn: CGRect(x: p0.x, y: p0.y, width: p1.x - p0.x, height: p1.y - p0.y)),
                            with: .color(Theme.astroOnPlate.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
             }
+            if let d = expected, d > 4 {   // the globe the equipment setup predicts, on the target (or the centre)
+                let cx = target?.x ?? Double(size.width) / 2 - 0.5, cy = target?.y ?? Double(size.height) / 2 - 0.5
+                let p0 = t.toView(cx - d / 2, cy - d / 2), p1 = t.toView(cx + d / 2, cy + d / 2)
+                ctx.stroke(Path(ellipseIn: CGRect(x: p0.x, y: p0.y, width: p1.x - p0.x, height: p1.y - p0.y)),
+                           with: .color(Theme.runOnPlate.opacity(0.7)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+            }
         }
         .allowsHitTesting(false)
+    }
+}
+
+struct SeeingPoint: Sendable, Equatable { let t: Date; let v: Double }
+
+/// Sharpness of the planet over the last two minutes: peaks are moments of good seeing.
+struct SeeingTrace: View {
+    let points: [SeeingPoint]
+    let now: (value: Double, best: Double)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Seeing").font(.caption.weight(.semibold))
+                Spacer()
+                if let n = now, n.best > 0 {
+                    let pct = n.value / n.best * 100
+                    Text(String(format: "%.0f %% of the last minute's best", pct)).font(.caption.monospacedDigit())
+                        .foregroundStyle(pct >= 90 ? Theme.astro : .secondary)
+                }
+            }
+            Canvas { ctx, size in
+                guard let last = points.last, points.count > 1 else { return }
+                let vs = points.map(\.v), hi = vs.max() ?? 1, lo = vs.min() ?? 0
+                let top = hi + (hi - lo) * 0.1, bottom = max(0, lo - (hi - lo) * 0.3), span = 120.0
+                func yOf(_ v: Double) -> CGFloat { size.height * CGFloat(1 - (v - bottom) / max(top - bottom, 1e-6)) }
+                var p = Path()
+                for (i, pt) in points.enumerated() {
+                    let x = size.width * CGFloat(1 - last.t.timeIntervalSince(pt.t) / span)
+                    let y = yOf(pt.v)
+                    if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+                }
+                ctx.stroke(p, with: .color(Theme.astro.opacity(0.85)), lineWidth: 1.2)
+                if let n = now {
+                    let y = yOf(n.best)
+                    var m = Path(); m.move(to: CGPoint(x: 0, y: y)); m.addLine(to: CGPoint(x: size.width, y: y))
+                    ctx.stroke(m, with: .color(Theme.astro.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                }
+            }
+        }
+        .frame(width: 300)
+        .help("Detail on the planet (Laplacian / brightness) over the last 2 minutes. Peaks = steady air; record when it rises. Dashed: the last minute's best")
     }
 }
 
@@ -442,6 +590,7 @@ struct CaptureSidebar: View {
                                 Text(URL(fileURLWithPath: r.path).lastPathComponent).lineLimit(1).truncationMode(.middle)
                                 Text("\(r.frames) frames · \(String(format: "%.0f s", r.seconds))" + (r.dropped > 0 ? " · \(r.dropped) dropped" : ""))
                                     .font(.caption.monospacedDigit()).foregroundStyle(r.dropped > 0 || r.error != nil ? Theme.run : .secondary)
+                                if let n = store.ingestNotes[r.path] { Text(n).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                             }
                         }
                         .buttonStyle(.plain)
@@ -465,8 +614,27 @@ struct CaptureInspector: View {
         @Bindable var store = store
         Form {
             Section("Record") {
-                Picker("Target", selection: $store.target) {
-                    ForEach(CaptureStore.targets, id: \.self) { Text($0).tag($0) }
+                HStack {
+                    Picker("Target", selection: $store.target) {
+                        ForEach(CaptureStore.targets, id: \.self) { Text($0).tag($0) }
+                    }
+                    Button("Highest") { Task { await store.pickHighest() } }
+                        .help("Pick the planet highest in the sky now (needs your observing site)")
+                }
+                if let p = store.planets?.planets.first(where: { $0.planet == store.target.lowercased() }) {
+                    Text(String(format: "%.1f″ → %.0f px across", p.diameterArcsec, p.discPx / Double(max(store.settings.bin, 1)))
+                         + (p.altitudeDeg.map { String(format: " · %.0f° up", $0) } ?? "")
+                         + (store.target == "Saturn" ? String(format: " (rings ≈ %.0f px)", p.discPx * 2.25 / Double(max(store.settings.bin, 1))) : ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .help("From the active equipment setup and the ephemeris now; drawn as the orange dashed circle")
+                }
+                HStack {
+                    Text(store.presets[store.target] != nil ? "Uses your last \(store.target) settings" : "\(store.target) defaults")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Reset") { store.resetPreset() }.controlSize(.small)
+                        .disabled(store.presets[store.target] == nil)
+                        .help("Back to the built-in defaults for this target")
                 }
                 Picker("Limit", selection: $store.limitKind) {
                     Text("Frames").tag("frames"); Text("Seconds").tag("seconds"); Text("None").tag("none")
@@ -492,6 +660,8 @@ struct CaptureInspector: View {
                 .help("Recordings go to <folder>/<Target>/<date>Z/<date-HHMM_T>-<Target>.ser, like ASICap")
                 Toggle("Follow the planet", isOn: $store.follow)
                     .help("Move the ROI on the sensor to keep the planet centred as it drifts (preview and recording)")
+                Toggle("Ingest + grade each recording", isOn: $store.autoIngest)
+                    .help("When a recording ends, find and grade the planet in every frame (like the Stack tab's Analyse), ready to stack")
             }
             .disabled(store.isRecording)
             Section("Exposure") {
@@ -604,4 +774,35 @@ enum RoiPreset: String, CaseIterable, Identifiable {
     static func of(_ s: CameraSettings, _ info: CameraInfo?) -> RoiPreset {
         allCases.first { $0 != .custom && $0.size(info) == (s.width, s.height) } ?? .custom
     }
+}
+
+/// Settings remembered per target (the last ones recorded with).
+struct CapturePreset: Codable, Equatable, Sendable {
+    var exposureUs: Int
+    var gain: Int
+    var width: Int
+    var height: Int
+    var raw16: Bool
+    var limitKind: String
+    var limitFrames: Int
+    var limitSeconds: Double
+
+    static let key = "capturePresets"
+    /// Starting points for a 0.16″/px colour setup (owner's logs for Saturn); changed by recording.
+    static let defaults: [String: CapturePreset] = [
+        "Saturn": .init(exposureUs: 20_000, gain: 300, width: 480, height: 480, raw16: false, limitKind: "frames", limitFrames: 5000, limitSeconds: 120),
+        "Jupiter": .init(exposureUs: 8000, gain: 275, width: 480, height: 480, raw16: false, limitKind: "seconds", limitFrames: 10000, limitSeconds: 90),
+        "Mars": .init(exposureUs: 5000, gain: 250, width: 320, height: 320, raw16: false, limitKind: "seconds", limitFrames: 10000, limitSeconds: 120),
+        "Venus": .init(exposureUs: 2000, gain: 150, width: 320, height: 320, raw16: false, limitKind: "frames", limitFrames: 5000, limitSeconds: 60),
+        "Mercury": .init(exposureUs: 3000, gain: 200, width: 320, height: 320, raw16: false, limitKind: "frames", limitFrames: 5000, limitSeconds: 60),
+        "Uranus": .init(exposureUs: 30_000, gain: 400, width: 320, height: 320, raw16: false, limitKind: "seconds", limitFrames: 5000, limitSeconds: 180),
+        "Neptune": .init(exposureUs: 40_000, gain: 420, width: 320, height: 320, raw16: false, limitKind: "seconds", limitFrames: 5000, limitSeconds: 180),
+        "Moon": .init(exposureUs: 2000, gain: 100, width: 1936, height: 1096, raw16: false, limitKind: "frames", limitFrames: 2000, limitSeconds: 30),
+    ]
+    static func load() -> [String: CapturePreset] {
+        guard let d = UserDefaults.standard.data(forKey: key),
+              let p = try? JSONDecoder().decode([String: CapturePreset].self, from: d) else { return [:] }
+        return p
+    }
+    static func save(_ p: [String: CapturePreset]) { UserDefaults.standard.set(try? JSONEncoder().encode(p), forKey: key) }
 }

@@ -211,7 +211,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     controls), Collimate source "Camera" (= 7c); self-test on SimCamera. real ASI462MC 142.8 fps at 480x480 5 ms, 0 dropped (ASICap ~135), docs/validation/phase-8.md
   - [x] 8b (2026-12-03): SER recorder (pool + writer queue, UTC per frame, ASICap names, `.ser.capture.json`), limits, ROI
     follow; real ASI462MC 60 s at 480x480 / 5 ms: 8569 frames, 0 dropped, read by derot info / ingest (docs/validation/phase-8.md)
-  - [ ] 8c presets, sharpness trace, expected disc, planet auto-pick, auto-ingest
+  - [x] 8c (2026-12-03): per-target presets, seeing trace, expected disc, "Highest" planet (needs a site), auto-ingest;
+    self-test on SimCamera. Still to try on the sky: a real planet night captured, stacked and derotated without ASICap
 - [x] Equipment (2026-12-03): scopes, cameras, setups (barlow, ADC); image-scale check + measured barlow, ADC dispersion
   check, collimation obstruction check, SER header; Settings pane + setup menu (docs/design/equipment.md, docs/validation/equipment.md)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed

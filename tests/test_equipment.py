@@ -156,3 +156,29 @@ def test_collimation_obstruction_check() -> None:
     assert not [w for w in s.warnings() if "obstruction" in w]
     s.opts.expected_obstruction = 0.5
     assert any("defocus more" in w for w in s.warnings())
+
+
+def test_planets_disc_and_altitude(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Capture tab: expected disc in px and altitude (checked against Skyfield's own alt/az)."""
+    from skyfield.api import wgs84
+
+    from derot.core.ephem.kernels import KernelMissing, load_planetary, timescale
+    from derot.service.equipment_api import planets
+
+    try:
+        eph = load_planetary()
+    except KernelMissing:
+        pytest.skip("JPL kernels not downloaded")
+
+    monkeypatch.setenv("DEROT_SITE", "52.23,21.01")
+    d = planets(None, "2026-11-08T20:45:50")
+    assert d["site"]
+    sat = next(p for p in d["planets"] if p["planet"] == "saturn")
+    o = default_equipment().optics()
+    assert sat["disc_px"] == pytest.approx(sat["diameter_arcsec"] / o.arcsec_per_px, abs=0.1)
+    ts = timescale()
+    here = eph["earth"] + wgs84.latlon(52.23, 21.01)
+    obs = here.at(ts.utc(2026, 11, 8, 20, 45, 50)).observe(eph["saturn barycenter"])
+    alt = obs.apparent().altaz()[0]
+    assert sat["altitude_deg"] == pytest.approx(alt.degrees, abs=0.1)
+    monkeypatch.delenv("DEROT_SITE")

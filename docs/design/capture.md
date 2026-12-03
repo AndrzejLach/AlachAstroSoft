@@ -140,3 +140,15 @@ focusers (EAF), guiding, deep-sky long exposures.
   dropped, progress); "Recorded" list (click = show in Finder).
 - ROI follow: when the planet is more than ~6 % of the frame off centre, the ROI start moves (at most every
   0.7 s), sign reversed for flipped axes.
+
+## 8c as built (2026-12-03)
+
+- Presets per target (UserDefaults): built-in starting points (Saturn = the owner's log: 20 ms, gain 300,
+  480 x 480, 5000 frames); recording saves the settings used as that target's preset; choosing a target
+  applies its preset; Reset returns to the built-in one.
+- Expected disc: `/api/equipment/planets` (now also altitude when a site is set, and an optional `time`)
+  gives the equatorial diameter in px for the active setup; the stage draws it on the detected planet.
+- Seeing trace: Laplacian RMS / mean brightness over the detected disc on each preview frame (2 x 2 cell
+  luminance for colour), 10 per second, last 2 minutes, with the last minute's 95th percentile as "best".
+- "Highest": the planet with the greatest altitude above 10° (needs the observing site).
+- "Ingest + grade each recording" (off by default) runs the Stack tab's Analyse job on the new file.

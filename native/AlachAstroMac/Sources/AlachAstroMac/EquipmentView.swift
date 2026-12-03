@@ -57,8 +57,8 @@ struct EqState: Decodable, Sendable {
     let colours: [String]
 }
 
-struct EqPlanet: Decodable, Hashable, Sendable { let planet: String; let diameterArcsec: Double; let discPx: Double }
-struct EqPlanets: Decodable, Sendable { let setup: String; let time: String; let planets: [EqPlanet] }
+struct EqPlanet: Decodable, Hashable, Sendable { let planet: String; let diameterArcsec: Double; let discPx: Double; let altitudeDeg: Double? }
+struct EqPlanets: Decodable, Sendable { let setup: String; let time: String; let site: Bool?; let planets: [EqPlanet] }
 
 @MainActor @Observable
 final class EquipmentStore {

@@ -72,7 +72,8 @@ def activate(name: str) -> dict[str, Any]:
     return state(eq)
 
 
-def planets(setup: str | None) -> dict[str, Any]:
+def planets(setup: str | None, time: str | None = None) -> dict[str, Any]:
+    """Disc size in px (and altitude when a site is set) of every planet for a setup."""
     from derot.core.config import default_site
     from derot.core.ephem.bodies import Planet
     from derot.core.ephem.geometry import planet_geometry
@@ -82,16 +83,20 @@ def planets(setup: str | None) -> dict[str, Any]:
         o = eq.optics(setup or None)
     except EquipmentError as e:
         raise ApiError(404, str(e)) from e
-    t = Time.now()
+    from derot.core.analysis.context import alt_az
+
+    t = Time(time) if time else Time.now()
     site = default_site()
     rows = []
     for p in Planet:
         g = planet_geometry(p, t, site)
+        alt = alt_az(g.ra_deg, g.dec_deg, t, site)[0] if site is not None else None
         rows.append({
             "planet": p.value, "diameter_arcsec": round(g.eq_diameter_arcsec, 2),
             "disc_px": round(o.disc_px(g.eq_diameter_arcsec), 1),
+            "altitude_deg": None if alt is None else round(alt, 1),
         })  # fmt: skip
-    return {"setup": o.setup, "time": t.isot[:16] + "Z", "planets": rows}
+    return {"setup": o.setup, "time": t.isot[:16] + "Z", "site": site is not None, "planets": rows}
 
 
 def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> Any:
@@ -100,7 +105,7 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
     if method == "GET" and path == "/api/equipment":
         return state()
     if method == "GET" and path == "/api/equipment/planets":
-        return planets(q.get("setup"))
+        return planets(q.get("setup"), q.get("time"))
     if method == "POST" and path == "/api/equipment":
         return save(body)
     if method == "POST" and path == "/api/equipment/active":

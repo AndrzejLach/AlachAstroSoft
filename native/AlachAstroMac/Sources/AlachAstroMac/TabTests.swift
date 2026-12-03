@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.capture, capture), (.capture, captureRecord), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -382,10 +382,13 @@ extension TabTests {
     /// ASICap-style name, then the service ingests it with the SER times.
     static func captureRecord(_ app: AppModel, _ folder: String) async {
         let c = app.capture
-        let saved = (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow)
-        defer { (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow) = saved }
+        let saved = (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow, c.presets, c.autoIngest)
+        defer {
+            (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow, c.presets, c.autoIngest) = saved
+            CapturePreset.save(saved.6)
+        }
         let root = NSTemporaryDirectory() + "derot-capture-\(UUID().uuidString.prefix(8))"
-        c.root = root; c.target = "Saturn"; c.limitKind = "frames"; c.limitFrames = 300; c.follow = true
+        c.root = root; c.target = "Saturn"; c.limitKind = "frames"; c.limitFrames = 300; c.follow = true; c.autoIngest = true
         var st = CameraSettings(); st.exposureUs = 5000; st.gain = 360
         c.settings = st
         await c.acquire("capture", camera: "sim:planet")
@@ -424,6 +427,10 @@ extension TabTests {
         let js = (try? JSONSerialization.jsonObject(with: Data(contentsOf: side))) as? [String: Any]
         check((js?["frames"] as? Int) == 300 && (js?["gain"] as? Int) == 360 && js?["start_utc"] != nil && js?["roi"] != nil,
               "record: sidecar \(side.lastPathComponent)")
+        check(c.presets["Saturn"]?.gain == 360 && c.presets["Saturn"]?.limitFrames == 300, "record: Saturn preset remembers these settings")
+        await SelfTest.waitFor(60) { (c.ingestNotes[r.path] ?? "ingesting…") != "ingesting…" }
+        let note = c.ingestNotes[r.path] ?? "ingesting…"
+        check(!note.hasPrefix("ingest"), "record: auto-ingest ran (\(c.ingestNotes[r.path] ?? "none"))")
         await c.release(all: true)
         // the service reads it like any capture, with the SER times
         await app.stack.open(url.deletingLastPathComponent().path)
@@ -433,6 +440,43 @@ extension TabTests {
         check(cap?.frames == 300 && (cap?.times ?? "").localizedCaseInsensitiveContains("SER"),
               "record: ingest reads it (\(cap?.frames ?? 0) frames, times: \(cap?.times ?? "-"))")
         try? FileManager.default.removeItem(atPath: root)
+    }
+
+    /// 8c on the simulated camera: per-target presets, expected disc, seeing trace, highest planet.
+    static func capturePlan(_ app: AppModel, _ folder: String) async {
+        let c = app.capture
+        let saved = (c.settings, c.target, c.presets, c.limitKind, c.limitFrames, c.limitSeconds, c.follow)
+        defer {
+            (c.settings, c.target, c.presets, c.limitKind, c.limitFrames, c.limitSeconds, c.follow) = saved
+            CapturePreset.save(saved.2)
+        }
+        c.presets = [:]
+        c.target = "Saturn"; c.target = "Jupiter"
+        check(c.settings.exposureUs == 8000 && c.limitKind == "seconds", "capture plan: Jupiter defaults applied")
+        c.settings.gain = 333; c.rememberPreset()
+        c.target = "Saturn"
+        check(c.settings.exposureUs == 20_000 && c.settings.gain == 300, "capture plan: Saturn defaults applied")
+        c.target = "Jupiter"
+        check(c.settings.gain == 333, "capture plan: Jupiter preset remembered")
+        c.resetPreset()
+        check(c.settings.gain == 275 && c.presets["Jupiter"] == nil, "capture plan: reset to defaults")
+        c.target = "Saturn"
+        await c.loadPlanets(force: true)
+        let d = c.expectedDiscPx ?? 0
+        check((60...200).contains(d), "capture plan: expected Saturn disc \(String(format: "%.0f", d)) px (setup \(c.planets?.setup ?? "-"))")
+        c.follow = false
+        await c.acquire("capture", camera: "sim:planet")
+        await SelfTest.waitFor(25) { c.seeing.count >= 60 && c.seeingNow != nil }
+        let vs = c.seeing.map(\.v)
+        let mean = vs.reduce(0, +) / Double(max(vs.count, 1))
+        let sd = (vs.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(max(vs.count, 1))).squareRoot()
+        check(vs.count >= 60 && mean > 0 && sd / mean > 0.03 && c.seeingNow != nil,
+              "capture plan: seeing trace \(vs.count) points, varies \(String(format: "%.0f", sd / max(mean, 1e-9) * 100)) %")
+        await c.release(all: true)
+        await c.pickHighest()
+        check(c.planets?.site == true ? (c.error == nil || c.error!.contains("10°")) : (c.error ?? "").contains("site"),
+              "capture plan: highest planet (\(c.planets?.site == true ? c.target : "no site: \(c.error ?? "")"))")
+        c.error = nil
     }
 
     /// Collimate fed by the camera (simulated defocused star, shadow 6 % right, 3 % up).
@@ -472,6 +516,7 @@ extension TabTests {
                 c.limitKind = "seconds"; c.limitSeconds = secs; c.follow = false
                 c.target = env["DEROT_SNAPSHOT_TARGET"] ?? "Saturn"
                 if let r = env["DEROT_SNAPSHOT_ROOT"] { c.root = r }
+                defer { UserDefaults.standard.removeObject(forKey: "captureRoot") }   // dev checks never keep their folder
                 try? await Task.sleep(for: .seconds(2))
                 await c.record()
             }

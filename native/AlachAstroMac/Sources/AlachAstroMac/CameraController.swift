@@ -31,6 +31,8 @@ struct CaptureStats: Sendable {
     /// Pixels at full scale, % of the frame.
     var saturatedPct = 0.0
     var target: FrameTarget?
+    /// Detail on the planet: Laplacian RMS / mean brightness inside its disc, x 100 (seeing indicator).
+    var sharpness: Double?
     var error: String?
     /// The recording in progress, or the last one (finished = true).
     var recording: RecordingStats?
@@ -265,10 +267,11 @@ final class CameraController: @unchecked Sendable {
         guard wantPreview else { return }
         let frame = RawFrame(data: Data(buf), width: w, height: h, raw16: raw16, bayer: device.info.bayer, time: now)
         previewQueue.async { [self] in
-            let (img, hist, peak, sat, target) = render(frame)
+            let (img, hist, peak, sat, target, sharp) = render(frame)
             lock.withLock {
                 image = img
                 stats.histogram = hist; stats.peakPct = peak; stats.saturatedPct = sat; stats.target = target
+                stats.sharpness = sharp
                 stats.width = w; stats.height = h; stats.raw16 = raw16
                 previewBusy = false
             }
@@ -279,7 +282,7 @@ final class CameraController: @unchecked Sendable {
     // MARK: preview queue
 
     /// Debayered (2 x 2 cells) 8-bit preview, raw histogram, peak, saturation and target centroid.
-    private func render(_ f: RawFrame) -> (FrameImage?, [[Int]], Double, Double, FrameTarget?) {
+    private func render(_ f: RawFrame) -> (FrameImage?, [[Int]], Double, Double, FrameTarget?, Double?) {
         let w = f.width, h = f.height, n = w * h
         var lv = [UInt8](repeating: 0, count: n)
         f.data.withUnsafeBytes { src in
@@ -328,6 +331,9 @@ final class CameraController: @unchecked Sendable {
         var rgba = [UInt8](repeating: 255, count: n * 4)
         var sx = 0.0, sy = 0.0, sw = 0.0
         let thr = UInt8(max(12, peak / 4))
+        // luminance per 2 x 2 cell (colour) or per pixel (mono), for the sharpness measure
+        let cs = colour ? 2 : 1, cw = w / cs, ch = h / cs
+        var cells = [Float](repeating: 0, count: cw * ch)
         if colour {
             for y in stride(from: 0, to: h - 1, by: 2) {
                 for x in stride(from: 0, to: w - 1, by: 2) {
@@ -341,11 +347,13 @@ final class CameraController: @unchecked Sendable {
                         rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b
                     }
                     let l = UInt8((c[0] / max(m[0], 1) + c[1] / max(m[1], 1) + c[2] / max(m[2], 1)) / 3)
+                    if y / 2 < ch, x / 2 < cw { cells[(y / 2) * cw + x / 2] = Float(l) }
                     if l >= thr { let wgt = Double(l); sx += wgt * Double(x + 1); sy += wgt * Double(y + 1); sw += wgt }
                 }
             }
         } else {
             for i in 0..<n {
+                cells[i] = Float(lv[i])
                 let v = lut[Int(lv[i])], o = i * 4
                 rgba[o] = v; rgba[o + 1] = v; rgba[o + 2] = v
                 if lv[i] >= thr { let wgt = Double(lv[i]); sx += wgt * Double(i % w); sy += wgt * Double(i / w); sw += wgt }
@@ -360,13 +368,32 @@ final class CameraController: @unchecked Sendable {
             if radius < 0.42 * Double(min(w, h)) { target = FrameTarget(x: sx / sw - 0.5 * (colour ? 1 : 0), y: sy / sw - 0.5 * (colour ? 1 : 0),
                                  radius: radius) }
         }
+        var sharp: Double?
+        if let t = target {   // Laplacian RMS over the disc / its mean level
+            let r = t.radius / Double(cs) * 0.9
+            let x0 = max(1, Int(t.x / Double(cs) - r)), x1 = min(cw - 2, Int(t.x / Double(cs) + r))
+            let y0 = max(1, Int(t.y / Double(cs) - r)), y1 = min(ch - 2, Int(t.y / Double(cs) + r))
+            let floor = Float(thr)
+            var l2 = 0.0, sum = 0.0, n = 0
+            if x1 > x0, y1 > y0 {
+                for y in y0...y1 {
+                    for x in x0...x1 {
+                        let i = y * cw + x, c = cells[i]
+                        guard c >= floor else { continue }
+                        let lap = 4 * c - cells[i - 1] - cells[i + 1] - cells[i - cw] - cells[i + cw]
+                        l2 += Double(lap * lap); sum += Double(c); n += 1
+                    }
+                }
+            }
+            if n > 50, sum > 0 { sharp = (l2 / Double(n)).squareRoot() / (sum / Double(n)) * 100 }
+        }
         let img = rgba.withUnsafeMutableBytes { p -> CGImage? in
             guard let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                       space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
             return ctx.makeImage()
         }
-        return (img.map(FrameImage.init), hist, Double(peak) / 255 * 100, Double(sat) / Double(max(n, 1)) * 100, target)
+        return (img.map(FrameImage.init), hist, Double(peak) / 255 * 100, Double(sat) / Double(max(n, 1)) * 100, target, sharp)
     }
 }
 
