@@ -165,6 +165,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   DEROT_SERVICE_URL + DEROT_SERVICE_TOKEN from its handshake
 - Equipment (scope, camera, barlow, ADC): `uv run derot equipment list|show [setup]|use <setup>|set [--barlow 2|0] [--adc/--no-adc]`;
   in the app: Settings (⌘,) and the setup menu beside the tabs; per night: derot.toml `[equipment] setup/barlow/adc`
+- ZWO camera SDK (Capture tab; once, git-ignored): `./scripts/fetch_zwo_sdk.sh` → `native/vendor/zwo/` (needs `brew install libusb`)
+- Capture checks: `DEROT_SNAPSHOT_TAB=capture DEROT_SNAPSHOT_CAMERA=zwo|sim:planet [DEROT_SNAPSHOT_STATS=10]
+  [DEROT_SNAPSHOT_EXPOSURE=5 DEROT_SNAPSHOT_GAIN=275 DEROT_SNAPSHOT_ROI=480]` on the app binary (prints fps / dropped per second)
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -201,7 +204,11 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     capture window; real Preview window captured at ~4.4 fps, 14.4 % vs 14.42 % truth. ASICap + real star still to test
   - [x] Live without a star (2026-12-03): real ASICap window (indoors) gave false readings -> shape checks, preview
     crop, lost star clears the reading; simulator window practises the live path (11.5 % -> 2.2 %, truth 1.8 %)
-  - [ ] 7c Direct ZWO ASI SDK (optional: the owner keeps ASICap open)
+  - [x] 7c Direct ZWO ASI SDK: done as Phase 8a's Collimate "Camera" source
+- [ ] Phase 8 — Capture (replace ASICap): design docs/design/capture.md
+  - [x] 8a (2026-12-03): ZWO SDK v1.41 arm64 via dlopen, camera controller, SimCamera, Capture tab (preview, histogram,
+    controls), Collimate source "Camera" (= 7c); self-test on SimCamera. real ASI462MC 142.8 fps at 480x480 5 ms, 0 dropped (ASICap ~135), docs/validation/phase-8.md
+  - [ ] 8b SER recorder, timestamps, sidecar, ROI follow · [ ] 8c presets, sharpness trace, expected disc, auto-ingest
 - [x] Equipment (2026-12-03): scopes, cameras, setups (barlow, ADC); image-scale check + measured barlow, ADC dispersion
   check, collimation obstruction check, SER header; Settings pane + setup menu (docs/design/equipment.md, docs/validation/equipment.md)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
@@ -388,3 +395,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   derot.toml [equipment] pins one per night). Until saved, the owner's setup from the notes is used. The nominal barlow is
   only a check (12 % tolerance): measured scales teach the real factor. The camera's colour is NOT a Bayer fallback (it
   debayered mono captures). Tests use a private DEROT_SUPPORT_DIR (tests/conftest.py). The app escapes "+" in queries.
+- 2026-12-03: Phase 8 (owner): replace ASICap. Capture root stays ~/ASICAP (same layout), SER only, RAW8 default with
+  RAW16 selectable. Real-time work stays in Swift (frames never cross the HTTP link); Python hears only of finished
+  recordings. ZWO's SDK (MIT-style licence) is taken from INDI's copy of ZWO's binaries at a pinned commit + SHA-256
+  (ZWO's site has no macOS download), libusb from Homebrew; both git-ignored, bundled in Contents/Frameworks, loaded
+  with dlopen so builds and CI work without them. Every SDK call is made on the one capture thread.

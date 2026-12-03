@@ -1,0 +1,450 @@
+import AppKit
+import SwiftUI
+
+/// Phase 8a: the Capture tab's state. One camera at a time, shared with Collimate's camera source;
+/// the camera is open only while someone uses it (`users`) and released on quit.
+@MainActor @Observable
+final class CaptureStore {
+    let service: DerotService
+    let stage = StageCamera()
+    var cameras: [CameraInfo] = []
+    var sdkNote: String?
+    var selectedID: String?
+    var settings = CameraSettings.load() {
+        didSet { controller?.update(settings); settings.save() }
+    }
+    var stretch = false { didSet { controller?.stretch = stretch } }
+    private(set) var controller: CameraController?
+    private(set) var ranges: [CamControl: ControlRange] = [:]
+    var stats = CaptureStats()
+    var image: NSImage?
+    var pixelSize: CGSize = .zero
+    var error: String?
+    var opening = false
+    private var users: Set<String> = []
+    private var poller: Task<Void, Never>?
+    private var fitted = false
+
+    init(service: DerotService) { self.service = service }
+
+    var isRunning: Bool { controller != nil }
+    var info: CameraInfo? { controller?.device.info ?? cameras.first { $0.id == selectedID } }
+
+    /// ZWO cameras on USB, then the simulated ones.
+    func refresh() async {
+        let found = await Task.detached { (ZWOSDK.cameras(), ZWOSDK.load(), ZWOSDK.version) }.value
+        sdkNote = found.1 ?? "ZWO SDK \(found.2.replacingOccurrences(of: ", ", with: "."))"
+        cameras = found.0 + [SimCamera(scene: .planet).info, SimCamera(scene: .donut).info]
+        if selectedID == nil || !cameras.contains(where: { $0.id == selectedID }) { selectedID = cameras.first?.id }
+    }
+
+    private func makeDevice(_ info: CameraInfo) -> CameraDevice {
+        if info.simulated { return SimCamera(scene: info.id.hasSuffix("donut") ? .donut : .planet) }
+        return ZWOCamera(info)
+    }
+
+    /// Opens the camera for `user` ("capture", "collimate"); the first user starts video.
+    func acquire(_ user: String, camera id: String? = nil) async {
+        if let id { if id != selectedID, controller != nil { await release(all: true) }; selectedID = id }
+        users.insert(user)
+        guard controller == nil, !opening else { return }
+        if cameras.isEmpty { await refresh() }
+        guard let info = cameras.first(where: { $0.id == selectedID }) else { error = "No camera"; users.remove(user); return }
+        opening = true; defer { opening = false }
+        let dev = makeDevice(info), s = settings
+        do {
+            let c = try await Task.detached { try CameraController(device: dev, settings: s) }.value
+            c.stretch = stretch
+            controller = c
+            ranges = c.ranges
+            error = nil; fitted = false
+            c.start()
+            startPolling()
+        } catch {
+            self.error = error.localizedDescription
+            users.remove(user)
+        }
+    }
+
+    func release(_ user: String) async {
+        users.remove(user)
+        if users.isEmpty { await release(all: true) }
+    }
+
+    func release(all: Bool) async {
+        users.removeAll()
+        poller?.cancel(); poller = nil
+        if let c = controller {
+            controller = nil
+            await Task.detached { c.stop() }.value
+        }
+        stats = CaptureStats()
+    }
+
+    func uses(_ user: String) -> Bool { users.contains(user) }
+
+    /// Frames for another consumer (Collimate) at most every `interval` seconds.
+    func setTap(_ interval: Double, _ tap: (@Sendable (RawFrame) -> Void)?) {
+        controller?.tapInterval = interval
+        controller?.tap = tap
+    }
+
+    private func startPolling() {
+        poller?.cancel()
+        poller = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.pull()
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+        }
+    }
+
+    private func pull() {
+        guard let c = controller else { return }
+        let (s, img) = c.snapshot
+        stats = s
+        if let e = s.error {
+            error = e
+            Task { await release(all: true) }
+            return
+        }
+        if let img {
+            image = NSImage(cgImage: img.image, size: NSSize(width: img.image.width, height: img.image.height))
+            let size = CGSize(width: img.image.width, height: img.image.height)
+            if size != pixelSize { pixelSize = size; stage.imageSize = size; fitted = false }
+            if !fitted { stage.fit(nil, margin: 0.96); fitted = true }
+        }
+    }
+
+    /// Moves the ROI so the target sits in the middle (one step; 8b follows continuously).
+    func centreOnTarget() {
+        guard let t = stats.target, let info, stats.width > 0 else { return }
+        let sw = Double(info.maxWidth / settings.bin), sh = Double(info.maxHeight / settings.bin)
+        settings.centerX = min(max(settings.centerX + (t.x - Double(stats.width) / 2) / sw, 0), 1)
+        settings.centerY = min(max(settings.centerY + (t.y - Double(stats.height) / 2) / sh, 0), 1)
+    }
+}
+
+// MARK: - view
+
+struct CaptureView: View {
+    @Environment(CaptureStore.self) private var store
+    @Environment(AppModel.self) private var app
+    @State private var showInspector = true
+
+    var body: some View {
+        NavigationSplitView {
+            CaptureSidebar().navigationSplitViewColumnWidth(min: 230, ideal: 260)
+        } detail: {
+            VStack(spacing: 0) {
+                ImageStage(image: store.image, pixelSize: store.pixelSize, camera: store.stage) { cam in
+                    if store.isRunning { TargetOverlay(target: store.stats.target, size: store.pixelSize, camera: cam) }
+                }
+                .overlay {
+                    if !store.isRunning {
+                        ContentUnavailableView {
+                            Label("Capture", systemImage: "camera.aperture")
+                        } description: {
+                            Text(store.cameras.isEmpty ? "Looking for cameras…"
+                                 : "Live preview straight from the camera. Close ASICap first: only one program can hold the camera.")
+                        } actions: {
+                            Button(store.opening ? "Opening…" : "Start preview") { Task { await store.acquire("capture") } }
+                                .buttonStyle(.glassProminent)
+                                .disabled(store.selectedID == nil || store.opening)
+                        }
+                    }
+                }
+                .overlay(alignment: .topTrailing) { ZoomControls(camera: store.stage, fitRect: nil).padding(14) }
+                .overlay(alignment: .topLeading) { if store.isRunning { RateHUD().padding(14) } }
+                .overlay(alignment: .top) {
+                    if let e = store.error { ErrorBanner(text: e) { store.error = nil }.padding(.horizontal, 80) }
+                }
+                if store.isRunning {
+                    HistogramView(hist: store.stats.histogram, peakPct: store.stats.peakPct, saturatedPct: store.stats.saturatedPct)
+                        .frame(height: 120).padding(.horizontal, 16).padding(.vertical, 10)
+                }
+            }
+            .inspector(isPresented: $showInspector) {
+                CaptureInspector().inspectorColumnWidth(min: 290, ideal: 320, max: 420)
+            }
+        }
+        .navigationTitle("Capture")
+        .navigationSubtitle(store.info.map { $0.name } ?? "")
+        .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Button { Task { await store.refresh() } } label: { Label("Find cameras", systemImage: "arrow.clockwise") }
+                    .help("Look for cameras again (plug in, or close ASICap)")
+            }
+            ToolbarItem(placement: .principal) { TabPicker() }
+            ToolbarItemGroup(placement: .primaryAction) {
+                if store.isRunning {
+                    Button { Task { await store.release(all: true) } } label: { Label("Stop", systemImage: "stop.circle") }
+                        .help("Stop the preview and release the camera")
+                } else {
+                    Button { Task { await store.acquire("capture") } } label: { Label("Preview", systemImage: "play.circle") }
+                        .help("Open the camera and start the live preview")
+                        .disabled(store.selectedID == nil || store.opening)
+                }
+                Toggle(isOn: Binding(get: { app.nightVision }, set: { app.nightVision = $0 })) {
+                    Label("Night vision", systemImage: "moon.stars")
+                }
+                .help("Red-on-black display that keeps your dark adaptation")
+            }
+            ToolbarSpacer(.fixed)
+            ToolbarItem(placement: .primaryAction) {
+                Button { showInspector.toggle() } label: { Label("Controls", systemImage: "sidebar.trailing") }
+            }
+        }
+        .task { if store.cameras.isEmpty { await store.refresh() } }
+    }
+}
+
+/// fps, frame count and dropped frames over the stage.
+struct RateHUD: View {
+    @Environment(CaptureStore.self) private var store
+
+    var body: some View {
+        let s = store.stats
+        VStack(alignment: .leading, spacing: 2) {
+            Text(String(format: "%.0f fps", s.fps)).font(Theme.brand(24, .semibold).monospacedDigit())
+            HStack(spacing: 8) {
+                Text("\(s.width) × \(s.height)")
+                Text(s.raw16 ? "RAW16" : "RAW8")
+                if let t = s.temperature { Text(String(format: "%.1f °C", t)) }
+            }
+            .font(.caption.monospacedDigit())
+            if s.dropped > 0 || s.timeouts > 0 {
+                Text("dropped \(s.dropped) · timeouts \(s.timeouts)").font(.caption.monospacedDigit()).foregroundStyle(Theme.run)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .help("Frames per second arriving from the camera, the ROI and bit depth; dropped = frames the camera's own buffer lost")
+    }
+}
+
+/// Crosshair at the frame centre and the detected target (its equivalent-area circle).
+struct TargetOverlay: View {
+    let target: FrameTarget?
+    let size: CGSize
+    let camera: StageCamera
+
+    var body: some View {
+        let t = camera.xform
+        Canvas { ctx, _ in
+            let c = t.toView(Double(size.width) / 2 - 0.5, Double(size.height) / 2 - 0.5)
+            var cross = Path()
+            cross.move(to: CGPoint(x: c.x - 12, y: c.y)); cross.addLine(to: CGPoint(x: c.x + 12, y: c.y))
+            cross.move(to: CGPoint(x: c.x, y: c.y - 12)); cross.addLine(to: CGPoint(x: c.x, y: c.y + 12))
+            ctx.stroke(cross, with: .color(Theme.astroOnPlate.opacity(0.6)), lineWidth: 1)
+            if let g = target {
+                let p0 = t.toView(g.x - g.radius, g.y - g.radius), p1 = t.toView(g.x + g.radius, g.y + g.radius)
+                ctx.stroke(Path(ellipseIn: CGRect(x: p0.x, y: p0.y, width: p1.x - p0.x, height: p1.y - p0.y)),
+                           with: .color(Theme.astroOnPlate.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Raw histogram per colour, log counts, with the 50–70 % target band for planets.
+struct HistogramView: View {
+    let hist: [[Int]]
+    let peakPct: Double
+    let saturatedPct: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Histogram").font(.caption.weight(.semibold))
+                Spacer()
+                Text(String(format: "peak %.0f %%", peakPct)).font(.caption.monospacedDigit())
+                    .foregroundStyle(peakPct > 85 ? Theme.run : peakPct >= 50 && peakPct <= 70 ? Theme.astro : .secondary)
+                if saturatedPct > 0.001 {
+                    Text(String(format: "· %.2f %% clipped", saturatedPct)).font(.caption.monospacedDigit()).foregroundStyle(Theme.run)
+                }
+            }
+            Canvas { ctx, size in
+                let band = CGRect(x: size.width * 0.5, y: 0, width: size.width * 0.2, height: size.height)
+                ctx.fill(Path(band), with: .color(Theme.astro.opacity(0.10)))
+                let colours: [Color] = hist.count == 3 ? [.red, .green, Color(hex: 0x4F8BFF)] : [Theme.ink]
+                let top = log(Double((hist.flatMap { $0.dropFirst(2) }.max() ?? 1) + 1))
+                for (k, h) in hist.enumerated() {
+                    var p = Path()
+                    for (i, c) in h.enumerated() {
+                        let x = size.width * CGFloat(i) / 255
+                        let y = size.height * (1 - CGFloat(log(Double(c) + 1) / max(top, 1)))
+                        if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+                    }
+                    ctx.stroke(p, with: .color(colours[k].opacity(0.85)), lineWidth: 1.2)
+                }
+                let px = size.width * CGFloat(peakPct / 100)
+                var m = Path(); m.move(to: CGPoint(x: px, y: 0)); m.addLine(to: CGPoint(x: px, y: size.height))
+                ctx.stroke(m, with: .color(Theme.run.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+        }
+        .help("Raw levels from the camera (before any display stretch). Planets: keep the peak in the shaded 50–70 % band")
+    }
+}
+
+struct CaptureSidebar: View {
+    @Environment(CaptureStore.self) private var store
+
+    var body: some View {
+        List {
+            Section("Camera") {
+                ForEach(store.cameras) { c in
+                    Button {
+                        Task {
+                            if store.isRunning, c.id != store.selectedID { await store.acquire("capture", camera: c.id) }
+                            else { store.selectedID = c.id }
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: c.simulated ? "cube.transparent" : "camera")
+                            VStack(alignment: .leading) {
+                                Text(c.name).lineLimit(1)
+                                Text("\(c.maxWidth) × \(c.maxHeight) · \(String(format: "%.2f", c.pixelUm)) µm · \(c.bayer ?? "mono")")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if c.id == store.selectedID { Image(systemName: "checkmark").foregroundStyle(Theme.astro) }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let n = store.sdkNote { Text(n).font(.caption).foregroundStyle(.secondary) }
+            }
+            if store.isRunning {
+                Section("Now") {
+                    LabeledContent("Frames") { Text("\(store.stats.frames)").monospacedDigit() }
+                    LabeledContent("Rate") { Text(String(format: "%.1f fps", store.stats.fps)).monospacedDigit() }
+                    LabeledContent("Dropped") { Text("\(store.stats.dropped)").monospacedDigit() }
+                    if store.stats.restarts > 0 { LabeledContent("Video restarts") { Text("\(store.stats.restarts)").monospacedDigit() } }
+                    if let t = store.stats.temperature { LabeledContent("Sensor") { Text(String(format: "%.1f °C", t)).monospacedDigit() } }
+                    if store.uses("collimate") { Label("Also feeding Collimate", systemImage: "scope").font(.caption) }
+                }
+            }
+        }
+    }
+}
+
+struct CaptureInspector: View {
+    @Environment(CaptureStore.self) private var store
+
+    private func range(_ c: CamControl, _ lo: Int, _ hi: Int) -> ClosedRange<Double> {
+        let r = store.ranges[c]
+        return Double(r?.min ?? lo)...Double(max(r?.max ?? hi, (r?.min ?? lo) + 1))
+    }
+
+    var body: some View {
+        @Bindable var store = store
+        Form {
+            Section("Exposure") {
+                LabeledContent("Exposure") {
+                    HStack {
+                        TextField("", value: Binding(get: { Double(store.settings.exposureUs) / 1000 },
+                                                       set: { store.settings.exposureUs = max(1, Int(($0 * 1000).rounded())) }),
+                                  format: .number.precision(.fractionLength(0...3)))
+                            .labelsHidden().frame(width: 70).multilineTextAlignment(.trailing)
+                        Text("ms").foregroundStyle(.secondary)
+                        Stepper("", value: Binding(get: { Double(store.settings.exposureUs) / 1000 },
+                                                   set: { store.settings.exposureUs = max(1, Int(($0 * 1000).rounded())) }),
+                                in: 0.032...2000, step: 1).labelsHidden()
+                    }
+                }
+                .help("Planets: short enough to freeze the seeing (5–20 ms), long enough for a 50–70 % histogram peak")
+                LabeledContent("Gain") {
+                    HStack {
+                        Slider(value: Binding(get: { Double(store.settings.gain) }, set: { store.settings.gain = Int($0) }),
+                               in: range(.gain, 0, 600), step: 1)
+                        Text("\(store.settings.gain)").monospacedDigit().frame(width: 36, alignment: .trailing)
+                    }
+                }
+                LabeledContent("Offset") {
+                    Stepper("\(store.settings.offset)", value: $store.settings.offset, in: Int(range(.offset, 0, 255).lowerBound)...Int(range(.offset, 0, 255).upperBound))
+                        .monospacedDigit()
+                }
+                .help("Black level (ASICap's Brightness): just high enough that no pixel sits at 0")
+            }
+            Section("Frame") {
+                Picker("ROI", selection: Binding(get: { RoiPreset.of(store.settings, store.info) },
+                                                 set: { p in let s = p.size(store.info); store.settings.width = s.0; store.settings.height = s.1 })) {
+                    ForEach(RoiPreset.allCases) { Text($0.label).tag($0) }
+                }
+                .help("Region of interest: smaller = faster. 480 × 480 fits Saturn and Jupiter at your scale")
+                Picker("Bit depth", selection: $store.settings.raw16) {
+                    Text("RAW8").tag(false)
+                    Text("RAW16").tag(true).disabled(!(store.info?.raw16 ?? false))
+                }
+                .pickerStyle(.segmented)
+                if (store.info?.bins.count ?? 1) > 1 {
+                    Picker("Bin", selection: $store.settings.bin) {
+                        ForEach(store.info?.bins ?? [1], id: \.self) { Text("\($0) × \($0)").tag($0) }
+                    }
+                }
+                Picker("Flip", selection: $store.settings.flip) {
+                    Text("None").tag(0); Text("Horizontal").tag(1); Text("Vertical").tag(2); Text("Both").tag(3)
+                }
+                Button("Centre on the planet", systemImage: "scope") { store.centreOnTarget() }
+                    .disabled(store.stats.target == nil)
+                    .help("Move the ROI on the sensor so the planet is in the middle")
+            }
+            Section("USB") {
+                LabeledContent("USB limit") {
+                    HStack {
+                        Slider(value: Binding(get: { Double(store.settings.bandwidth) }, set: { store.settings.bandwidth = Int($0) }),
+                               in: range(.bandwidth, 40, 100), step: 1)
+                        Text("\(store.settings.bandwidth)").monospacedDigit().frame(width: 30, alignment: .trailing)
+                    }
+                }
+                if store.ranges[.highSpeed] != nil {
+                    Toggle("High speed mode", isOn: $store.settings.highSpeed)
+                        .help("Faster readout at 10-bit (ZWO): more fps, slightly more noise")
+                }
+            }
+            if store.info?.bayer != nil {
+                Section("White balance") {
+                    LabeledContent("Red") {
+                        Slider(value: Binding(get: { Double(store.settings.wbR) }, set: { store.settings.wbR = Int($0) }), in: range(.wbR, 1, 99), step: 1)
+                    }
+                    LabeledContent("Blue") {
+                        Slider(value: Binding(get: { Double(store.settings.wbB) }, set: { store.settings.wbB = Int($0) }), in: range(.wbB, 1, 99), step: 1)
+                    }
+                }
+            }
+            Section("Display") {
+                Toggle("Stretch preview", isOn: $store.stretch)
+                    .help("Brighten the preview only; recorded data are never stretched")
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+enum RoiPreset: String, CaseIterable, Identifiable {
+    case r320, r480, r640, r800, full, custom
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .r320: "320 × 320"
+        case .r480: "480 × 480"
+        case .r640: "640 × 640"
+        case .r800: "800 × 800"
+        case .full: "Full sensor"
+        case .custom: "Custom"
+        }
+    }
+    func size(_ info: CameraInfo?) -> (Int, Int) {
+        switch self {
+        case .r320: (320, 320)
+        case .r480: (480, 480)
+        case .r640: (640, 640)
+        case .r800: (800, 800)
+        case .full, .custom: (info?.maxWidth ?? 1936, info?.maxHeight ?? 1096)
+        }
+    }
+    static func of(_ s: CameraSettings, _ info: CameraInfo?) -> RoiPreset {
+        allCases.first { $0 != .custom && $0.size(info) == (s.width, s.height) } ?? .custom
+    }
+}

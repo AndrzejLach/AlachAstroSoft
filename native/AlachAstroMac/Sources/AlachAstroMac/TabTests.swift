@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.capture, capture), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -335,10 +335,88 @@ extension TabTests {
     }
 }
 
+extension TabTests {
+    /// Capture tab on the simulated camera: preview, rate, histogram, controls, ROI, bit depth, release.
+    static func capture(_ app: AppModel, _ folder: String) async {
+        let c = app.capture
+        let saved = c.settings
+        defer { c.settings = saved }
+        await c.refresh()
+        check(c.cameras.contains { $0.id == "sim:planet" }, "capture: cameras listed (\(c.cameras.map(\.name)); \(c.sdkNote ?? ""))")
+        c.settings = CameraSettings()
+        await c.acquire("capture", camera: "sim:planet")
+        await SelfTest.waitFor(20) { c.image != nil && c.stats.fps > 20 && c.stats.target != nil }
+        check(c.isRunning && c.image != nil && c.pixelSize == CGSize(width: 480, height: 480),
+              "capture: live preview 480 × 480 (\(Int(c.pixelSize.width)) × \(Int(c.pixelSize.height)))")
+        check(c.stats.fps > 20, "capture: frame rate (\(String(format: "%.0f", c.stats.fps)) fps)")
+        check(c.stats.histogram.count == 3 && (30...90).contains(c.stats.peakPct),
+              "capture: RGGB histogram, peak \(String(format: "%.0f", c.stats.peakPct)) %")
+        if let t = c.stats.target {
+            check(abs(t.x - 240) < 20 && abs(t.y - 240) < 20 && (120...170).contains(t.radius),
+                  "capture: planet found at \(Int(t.x)), \(Int(t.y)) r \(Int(t.radius))")
+        }
+        let peak = c.stats.peakPct
+        c.settings.exposureUs = 10_000
+        await SelfTest.waitFor(10) { c.stats.peakPct < peak * 0.7 }
+        check(c.stats.peakPct < peak * 0.7, "capture: shorter exposure darkens (\(Int(peak)) -> \(Int(c.stats.peakPct)) %)")
+        c.settings.width = 320; c.settings.height = 320
+        await SelfTest.waitFor(10) { c.pixelSize.width == 320 }
+        check(c.pixelSize == CGSize(width: 320, height: 320), "capture: ROI 320 × 320 restarts video")
+        c.settings.raw16 = true
+        await SelfTest.waitFor(10) { c.stats.raw16 }
+        check(c.stats.raw16 && c.stats.histogram.count == 3, "capture: RAW16")
+        c.settings.raw16 = false; c.settings.width = 480; c.settings.height = 480
+        c.settings.centerX = 0.45
+        await SelfTest.waitFor(10) { (c.stats.target?.x ?? 0) > 300 }
+        let off = c.stats.target?.x ?? 0
+        c.centreOnTarget()
+        await SelfTest.waitFor(10) { abs((c.stats.target?.x ?? 0) - 240) < 20 }
+        check(off > 300 && abs((c.stats.target?.x ?? 0) - 240) < 20,
+              "capture: centre on the planet (\(Int(off)) -> \(Int(c.stats.target?.x ?? 0)))")
+        await c.release("capture")
+        check(!c.isRunning, "capture: camera released")
+    }
+
+    /// Collimate fed by the camera (simulated defocused star, shadow 6 % right, 3 % up).
+    static func collimateCamera(_ app: AppModel, _ folder: String) async {
+        let c = app.collimate
+        await app.capture.refresh()
+        await c.startCamera(id: "sim:donut")
+        await SelfTest.waitFor(30) { (c.state?.current?.n ?? 0) >= 3 }
+        let r = c.state?.current
+        check(c.usingCamera && app.capture.uses("collimate") && r != nil,
+              "collimate camera: frames measured (\(c.state?.seq ?? 0); \(c.state?.last?.error ?? ""))")
+        if let r {
+            check(abs(r.offX - 0.06) < 0.02 && abs(r.offY + 0.03) < 0.02,
+                  "collimate camera: offset \(String(format: "%.3f, %.3f", r.offX, r.offY)) (truth 0.060, -0.030)")
+        }
+        await c.close()
+        check(!app.capture.isRunning && !c.usingCamera, "collimate camera: camera released on stop")
+    }
+}
+
 /// Puts a tab into a representative state for screenshots.
 @MainActor enum TabDemo {
     static func prepare(_ tab: AppTab, app: AppModel, env: [String: String]) async {
         switch tab {
+        case .capture:   // DEROT_SNAPSHOT_CAMERA = camera id (sim:planet, zwo:0) or "zwo" for the first real one
+            let c = app.capture
+            await c.refresh()
+            let want = env["DEROT_SNAPSHOT_CAMERA"] ?? "sim:planet"
+            let id = want == "zwo" ? c.cameras.first { !$0.simulated }?.id : want
+            print("capture: cameras \(c.cameras.map(\.id)) \(c.sdkNote ?? "")"); fflush(stdout)
+            if let e = env["DEROT_SNAPSHOT_EXPOSURE"].flatMap(Double.init) { c.settings.exposureUs = Int(e * 1000) }
+            if let g = env["DEROT_SNAPSHOT_GAIN"].flatMap(Int.init) { c.settings.gain = g }
+            if let r = env["DEROT_SNAPSHOT_ROI"].flatMap(Int.init) { c.settings.width = r; c.settings.height = r }
+            c.stretch = env["DEROT_SNAPSHOT_STRETCH"] == "1"
+            if let id { await c.acquire("capture", camera: id) }
+            for k in 0..<Int(env["DEROT_SNAPSHOT_STATS"] ?? "0")! {
+                try? await Task.sleep(for: .seconds(1))
+                let s = c.stats
+                print(String(format: "capture %2d: %.1f fps, frames %d, dropped %d, timeouts %d, restarts %d, peak %.0f %%, %@ °C %@",
+                             k, s.fps, s.frames, s.dropped, s.timeouts, s.restarts, s.peakPct,
+                             s.temperature.map { String(format: "%.1f", $0) } ?? "-", c.error ?? "")); fflush(stdout)
+            }
         case .ephemeris:
             let e = app.ephemeris
             await e.loadDefaults()

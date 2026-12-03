@@ -108,6 +108,9 @@ final class CollimateStore {
     /// Normalised (0...1) rectangle of the window that is measured; nil = whole window.
     var region: CGRect? { didSet { streamer?.region = region } }
     private var streamer: WindowStreamer?
+    /// The Capture tab's camera (Phase 8a): frames straight from the camera, no window capture.
+    @ObservationIgnored weak var capture: CaptureStore?
+    var usingCamera = false
     private var scWindows: [CGWindowID: SCWindow] = [:]
     private var poller: Task<Void, Never>?
     private var shownSeq = -1
@@ -235,7 +238,33 @@ final class CollimateStore {
 
     // MARK: live window (7b)
 
-    var isLive: Bool { streamer != nil }
+    var isLive: Bool { streamer != nil || usingCamera }
+
+    /// Collimate from the camera itself: raw frames a few times a second, measured as data
+    /// (no preview crop or display stretch), while the Capture tab can keep showing the preview.
+    func startCamera(id: String? = nil) async {
+        guard let capture else { return }
+        SimulatorWindow.close()
+        await open(["source": .string("stream")])
+        guard state?.source == "stream" else { return }
+        await capture.acquire("collimate", camera: id)
+        guard capture.isRunning else {
+            error = capture.error ?? "The camera did not open"
+            await close(); return
+        }
+        usingCamera = true
+        let service = self.service, gate = PushGate(), name = capture.info?.name ?? "camera"
+        capture.setTap(0.2) { frame in
+            guard gate.enter() else { return }
+            let g = greyFrame(frame)
+            Task {
+                _ = try? await service.postData("api/collimate/push", [
+                    "width": .number(Double(g.width)), "height": .number(Double(g.height)),
+                    "data": .string(g.data.base64EncodedString()), "name": .string(name), "camera": .bool(true)])
+                gate.leave()
+            }
+        }
+    }
 
     /// List windows to capture; asks for Screen Recording the first time.
     func chooseWindow() async {
@@ -290,6 +319,11 @@ final class CollimateStore {
     }
 
     func stopLive() async {
+        if usingCamera {
+            usingCamera = false
+            capture?.setTap(0, nil)
+            await capture?.release("collimate")
+        }
         guard let s = streamer else { return }
         streamer = nil; liveWindow = nil; regionMode = false
         await s.stop()
@@ -344,11 +378,14 @@ struct CollimateView: View {
                         ContentUnavailableView {
                             Label("Collimate", systemImage: "scope")
                         } description: {
-                            Text("Read ASICap's preview window live, watch the folder it saves snapshots to, or practise on the simulator. Defocus a bright star and centre it.")
+                            Text("Read the camera directly, read ASICap's preview window live, watch the folder it saves snapshots to, or practise on the simulator. Defocus a bright star and centre it.")
                         } actions: {
                             HStack {
-                                Button("Live window…") { Task { await store.chooseWindow() } }
+                                Button("Camera") { Task { await store.startCamera() } }
                                     .buttonStyle(.glassProminent)
+                                    .help("Read the camera directly (close ASICap first)")
+                                Button("Live window…") { Task { await store.chooseWindow() } }
+                                    .buttonStyle(.glass)
                                 Button("Watch folder…") { if let d = chooseFolder(prompt: "Watch") { Task { await store.openFolder(d) } } }
                                     .buttonStyle(.glass)
                                 Button("Simulator") { Task { await store.openSimulator() } }.buttonStyle(.glass)
@@ -398,6 +435,10 @@ struct CollimateView: View {
         .navigationSubtitle(subtitle)
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
+                Button { Task { await store.startCamera() } } label: {
+                    Label("Camera", systemImage: "camera.aperture")
+                }
+                .help("Read the camera directly (the Capture tab's camera; close ASICap first)")
                 Button { Task { await store.chooseWindow() } } label: {
                     Label("Live window", systemImage: "macwindow.badge.plus")
                 }
@@ -434,7 +475,10 @@ struct CollimateView: View {
     private var subtitle: String {
         guard let s = store.state, !s.source.isEmpty else { return "" }
         if s.source == "simulator" { return "Simulator" }
-        if s.source == "stream" { return store.liveWindow.map { "Live · \($0.app)" } ?? "Live" }
+        if s.source == "stream" {
+            if store.usingCamera { return "Camera · \(store.capture?.info?.name ?? "")" }
+            return store.liveWindow.map { "Live · \($0.app)" } ?? "Live"
+        }
         return s.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
     }
 }
@@ -549,7 +593,7 @@ struct CollimateSidebar: View {
             if let s = store.state, !s.source.isEmpty {
                 Section("Source") {
                     Label(s.source == "simulator" ? "Simulator (hidden rig)"
-                          : s.source == "stream" ? (store.liveWindow?.label ?? "Live window")
+                          : s.source == "stream" ? (store.usingCamera ? (store.capture?.info?.name ?? "Camera") : (store.liveWindow?.label ?? "Live window"))
                           : (s.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""),
                           systemImage: s.source == "simulator" ? "cube.transparent" : s.source == "stream" ? "macwindow" : "folder")
                         .lineLimit(2)
@@ -610,7 +654,14 @@ struct CollimateInspector: View {
         @Bindable var store = store
         Form {
             if let s = store.state, !s.source.isEmpty {
-                if s.source == "stream" {
+                if s.source == "stream", store.usingCamera {
+                    Section("Camera") {
+                        Text(store.capture?.info?.name ?? "Camera").font(.callout)
+                        Text("Frames come straight from the camera (raw levels, no window capture). Set exposure and gain in the Capture tab: keep the donut's brightest part below 80 %.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("Stop the camera", systemImage: "stop.circle") { Task { await store.close() } }
+                    }
+                } else if s.source == "stream" {
                     Section("Live window") {
                         if let w = store.liveWindow {
                             Text(w.label).font(.callout).lineLimit(2)
@@ -864,4 +915,12 @@ struct RegionDragLayer: View {
                 start = nil; end = nil
             })
     }
+}
+
+/// Lets one frame at a time through to the service; others are skipped.
+final class PushGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var busy = false
+    func enter() -> Bool { lock.withLock { if busy { return false }; busy = true; return true } }
+    func leave() { lock.withLock { busy = false } }
 }

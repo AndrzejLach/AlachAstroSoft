@@ -169,7 +169,10 @@ class Controller:
             raise ApiError(400, f"frame is {len(raw)} bytes, expected {w} x {h}")
         data = np.frombuffer(raw, np.uint8).reshape(h, w).copy()
         self._record(data)
-        r = measure(data, opts=MeasureOptions(display=True, crop_to_preview=True))
+        if body.get("camera"):  # raw camera levels (the app's own capture): measured as data
+            r = measure(data)
+        else:  # a captured window: display-stretched preview inside the program's interface
+            r = measure(data, opts=MeasureOptions(display=True, crop_to_preview=True))
         name = str(body.get("name") or "live")
         r.time, r.source = time.time(), name
         self._add(r, data, False, name)

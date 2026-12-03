@@ -28,3 +28,6 @@ packaging/Derot.iconset/
 .venv-build/
 testdata/**/captures/
 testdata/**/references/
+
+# ZWO SDK (fetched by scripts/fetch_zwo_sdk.sh)
+native/vendor/

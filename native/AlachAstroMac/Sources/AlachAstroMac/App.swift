@@ -42,7 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { service.stop() }
+    func applicationWillTerminate(_ notification: Notification) {
+        app.capture.controller?.stop()   // hand the camera back to the system
+        service.stop()
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 

@@ -1,0 +1,331 @@
+import CoreGraphics
+import Foundation
+
+/// A CGImage handed between threads (immutable once made).
+struct FrameImage: @unchecked Sendable {
+    let image: CGImage
+}
+
+/// Where the planet (or star) sits in the frame, from a quick threshold centroid.
+struct FrameTarget: Equatable, Sendable {
+    let x: Double
+    let y: Double
+    let radius: Double
+}
+
+/// What the UI shows about the running camera, refreshed by the preview queue.
+struct CaptureStats: Sendable {
+    var fps = 0.0
+    var frames = 0
+    var dropped = 0
+    var timeouts = 0
+    var restarts = 0
+    var temperature: Double?
+    var width = 0
+    var height = 0
+    var raw16 = false
+    /// 256 bins per colour (R, G, B by Bayer position; one entry for mono) of the raw data.
+    var histogram: [[Int]] = []
+    /// 99.9th percentile of the brightest channel, % of full scale.
+    var peakPct = 0.0
+    /// Pixels at full scale, % of the frame.
+    var saturatedPct = 0.0
+    var target: FrameTarget?
+    var error: String?
+}
+
+/// One frame copied out of the capture loop for preview / analysis.
+struct RawFrame: Sendable {
+    let data: Data
+    let width: Int
+    let height: Int
+    let raw16: Bool
+    let bayer: String?
+    let time: Date
+}
+
+/// Owns one camera on a dedicated thread in video mode. The loop never waits on the UI: a frame
+/// is copied for the preview only when the preview queue is idle, and analysis taps get at most
+/// a few frames a second. Every SDK call (controls too) is made on the capture thread.
+final class CameraController: @unchecked Sendable {
+    let device: CameraDevice
+    let ranges: [CamControl: ControlRange]
+    private let lock = NSLock()
+    private var applied: CameraSettings?
+    private var pending: CameraSettings
+    private var stopFlag = false
+    private var thread: Thread?
+    private let done = DispatchSemaphore(value: 0)
+    private let previewQueue = DispatchQueue(label: "pl.alach.capture.preview", qos: .userInitiated)
+    private var previewBusy = false
+    private var lastPreview = Date.distantPast
+    private var lastTap = Date.distantPast
+    private var stats = CaptureStats()
+    private var image: FrameImage?
+    private var frameTimes: [Date] = []
+    /// Display: stretch the preview between the 0.5th and 99.95th percentile (data are never changed).
+    var stretch = false
+    /// Called on the preview queue with a copy of a frame, at most `tapInterval` apart.
+    var tap: (@Sendable (RawFrame) -> Void)?
+    var tapInterval = 0.25
+    var previewInterval = 1.0 / 30
+
+    init(device: CameraDevice, settings: CameraSettings) throws {
+        self.device = device
+        ranges = try device.open()
+        pending = settings
+    }
+
+    var settings: CameraSettings { lock.withLock { pending } }
+    func update(_ s: CameraSettings) { lock.withLock { pending = s } }
+    var snapshot: (CaptureStats, FrameImage?) { lock.withLock { (stats, image) } }
+    var isRunning: Bool { lock.withLock { thread != nil && !stopFlag } }
+
+    func start() {
+        lock.withLock {
+            guard thread == nil else { return }
+            stopFlag = false
+            let t = Thread { [self] in loop() }
+            t.name = "camera capture"
+            t.qualityOfService = .userInteractive
+            thread = t
+            t.start()
+        }
+    }
+
+    /// Stops video and closes the camera (it can be opened again with a new controller).
+    func stop() {
+        let running: Bool = lock.withLock {
+            guard thread != nil else { return false }
+            stopFlag = true
+            return true
+        }
+        if running { done.wait() }
+        lock.withLock { thread = nil }
+        device.close()
+    }
+
+    // MARK: capture thread
+
+    private func apply(_ s: CameraSettings, restartingVideo videoOn: inout Bool) throws {
+        let old = applied
+        let info = device.info
+        if old == nil || old!.width != s.width || old!.height != s.height || old!.bin != s.bin || old!.raw16 != s.raw16 {
+            if videoOn { device.stopVideo(); videoOn = false }
+            let r = s.roi(for: info)
+            try device.setFormat(width: r.w, height: r.h, bin: s.bin, raw16: s.raw16 && info.raw16)
+            try device.setStart(x: r.x, y: r.y)
+        } else if old!.centerX != s.centerX || old!.centerY != s.centerY {
+            let r = s.roi(for: info)
+            try device.setStart(x: r.x, y: r.y)
+        }
+        func set(_ c: CamControl, _ v: Int, _ was: Int?) throws {
+            guard let range = ranges[c], range.writable, v != was else { return }
+            try device.setControl(c, range.clamp(v))
+        }
+        try set(.exposure, s.exposureUs, old?.exposureUs)
+        try set(.gain, s.gain, old?.gain)
+        try set(.offset, s.offset, old?.offset)
+        try set(.bandwidth, s.bandwidth, old?.bandwidth)
+        try set(.highSpeed, s.highSpeed ? 1 : 0, old.map { $0.highSpeed ? 1 : 0 })
+        try set(.flip, s.flip, old?.flip)
+        try set(.wbR, s.wbR, old?.wbR)
+        try set(.wbB, s.wbB, old?.wbB)
+        try set(.gamma, s.gamma, old?.gamma)
+        applied = s
+    }
+
+    private func loop() {
+        defer { done.signal() }
+        var videoOn = false
+        var buffer = [UInt8]()
+        var current = CameraSettings()
+        var misses = 0
+        var lastTemp = Date.distantPast
+        defer { if videoOn { device.stopVideo() } }
+        while true {
+            let (want, stop) = lock.withLock { (pending, stopFlag) }
+            if stop { return }
+            do {
+                if want != applied {
+                    try apply(want, restartingVideo: &videoOn)
+                    current = want
+                }
+                let roi = current.roi(for: device.info)
+                let size = roi.w * roi.h * (current.raw16 && device.info.raw16 ? 2 : 1)
+                if buffer.count != size { buffer = [UInt8](repeating: 0, count: size) }
+                if !videoOn { try device.startVideo(); videoOn = true }
+                let wait = max(500, current.exposureUs / 500 + 500)
+                let got = try buffer.withUnsafeMutableBytes { try device.read(into: $0.baseAddress!, size: size, waitMs: wait) }
+                let now = Date()
+                if !got {
+                    misses += 1
+                    lock.withLock { stats.timeouts += 1 }
+                    if misses >= 3 {   // the SDK sometimes stalls on macOS: restart video mode
+                        device.stopVideo(); videoOn = false; misses = 0
+                        lock.withLock { stats.restarts += 1 }
+                    }
+                    continue
+                }
+                misses = 0
+                if now.timeIntervalSince(lastTemp) > 2 {
+                    lastTemp = now
+                    let t = device.temperature(), d = device.droppedFrames()
+                    lock.withLock { stats.temperature = t; stats.dropped = d }
+                }
+                frameArrived(buffer, roi.w, roi.h, current.raw16 && device.info.raw16, now)
+            } catch {
+                lock.withLock { stats.error = error.localizedDescription; stopFlag = true }
+                return
+            }
+        }
+    }
+
+    private func frameArrived(_ buf: [UInt8], _ w: Int, _ h: Int, _ raw16: Bool, _ now: Date) {
+        let (wantPreview, wantTap, tap) = lock.withLock { () -> (Bool, Bool, (@Sendable (RawFrame) -> Void)?) in
+            stats.frames += 1
+            frameTimes.append(now)
+            while let first = frameTimes.first, now.timeIntervalSince(first) > 1.0 { frameTimes.removeFirst() }
+            if frameTimes.count > 1, let a = frameTimes.first {
+                stats.fps = Double(frameTimes.count - 1) / max(now.timeIntervalSince(a), 1e-3)
+            }
+            let p = !previewBusy && now.timeIntervalSince(lastPreview) >= previewInterval
+            let t = p && self.tap != nil && now.timeIntervalSince(lastTap) >= tapInterval
+            if p { previewBusy = true; lastPreview = now }
+            if t { lastTap = now }
+            return (p, t, self.tap)
+        }
+        guard wantPreview else { return }
+        let frame = RawFrame(data: Data(buf), width: w, height: h, raw16: raw16, bayer: device.info.bayer, time: now)
+        previewQueue.async { [self] in
+            let (img, hist, peak, sat, target) = render(frame)
+            lock.withLock {
+                image = img
+                stats.histogram = hist; stats.peakPct = peak; stats.saturatedPct = sat; stats.target = target
+                stats.width = w; stats.height = h; stats.raw16 = raw16
+                previewBusy = false
+            }
+            if wantTap { tap?(frame) }
+        }
+    }
+
+    // MARK: preview queue
+
+    /// Debayered (2 x 2 cells) 8-bit preview, raw histogram, peak, saturation and target centroid.
+    private func render(_ f: RawFrame) -> (FrameImage?, [[Int]], Double, Double, FrameTarget?) {
+        let w = f.width, h = f.height, n = w * h
+        var lv = [UInt8](repeating: 0, count: n)
+        f.data.withUnsafeBytes { src in
+            if f.raw16 {
+                let s = src.bindMemory(to: UInt16.self)
+                for i in 0..<n { lv[i] = UInt8(s[i] >> 8) }
+            } else {
+                let s = src.bindMemory(to: UInt8.self)
+                for i in 0..<n { lv[i] = s[i] }
+            }
+        }
+        let colour = f.bayer != nil
+        // channel of each Bayer position: index = (y & 1) * 2 + (x & 1)
+        let order: [Int] = switch f.bayer {
+        case "BGGR": [2, 1, 1, 0]
+        case "GRBG": [1, 0, 2, 1]
+        case "GBRG": [1, 2, 0, 1]
+        default: [0, 1, 1, 2]
+        }
+        var hist = Array(repeating: [Int](repeating: 0, count: 256), count: colour ? 3 : 1)
+        var sat = 0
+        for y in 0..<h {
+            let row = y * w, py = (y & 1) * 2
+            for x in 0..<w {
+                let v = Int(lv[row + x])
+                hist[colour ? order[py + (x & 1)] : 0][v] += 1
+                if v == 255 { sat += 1 }
+            }
+        }
+        func pct(_ hh: [Int], _ q: Double) -> Int {
+            let total = hh.reduce(0, +), limit = Int(Double(total) * q)
+            var acc = 0
+            for (i, c) in hh.enumerated() { acc += c; if acc >= limit { return i } }
+            return 255
+        }
+        let peak = hist.map { pct($0, 0.999) }.max() ?? 0
+        // display levels
+        var lo = 0.0, hi = 255.0
+        if stretch {
+            let all = (0..<256).map { i in hist.reduce(0) { $0 + $1[i] } }
+            lo = Double(pct(all, 0.005)); hi = max(lo + 8, Double(pct(all, 0.9995)))
+        }
+        let k = 255 / (hi - lo)
+        var lut = [UInt8](repeating: 0, count: 256)
+        for i in 0..<256 { lut[i] = UInt8(max(0, min(255, (Double(i) - lo) * k))) }
+        var rgba = [UInt8](repeating: 255, count: n * 4)
+        var sx = 0.0, sy = 0.0, sw = 0.0
+        let thr = UInt8(max(12, peak / 4))
+        if colour {
+            for y in stride(from: 0, to: h - 1, by: 2) {
+                for x in stride(from: 0, to: w - 1, by: 2) {
+                    let a = y * w + x
+                    let cell = [lv[a], lv[a + 1], lv[a + w], lv[a + w + 1]]
+                    var c = [0, 0, 0], m = [0, 0, 0]
+                    for j in 0..<4 { c[order[j]] += Int(cell[j]); m[order[j]] += 1 }
+                    let r = lut[c[0] / max(m[0], 1)], g = lut[c[1] / max(m[1], 1)], b = lut[c[2] / max(m[2], 1)]
+                    for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                        let o = ((y + dy) * w + x + dx) * 4
+                        rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b
+                    }
+                    let l = UInt8((c[0] / max(m[0], 1) + c[1] / max(m[1], 1) + c[2] / max(m[2], 1)) / 3)
+                    if l >= thr { let wgt = Double(l); sx += wgt * Double(x + 1); sy += wgt * Double(y + 1); sw += wgt }
+                }
+            }
+        } else {
+            for i in 0..<n {
+                let v = lut[Int(lv[i])], o = i * 4
+                rgba[o] = v; rgba[o + 1] = v; rgba[o + 2] = v
+                if lv[i] >= thr { let wgt = Double(lv[i]); sx += wgt * Double(i % w); sy += wgt * Double(i / w); sw += wgt }
+            }
+        }
+        var target: FrameTarget?
+        if sw > 0, peak >= 24 {
+            // equivalent-area radius of the pixels above the threshold
+            let count = colour ? Double(hist[1][Int(thr)...].reduce(0, +)) * 2 : Double(hist[0][Int(thr)...].reduce(0, +))
+            let radius = sqrt(max(count, 1) / .pi)
+            // a planet is a compact bright disc: not most of the frame (room light, flats, clouds)
+            if radius < 0.42 * Double(min(w, h)) { target = FrameTarget(x: sx / sw - 0.5 * (colour ? 1 : 0), y: sy / sw - 0.5 * (colour ? 1 : 0),
+                                 radius: radius) }
+        }
+        let img = rgba.withUnsafeMutableBytes { p -> CGImage? in
+            guard let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+            return ctx.makeImage()
+        }
+        return (img.map(FrameImage.init), hist, Double(peak) / 255 * 100, Double(sat) / Double(max(n, 1)) * 100, target)
+    }
+}
+
+/// Camera frame -> 8-bit grey for the collimation service (Bayer cells averaged, longer side <= maxSide).
+func greyFrame(_ f: RawFrame, maxSide: Int = 900) -> GreyFrame {
+    let w = f.width, h = f.height
+    let step = max(f.bayer != nil ? 2 : 1, Int((Double(max(w, h)) / Double(maxSide)).rounded(.up)))
+    let ow = w / step, oh = h / step
+    var out = Data(count: ow * oh)
+    f.data.withUnsafeBytes { src in
+        out.withUnsafeMutableBytes { dst in
+            let d = dst.bindMemory(to: UInt8.self)
+            for oy in 0..<oh {
+                for ox in 0..<ow {
+                    var acc = 0
+                    for dy in 0..<step {
+                        let row = (oy * step + dy) * w + ox * step
+                        for dx in 0..<step {
+                            acc += f.raw16 ? Int(src.load(fromByteOffset: (row + dx) * 2, as: UInt16.self) >> 8)
+                                           : Int(src[row + dx])
+                        }
+                    }
+                    d[oy * ow + ox] = UInt8(acc / (step * step))
+                }
+            }
+        }
+    }
+    return GreyFrame(data: out, width: ow, height: oh)
+}

@@ -22,6 +22,14 @@ cp native/AlachAstroMac/.build/release/AlachAstroMac "$APP/Contents/MacOS/AlachA
 cp packaging/AlachAstroSoft.icns "$APP/Contents/Resources/AlachAstroSoft.icns"
 ditto native/AlachAstroMac/Resources/fonts "$APP/Contents/Resources/fonts"  # Geist (SIL OFL)
 ditto build/native-service/derot-service "$APP/Contents/Resources/derot-service"
+# ZWO camera SDK (Capture tab, Phase 8): loaded at run time from Contents/Frameworks
+if [[ -f native/vendor/zwo/libASICamera2.dylib ]]; then
+  mkdir -p "$APP/Contents/Frameworks" "$APP/Contents/Resources/licenses"
+  cp native/vendor/zwo/libASICamera2.dylib native/vendor/zwo/libusb-1.0.0.dylib "$APP/Contents/Frameworks/"
+  cp native/vendor/zwo/LICENSE-*.txt "$APP/Contents/Resources/licenses/"
+else
+  echo "warning: no ZWO SDK (run scripts/fetch_zwo_sdk.sh): the app offers only the simulated camera"
+fi
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -51,6 +59,7 @@ echo "== 3/4 sign (${SIGN_ID/#-/ad hoc}, inside out)"
 find "$APP/Contents/Resources/derot-service" -type f \( -name "*.so" -o -name "*.dylib" \) \
   -exec codesign --force --sign "$SIGN_ID" {} + 2>/dev/null
 codesign --force --sign "$SIGN_ID" "$APP/Contents/Resources/derot-service/derot-service"
+[[ -d "$APP/Contents/Frameworks" ]] && codesign --force --sign "$SIGN_ID" "$APP/Contents/Frameworks/"*.dylib
 codesign --force --sign "$SIGN_ID" "$APP"
 codesign --verify --strict "$APP" && echo "signature ok"
 codesign -dr - "$APP" 2>&1 | grep designated

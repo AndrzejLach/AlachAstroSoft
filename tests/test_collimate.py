@@ -483,3 +483,24 @@ def test_service_simulator_window_loop(http: Any) -> None:
     truth = np.hypot(st["simulator"]["true_off_x"], st["simulator"]["true_off_y"])
     assert st["response"] is not None and truth < 0.03, st["guide"]
     http("close", {})
+
+
+def test_service_push_camera_frames(http: Any) -> None:
+    """Raw camera frames (the app's own capture, `camera: true`) are measured as data: a dim
+    linear donut with a dark sky, no display stretch or window crop."""
+    import base64
+
+    from derot.core.collimate.synth import DonutSpec, render_donut
+
+    http("open", {"source": "stream"})
+    a = render_donut(DonutSpec(obstruction=0.35, off_x=0.08, off_y=-0.04))
+    g = np.clip(a / a.max() * 150, 0, 255).astype(np.uint8)  # peak ~60 % like a sane exposure
+    h, w = g.shape
+    for _ in range(3):
+        r = http("push", {"width": w, "height": h, "camera": True,
+                          "data": base64.b64encode(g.tobytes()).decode()})  # fmt: skip
+        assert r["ok"], r
+    st = http("state")
+    assert st["last"]["area"] is None or st["last"]["area"] == []
+    assert abs(st["current"]["off_x"] - 0.08) < 0.01 and abs(st["current"]["off_y"] + 0.04) < 0.01
+    http("close", {})

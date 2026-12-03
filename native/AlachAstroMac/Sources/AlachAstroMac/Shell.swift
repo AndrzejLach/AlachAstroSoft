@@ -2,10 +2,11 @@ import CoreImage
 import SwiftUI
 
 enum AppTab: Int, CaseIterable, Identifiable {
-    case night, stack, measure, derotate, process, ephemeris, collimate
+    case capture, night, stack, measure, derotate, process, ephemeris, collimate
     var id: Int { rawValue }
     var title: String {
         switch self {
+        case .capture: "Capture"
         case .night: "Night"
         case .stack: "Stack"
         case .measure: "Measure"
@@ -30,6 +31,7 @@ final class AppModel {
     let process: ProcessStore
     let collimate: CollimateStore
     let equipment: EquipmentStore
+    let capture: CaptureStore
     /// Bumped to open Settings -> Equipment from code (snapshots, "set up your equipment" links).
     var settingsRequest = 0
     /// Red-on-black display for the observing site (keeps dark adaptation).
@@ -45,6 +47,8 @@ final class AppModel {
         process = ProcessStore(service: service)
         collimate = CollimateStore(service: service)
         equipment = EquipmentStore(service: service)
+        capture = CaptureStore(service: service)
+        collimate.capture = capture
         tab = AppTab.allCases[0]   // a new app always opens on the first tab
     }
 
@@ -61,13 +65,14 @@ struct RootView: View {
     var body: some View {
         Group {
             switch app.tab {
+            case .capture: CaptureView().environment(app.capture)
             case .night: NightView().environment(app.night)
             case .stack: StackView().environment(app.stack)
             case .measure: MeasureView().environment(app.measure)
             case .derotate: DerotateView().environment(app.derotate)
             case .process: ProcessView().environment(app.process)
             case .ephemeris: EphemerisView().environment(app.ephemeris)
-            case .collimate: CollimateView().environment(app.collimate)
+            case .collimate: CollimateView().environment(app.collimate).environment(app.capture)
             }
         }
         .id(app.tab)  // each tab brings its own split view, toolbar and inspector
@@ -86,7 +91,7 @@ struct TabPicker: View {
             }
             .pickerStyle(.segmented)
             .fixedSize()
-            .help("⌘1–⌘7")
+            .help("⌘1–⌘8")
             SetupMenu()
         }
     }
