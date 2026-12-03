@@ -51,8 +51,8 @@ Collimate real camera frames (7c).
   observer / instrument / telescope from the active equipment setup. AVI is not written (SER carries
   timestamps and >8-bit; ingest already reads both).
 - **Names and folders** like today, so pairing, ingest and the night tools keep working:
-  `<capture root>/<Planet>/<YYYY-MM-DD>Z/<YYYY-MM-DD-HHMM_T>-<Planet>.ser` (WinJUPOS time = mid-capture
-  UT, decimal minute), default root `~/ASICAP` (configurable).
+  `<capture root>/<Planet>/<YYYY-MM-DD>Z/<YYYY-MM-DD-HHMM_T>-<Planet>.ser` (UT **start**, tenths of a minute, as
+  ASICap names them; changed from mid-capture in 8b), default root `~/ASICAP` (configurable).
 - **Sidecar** `<capture>.ser.capture.json`: camera, every control value, ROI, start/end UTC, frames,
   dropped frames, fps, sensor temperature, equipment setup, software version. Ingest reads it the way
   it reads ASICap's `.txt` log today.
@@ -129,3 +129,14 @@ focusers (EAF), guiding, deep-sky long exposures.
   Bayer cells averaged to 8-bit grey, pushed with `camera: true` so the service measures raw levels
   (no window crop, no display handling). The camera is released when both Capture and Collimate stop
   and on quit.
+
+## 8b as built (2026-12-03)
+
+- `SerRecorder` (SerRecorder.swift): placeholder header, frames appended on its own queue from a pool of ~256 MB
+  (8-256 frames) filled by the capture thread; pool full = dropped frame (counted). Finish: wait for the queue,
+  append the int64 tick trailer, rewrite the header (frame count, local + UTC start), write the sidecar.
+  Limits by frames or seconds; frame size / bit depth changes end the recording (one size per SER).
+- Capture tab: Record / Stop recording, target, limit, folder, follow; recording HUD (frames, seconds, MB/s,
+  dropped, progress); "Recorded" list (click = show in Finder).
+- ROI follow: when the planet is more than ~6 % of the frame off centre, the ROI start moves (at most every
+  0.7 s), sign reversed for flipped axes.

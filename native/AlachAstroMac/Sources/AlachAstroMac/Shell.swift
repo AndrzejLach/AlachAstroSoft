@@ -49,6 +49,7 @@ final class AppModel {
         equipment = EquipmentStore(service: service)
         capture = CaptureStore(service: service)
         collimate.capture = capture
+        capture.equipment = equipment
         tab = AppTab.allCases[0]   // a new app always opens on the first tab
     }
 

@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.capture, capture), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.capture, capture), (.capture, captureRecord), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -339,8 +339,9 @@ extension TabTests {
     /// Capture tab on the simulated camera: preview, rate, histogram, controls, ROI, bit depth, release.
     static func capture(_ app: AppModel, _ folder: String) async {
         let c = app.capture
-        let saved = c.settings
-        defer { c.settings = saved }
+        let saved = (c.settings, c.follow)
+        defer { (c.settings, c.follow) = saved }
+        c.follow = false
         await c.refresh()
         check(c.cameras.contains { $0.id == "sim:planet" }, "capture: cameras listed (\(c.cameras.map(\.name)); \(c.sdkNote ?? ""))")
         c.settings = CameraSettings()
@@ -377,6 +378,63 @@ extension TabTests {
         check(!c.isRunning, "capture: camera released")
     }
 
+    /// Recording (8b) on the simulated camera: SER layout, header, per-frame UTC timestamps, sidecar,
+    /// ASICap-style name, then the service ingests it with the SER times.
+    static func captureRecord(_ app: AppModel, _ folder: String) async {
+        let c = app.capture
+        let saved = (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow)
+        defer { (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow) = saved }
+        let root = NSTemporaryDirectory() + "derot-capture-\(UUID().uuidString.prefix(8))"
+        c.root = root; c.target = "Saturn"; c.limitKind = "frames"; c.limitFrames = 300; c.follow = true
+        var st = CameraSettings(); st.exposureUs = 5000; st.gain = 360
+        c.settings = st
+        await c.acquire("capture", camera: "sim:planet")
+        await SelfTest.waitFor(10) { c.stats.frames > 5 }
+        let t0 = Date()
+        await c.record()
+        check(c.controller?.isRecording == true, "record: started (\(c.error ?? ""))")
+        await SelfTest.waitFor(30) { c.stats.recording?.finished == true && !c.recordings.isEmpty }
+        let secs = Date().timeIntervalSince(t0)
+        guard let r = c.recordings.first else { check(false, "record: finished"); await c.release(all: true); return }
+        let url = URL(fileURLWithPath: r.path)
+        let dayDir = url.deletingLastPathComponent().lastPathComponent
+        check(url.lastPathComponent.range(of: #"^\d{4}-\d{2}-\d{2}-\d{4}_\d-Saturn\.ser$"#, options: .regularExpression) != nil
+              && dayDir.hasSuffix("Z") && url.path.contains("/Saturn/"),
+              "record: named like ASICap (\(url.path.replacingOccurrences(of: root, with: "<root>")))")
+        check(r.frames == 300 && r.dropped == 0 && r.error == nil,
+              "record: 300 frames, 0 dropped in \(String(format: "%.1f", secs)) s (\(r.frames), \(r.dropped), \(r.error ?? "ok"))")
+        let data = (try? Data(contentsOf: url)) ?? Data()
+        let frameBytes = 480 * 480
+        check(data.count == 178 + 300 * frameBytes + 300 * 8, "record: SER size = header + frames + timestamps (\(data.count))")
+        func i32(_ o: Int) -> Int { Int(data.subdata(in: o..<o + 4).withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }) }
+        func i64(_ o: Int) -> Int64 { data.subdata(in: o..<o + 8).withUnsafeBytes { $0.loadUnaligned(as: Int64.self) } }
+        if data.count > 178 + 300 * frameBytes {
+            check(String(decoding: data.prefix(14), as: UTF8.self) == "LUCAM-RECORDER" && i32(18) == 8 && i32(26) == 480
+                  && i32(30) == 480 && i32(34) == 8 && i32(38) == 300, "record: SER header (RGGB, 480 × 480, 8 bit, 300 frames)")
+            let base = 178 + 300 * frameBytes
+            let ticks = (0..<300).map { i64(base + $0 * 8) }
+            let steps = zip(ticks.dropFirst(), ticks).map { Double($0 - $1) / 1e7 }
+            let now = serTicks(Date())
+            check(steps.allSatisfy { $0 > 0 } && abs(Double(now - ticks.last!) / 1e7) < 5 && i64(170) == ticks.first!,
+                  "record: UTC timestamps rise, end \(String(format: "%.2f", Double(now - ticks.last!) / 1e7)) s ago, header = first")
+            let mean = steps.reduce(0, +) / Double(steps.count)
+            check(abs(1 / mean - r.fpsEstimate) < 20, "record: timestamp rate \(String(format: "%.0f", 1 / mean)) fps")
+        }
+        let side = url.appendingPathExtension("capture.json")
+        let js = (try? JSONSerialization.jsonObject(with: Data(contentsOf: side))) as? [String: Any]
+        check((js?["frames"] as? Int) == 300 && (js?["gain"] as? Int) == 360 && js?["start_utc"] != nil && js?["roi"] != nil,
+              "record: sidecar \(side.lastPathComponent)")
+        await c.release(all: true)
+        // the service reads it like any capture, with the SER times
+        await app.stack.open(url.deletingLastPathComponent().path)
+        check(app.stack.captures.count == 1, "record: Stack lists the capture")
+        await app.stack.run([url.path], analyseOnly: true)
+        let cap = app.stack.captures.first
+        check(cap?.frames == 300 && (cap?.times ?? "").localizedCaseInsensitiveContains("SER"),
+              "record: ingest reads it (\(cap?.frames ?? 0) frames, times: \(cap?.times ?? "-"))")
+        try? FileManager.default.removeItem(atPath: root)
+    }
+
     /// Collimate fed by the camera (simulated defocused star, shadow 6 % right, 3 % up).
     static func collimateCamera(_ app: AppModel, _ folder: String) async {
         let c = app.collimate
@@ -410,12 +468,22 @@ extension TabTests {
             if let r = env["DEROT_SNAPSHOT_ROI"].flatMap(Int.init) { c.settings.width = r; c.settings.height = r }
             c.stretch = env["DEROT_SNAPSHOT_STRETCH"] == "1"
             if let id { await c.acquire("capture", camera: id) }
+            if let secs = env["DEROT_SNAPSHOT_RECORD"].flatMap(Double.init) {   // record N seconds (dev check)
+                c.limitKind = "seconds"; c.limitSeconds = secs; c.follow = false
+                c.target = env["DEROT_SNAPSHOT_TARGET"] ?? "Saturn"
+                if let r = env["DEROT_SNAPSHOT_ROOT"] { c.root = r }
+                try? await Task.sleep(for: .seconds(2))
+                await c.record()
+            }
             for k in 0..<Int(env["DEROT_SNAPSHOT_STATS"] ?? "0")! {
                 try? await Task.sleep(for: .seconds(1))
                 let s = c.stats
                 print(String(format: "capture %2d: %.1f fps, frames %d, dropped %d, timeouts %d, restarts %d, peak %.0f %%, %@ °C %@",
                              k, s.fps, s.frames, s.dropped, s.timeouts, s.restarts, s.peakPct,
                              s.temperature.map { String(format: "%.1f", $0) } ?? "-", c.error ?? "")); fflush(stdout)
+            }
+            if let r = c.recordings.first {
+                print("recorded: \(r.path) frames \(r.frames) dropped \(r.dropped) seconds \(String(format: "%.2f", r.seconds)) \(String(format: "%.1f", r.mbPerSecond)) MB/s \(r.error ?? "ok")"); fflush(stdout)
             }
         case .ephemeris:
             let e = app.ephemeris

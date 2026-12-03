@@ -32,6 +32,8 @@ struct CaptureStats: Sendable {
     var saturatedPct = 0.0
     var target: FrameTarget?
     var error: String?
+    /// The recording in progress, or the last one (finished = true).
+    var recording: RecordingStats?
 }
 
 /// One frame copied out of the capture loop for preview / analysis.
@@ -63,6 +65,12 @@ final class CameraController: @unchecked Sendable {
     private var stats = CaptureStats()
     private var image: FrameImage?
     private var frameTimes: [Date] = []
+    private var recorder: SerRecorder?
+    private var recordMeta: [String: Any] = [:]
+    private var lastRecording: RecordingStats?
+    private var appliedFormat: (w: Int, h: Int, x: Int, y: Int, raw16: Bool)?
+    /// Called (on a background queue) when a recording has been written.
+    var onRecorded: (@Sendable (RecordingStats) -> Void)?
     /// Display: stretch the preview between the 0.5th and 99.95th percentile (data are never changed).
     var stretch = false
     /// Called on the preview queue with a copy of a frame, at most `tapInterval` apart.
@@ -78,7 +86,53 @@ final class CameraController: @unchecked Sendable {
 
     var settings: CameraSettings { lock.withLock { pending } }
     func update(_ s: CameraSettings) { lock.withLock { pending = s } }
-    var snapshot: (CaptureStats, FrameImage?) { lock.withLock { (stats, image) } }
+    var snapshot: (CaptureStats, FrameImage?) {
+        lock.withLock {
+            var s = stats
+            s.recording = recorder?.snapshot ?? lastRecording
+            return (s, image)
+        }
+    }
+    var isRecording: Bool { lock.withLock { recorder != nil } }
+
+    /// Starts writing every frame to a SER file (the ROI and bit depth in use now).
+    func startRecording(_ req: RecordingRequest, meta: [String: Any]) throws -> URL {
+        try lock.withLock {
+            guard recorder == nil else { throw CameraError(message: "Already recording") }
+            guard let f = appliedFormat, thread != nil else { throw CameraError(message: "Start the preview first") }
+            let r = try SerRecorder(request: req, width: f.w, height: f.h, raw16: f.raw16, bayer: device.info.bayer)
+            var m = meta
+            m["roi"] = ["x": f.x, "y": f.y, "width": f.w, "height": f.h]
+            m["temperature_start_c"] = stats.temperature
+            recordMeta = m
+            recorder = r
+            lastRecording = nil
+            return r.url
+        }
+    }
+
+    /// Stops the recording now (the file is finished in the background).
+    func stopRecording() { finishRecording() }
+
+    private func finishRecording(wait: Bool = false) {
+        let (r, meta): (SerRecorder?, [String: Any]) = lock.withLock {
+            let r = recorder
+            recorder = nil
+            var m = recordMeta
+            m["temperature_end_c"] = stats.temperature
+            m["camera_dropped_frames"] = stats.dropped
+            return (r, m)
+        }
+        guard let r else { return }
+        let box = MetaBox(meta)
+        let work = { [self] in
+            let s = r.finish(meta: box.value)
+            lock.withLock { lastRecording = s }
+            onRecorded?(s)
+        }
+        if wait { work() } else { DispatchQueue.global(qos: .userInitiated).async(execute: work) }
+    }
+
     var isRunning: Bool { lock.withLock { thread != nil && !stopFlag } }
 
     func start() {
@@ -101,6 +155,7 @@ final class CameraController: @unchecked Sendable {
             return true
         }
         if running { done.wait() }
+        finishRecording(wait: true)
         lock.withLock { thread = nil }
         device.close()
     }
@@ -113,11 +168,14 @@ final class CameraController: @unchecked Sendable {
         if old == nil || old!.width != s.width || old!.height != s.height || old!.bin != s.bin || old!.raw16 != s.raw16 {
             if videoOn { device.stopVideo(); videoOn = false }
             let r = s.roi(for: info)
+            if isRecording { finishRecording() }   // a SER keeps one frame size
             try device.setFormat(width: r.w, height: r.h, bin: s.bin, raw16: s.raw16 && info.raw16)
             try device.setStart(x: r.x, y: r.y)
+            lock.withLock { appliedFormat = (r.w, r.h, r.x, r.y, s.raw16 && info.raw16) }
         } else if old!.centerX != s.centerX || old!.centerY != s.centerY {
             let r = s.roi(for: info)
             try device.setStart(x: r.x, y: r.y)
+            lock.withLock { appliedFormat?.x = r.x; appliedFormat?.y = r.y }
         }
         func set(_ c: CamControl, _ v: Int, _ was: Int?) throws {
             guard let range = ranges[c], range.writable, v != was else { return }
@@ -163,7 +221,11 @@ final class CameraController: @unchecked Sendable {
                     lock.withLock { stats.timeouts += 1 }
                     if misses >= 3 {   // the SDK sometimes stalls on macOS: restart video mode
                         device.stopVideo(); videoOn = false; misses = 0
-                        lock.withLock { stats.restarts += 1 }
+                        let (restarts, frames) = lock.withLock { stats.restarts += 1; return (stats.restarts, stats.frames) }
+                        if frames == 0 && restarts >= 3 {   // never one frame: someone else has the camera
+                            throw CameraError(message: "\(device.info.name) sends no frames. Another program may be using it "
+                                + "(ASICap, or AlachAstroSoft in another window): close it and start again.")
+                        }
                     }
                     continue
                 }
@@ -172,6 +234,11 @@ final class CameraController: @unchecked Sendable {
                     lastTemp = now
                     let t = device.temperature(), d = device.droppedFrames()
                     lock.withLock { stats.temperature = t; stats.dropped = d }
+                }
+                if let rec = lock.withLock({ recorder }) {
+                    let mid = now.addingTimeInterval(-Double(current.exposureUs) / 2e6)
+                    let more = buffer.withUnsafeBytes { rec.add($0.baseAddress!, time: mid) }
+                    if !more { finishRecording() }
                 }
                 frameArrived(buffer, roi.w, roi.h, current.raw16 && device.info.raw16, now)
             } catch {
@@ -328,4 +395,10 @@ func greyFrame(_ f: RawFrame, maxSide: Int = 900) -> GreyFrame {
         }
     }
     return GreyFrame(data: out, width: ow, height: oh)
+}
+
+/// Sidecar metadata handed to the finishing queue (plain JSON values only).
+private struct MetaBox: @unchecked Sendable {
+    let value: [String: Any]
+    init(_ v: [String: Any]) { value = v }
 }

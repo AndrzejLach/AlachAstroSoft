@@ -21,6 +21,31 @@ final class CaptureStore {
     var pixelSize: CGSize = .zero
     var error: String?
     var opening = false
+    // recording (8b)
+    @ObservationIgnored weak var equipment: EquipmentStore?
+    var target = UserDefaults.standard.string(forKey: "captureTarget") ?? "Saturn" {
+        didSet { UserDefaults.standard.set(target, forKey: "captureTarget") }
+    }
+    var root = UserDefaults.standard.string(forKey: "captureRoot") ?? (NSHomeDirectory() + "/ASICAP") {
+        didSet { UserDefaults.standard.set(root, forKey: "captureRoot") }
+    }
+    var limitKind = UserDefaults.standard.string(forKey: "captureLimitKind") ?? "frames" {
+        didSet { UserDefaults.standard.set(limitKind, forKey: "captureLimitKind") }
+    }
+    var limitFrames = UserDefaults.standard.object(forKey: "captureLimitFrames") as? Int ?? 5000 {
+        didSet { UserDefaults.standard.set(limitFrames, forKey: "captureLimitFrames") }
+    }
+    var limitSeconds = UserDefaults.standard.object(forKey: "captureLimitSeconds") as? Double ?? 60 {
+        didSet { UserDefaults.standard.set(limitSeconds, forKey: "captureLimitSeconds") }
+    }
+    /// Keep the planet centred by moving the ROI on the sensor as it drifts.
+    var follow = UserDefaults.standard.object(forKey: "captureFollow") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(follow, forKey: "captureFollow") }
+    }
+    var recordings: [RecordingStats] = []
+    var roiMoves = 0
+    private var lastMove = Date.distantPast
+    static let targets = ["Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Moon", "Sun", "Other"]
     private var users: Set<String> = []
     private var poller: Task<Void, Never>?
     private var fitted = false
@@ -55,6 +80,7 @@ final class CaptureStore {
         do {
             let c = try await Task.detached { try CameraController(device: dev, settings: s) }.value
             c.stretch = stretch
+            c.onRecorded = { [weak self] r in Task { @MainActor in self?.recorded(r) } }
             controller = c
             ranges = c.ranges
             error = nil; fitted = false
@@ -82,6 +108,45 @@ final class CaptureStore {
     }
 
     func uses(_ user: String) -> Bool { users.contains(user) }
+
+    var isRecording: Bool { stats.recording.map { !$0.finished } ?? false }
+
+    /// Records every frame to <root>/<Target>/<YYYY-MM-DD>Z/<YYYY-MM-DD-HHMM_T>-<Target>.ser.
+    func record() async {
+        if controller == nil { await acquire("capture") }
+        guard let c = controller else { return }
+        var req = RecordingRequest(target: target, root: URL(fileURLWithPath: (root as NSString).expandingTildeInPath),
+                                   limitFrames: limitKind == "frames" ? max(1, limitFrames) : nil,
+                                   limitSeconds: limitKind == "seconds" ? max(1, limitSeconds) : nil)
+        if let eq = equipment, eq.state == nil { await eq.load() }
+        if let eq = equipment, let setup = eq.setups.first(where: { $0.name == eq.active }) {
+            req.setup = setup.name
+            req.telescope = setup.scope + (setup.barlow > 0 ? String(format: " x%g", setup.barlow) : "")   // SER: 40 chars
+            req.instrument = setup.camera
+            req.arcsecPerPx = eq.state?.optics[setup.name]?.arcsecPerPx
+        }
+        if req.instrument.isEmpty { req.instrument = c.device.info.name }
+        let st = settings, info = c.device.info
+        let meta: [String: Any] = [
+            "software": "AlachAstroSoft", "format": "alach-capture-1",
+            "camera": info.name, "camera_simulated": info.simulated, "sdk": ZWOSDK.version.replacingOccurrences(of: ", ", with: "."),
+            "bayer": info.bayer ?? "mono", "pixel_um": info.pixelUm, "sensor": [info.maxWidth, info.maxHeight],
+            "exposure_ms": Double(st.exposureUs) / 1000, "gain": st.gain, "offset": st.offset, "usb_limit": st.bandwidth,
+            "high_speed": st.highSpeed, "bin": st.bin, "flip": ["none", "horizontal", "vertical", "both"][st.flip & 3],
+            "white_balance": ["r": st.wbR, "b": st.wbB], "gamma": st.gamma, "roi_follow": follow,
+        ]
+        do {
+            _ = try c.startRecording(req, meta: meta)
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func stopRecording() { controller?.stopRecording() }
+
+    private func recorded(_ r: RecordingStats) {
+        recordings.insert(r, at: 0)
+        if let e = r.error { error = e }
+    }
 
     /// Frames for another consumer (Collimate) at most every `interval` seconds.
     func setTap(_ interval: Double, _ tap: (@Sendable (RawFrame) -> Void)?) {
@@ -114,14 +179,27 @@ final class CaptureStore {
             if size != pixelSize { pixelSize = size; stage.imageSize = size; fitted = false }
             if !fitted { stage.fit(nil, margin: 0.96); fitted = true }
         }
+        followTarget()
+    }
+
+    /// ROI follow: re-centre when the planet has drifted more than ~6 % of the frame (at most every 0.7 s).
+    private func followTarget() {
+        guard follow, let t = stats.target, stats.width > 0, Date().timeIntervalSince(lastMove) > 0.7 else { return }
+        let limit = max(12, 0.06 * Double(min(stats.width, stats.height)))
+        guard abs(t.x - Double(stats.width) / 2) > limit || abs(t.y - Double(stats.height) / 2) > limit else { return }
+        lastMove = Date()
+        roiMoves += 1
+        centreOnTarget()
     }
 
     /// Moves the ROI so the target sits in the middle (one step; 8b follows continuously).
     func centreOnTarget() {
         guard let t = stats.target, let info, stats.width > 0 else { return }
         let sw = Double(info.maxWidth / settings.bin), sh = Double(info.maxHeight / settings.bin)
-        settings.centerX = min(max(settings.centerX + (t.x - Double(stats.width) / 2) / sw, 0), 1)
-        settings.centerY = min(max(settings.centerY + (t.y - Double(stats.height) / 2) / sh, 0), 1)
+        // a flipped frame runs the other way across the sensor
+        let fx = settings.flip & 1 != 0 ? -1.0 : 1.0, fy = settings.flip & 2 != 0 ? -1.0 : 1.0
+        settings.centerX = min(max(settings.centerX + fx * (t.x - Double(stats.width) / 2) / sw, 0), 1)
+        settings.centerY = min(max(settings.centerY + fy * (t.y - Double(stats.height) / 2) / sh, 0), 1)
     }
 }
 
@@ -156,6 +234,7 @@ struct CaptureView: View {
                 }
                 .overlay(alignment: .topTrailing) { ZoomControls(camera: store.stage, fitRect: nil).padding(14) }
                 .overlay(alignment: .topLeading) { if store.isRunning { RateHUD().padding(14) } }
+                .overlay(alignment: .bottom) { if let r = store.stats.recording, !r.finished { RecordingHUD(r: r).padding(.bottom, 16) } }
                 .overlay(alignment: .top) {
                     if let e = store.error { ErrorBanner(text: e) { store.error = nil }.padding(.horizontal, 80) }
                 }
@@ -177,6 +256,16 @@ struct CaptureView: View {
             }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
+                if store.isRecording {
+                    Button { store.stopRecording() } label: { Label("Stop recording", systemImage: "stop.fill") }
+                        .tint(.red)
+                        .help("Stop and finish the SER file now")
+                } else {
+                    Button { Task { await store.record() } } label: { Label("Record", systemImage: "record.circle") }
+                        .tint(.red)
+                        .help("Record every frame to a SER file in \(store.root)/\(store.target)")
+                        .disabled(store.selectedID == nil || store.opening)
+                }
                 if store.isRunning {
                     Button { Task { await store.release(all: true) } } label: { Label("Stop", systemImage: "stop.circle") }
                         .help("Stop the preview and release the camera")
@@ -220,6 +309,25 @@ struct RateHUD: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
         .glassEffect(.regular, in: .rect(cornerRadius: 14))
         .help("Frames per second arriving from the camera, the ROI and bit depth; dropped = frames the camera's own buffer lost")
+    }
+}
+
+/// Recording progress over the stage.
+struct RecordingHUD: View {
+    let r: RecordingStats
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "record.circle.fill").foregroundStyle(.red).symbolEffect(.pulse)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(r.frames) frames · \(String(format: "%.1f s", r.seconds))").font(.callout.monospacedDigit().weight(.semibold))
+                Text(String(format: "%.0f MB/s", r.mbPerSecond) + (r.dropped > 0 ? " · \(r.dropped) dropped" : ""))
+                    .font(.caption.monospacedDigit()).foregroundStyle(r.dropped > 0 ? Theme.run : .secondary)
+            }
+            if let p = r.progress { ProgressView(value: p).frame(width: 140) }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .glassEffect(.regular.tint(.red.opacity(0.15)), in: .capsule)
     }
 }
 
@@ -323,6 +431,22 @@ struct CaptureSidebar: View {
                     if store.stats.restarts > 0 { LabeledContent("Video restarts") { Text("\(store.stats.restarts)").monospacedDigit() } }
                     if let t = store.stats.temperature { LabeledContent("Sensor") { Text(String(format: "%.1f °C", t)).monospacedDigit() } }
                     if store.uses("collimate") { Label("Also feeding Collimate", systemImage: "scope").font(.caption) }
+                    if store.roiMoves > 0 { LabeledContent("ROI moves") { Text("\(store.roiMoves)").monospacedDigit() } }
+                }
+            }
+            if !store.recordings.isEmpty {
+                Section("Recorded") {
+                    ForEach(store.recordings, id: \.path) { r in
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r.path)]) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(URL(fileURLWithPath: r.path).lastPathComponent).lineLimit(1).truncationMode(.middle)
+                                Text("\(r.frames) frames · \(String(format: "%.0f s", r.seconds))" + (r.dropped > 0 ? " · \(r.dropped) dropped" : ""))
+                                    .font(.caption.monospacedDigit()).foregroundStyle(r.dropped > 0 || r.error != nil ? Theme.run : .secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .help("Show in Finder")
+                    }
                 }
             }
         }
@@ -340,6 +464,36 @@ struct CaptureInspector: View {
     var body: some View {
         @Bindable var store = store
         Form {
+            Section("Record") {
+                Picker("Target", selection: $store.target) {
+                    ForEach(CaptureStore.targets, id: \.self) { Text($0).tag($0) }
+                }
+                Picker("Limit", selection: $store.limitKind) {
+                    Text("Frames").tag("frames"); Text("Seconds").tag("seconds"); Text("None").tag("none")
+                }
+                .pickerStyle(.segmented)
+                if store.limitKind == "frames" {
+                    LabeledContent("Frames") {
+                        TextField("", value: $store.limitFrames, format: .number).labelsHidden()
+                            .frame(width: 90).multilineTextAlignment(.trailing)
+                    }
+                } else if store.limitKind == "seconds" {
+                    LabeledContent("Seconds") {
+                        TextField("", value: $store.limitSeconds, format: .number).labelsHidden()
+                            .frame(width: 90).multilineTextAlignment(.trailing)
+                    }
+                }
+                LabeledContent("Folder") {
+                    HStack {
+                        Text((store.root as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle)
+                        Button("Choose…") { if let d = chooseFolder(prompt: "Use") { store.root = d } }
+                    }
+                }
+                .help("Recordings go to <folder>/<Target>/<date>Z/<date-HHMM_T>-<Target>.ser, like ASICap")
+                Toggle("Follow the planet", isOn: $store.follow)
+                    .help("Move the ROI on the sensor to keep the planet centred as it drifts (preview and recording)")
+            }
+            .disabled(store.isRecording)
             Section("Exposure") {
                 LabeledContent("Exposure") {
                     HStack {
@@ -368,16 +522,19 @@ struct CaptureInspector: View {
                 .help("Black level (ASICap's Brightness): just high enough that no pixel sits at 0")
             }
             Section("Frame") {
+                if store.isRecording { Text("Frame size and bit depth are fixed while recording.").font(.caption).foregroundStyle(.secondary) }
                 Picker("ROI", selection: Binding(get: { RoiPreset.of(store.settings, store.info) },
                                                  set: { p in let s = p.size(store.info); store.settings.width = s.0; store.settings.height = s.1 })) {
                     ForEach(RoiPreset.allCases) { Text($0.label).tag($0) }
                 }
                 .help("Region of interest: smaller = faster. 480 × 480 fits Saturn and Jupiter at your scale")
+                .disabled(store.isRecording)
                 Picker("Bit depth", selection: $store.settings.raw16) {
                     Text("RAW8").tag(false)
                     Text("RAW16").tag(true).disabled(!(store.info?.raw16 ?? false))
                 }
                 .pickerStyle(.segmented)
+                .disabled(store.isRecording)
                 if (store.info?.bins.count ?? 1) > 1 {
                     Picker("Bin", selection: $store.settings.bin) {
                         ForEach(store.info?.bins ?? [1], id: \.self) { Text("\($0) × \($0)").tag($0) }

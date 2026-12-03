@@ -167,7 +167,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   in the app: Settings (⌘,) and the setup menu beside the tabs; per night: derot.toml `[equipment] setup/barlow/adc`
 - ZWO camera SDK (Capture tab; once, git-ignored): `./scripts/fetch_zwo_sdk.sh` → `native/vendor/zwo/` (needs `brew install libusb`)
 - Capture checks: `DEROT_SNAPSHOT_TAB=capture DEROT_SNAPSHOT_CAMERA=zwo|sim:planet [DEROT_SNAPSHOT_STATS=10]
-  [DEROT_SNAPSHOT_EXPOSURE=5 DEROT_SNAPSHOT_GAIN=275 DEROT_SNAPSHOT_ROI=480]` on the app binary (prints fps / dropped per second)
+  [DEROT_SNAPSHOT_EXPOSURE=5 DEROT_SNAPSHOT_GAIN=275 DEROT_SNAPSHOT_ROI=480] [DEROT_SNAPSHOT_RECORD=60 DEROT_SNAPSHOT_ROOT=out/capture-rec]`
+  on the app binary (prints fps / dropped per second; records N seconds)
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -208,7 +209,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [ ] Phase 8 — Capture (replace ASICap): design docs/design/capture.md
   - [x] 8a (2026-12-03): ZWO SDK v1.41 arm64 via dlopen, camera controller, SimCamera, Capture tab (preview, histogram,
     controls), Collimate source "Camera" (= 7c); self-test on SimCamera. real ASI462MC 142.8 fps at 480x480 5 ms, 0 dropped (ASICap ~135), docs/validation/phase-8.md
-  - [ ] 8b SER recorder, timestamps, sidecar, ROI follow · [ ] 8c presets, sharpness trace, expected disc, auto-ingest
+  - [x] 8b (2026-12-03): SER recorder (pool + writer queue, UTC per frame, ASICap names, `.ser.capture.json`), limits, ROI
+    follow; real ASI462MC 60 s at 480x480 / 5 ms: 8569 frames, 0 dropped, read by derot info / ingest (docs/validation/phase-8.md)
+  - [ ] 8c presets, sharpness trace, expected disc, planet auto-pick, auto-ingest
 - [x] Equipment (2026-12-03): scopes, cameras, setups (barlow, ADC); image-scale check + measured barlow, ADC dispersion
   check, collimation obstruction check, SER header; Settings pane + setup menu (docs/design/equipment.md, docs/validation/equipment.md)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
@@ -400,3 +403,6 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   recordings. ZWO's SDK (MIT-style licence) is taken from INDI's copy of ZWO's binaries at a pinned commit + SHA-256
   (ZWO's site has no macOS download), libusb from Homebrew; both git-ignored, bundled in Contents/Frameworks, loaded
   with dlopen so builds and CI work without them. Every SDK call is made on the one capture thread.
+- 2026-12-03: Phase 8b: our SER files are named after the UT start like ASICap's (not mid-capture); frame time = host
+  arrival minus half the exposure; the sidecar `<capture>.ser.capture.json` holds every setting. Ingest needs nothing new:
+  SER per-frame timestamps are its first time source.
