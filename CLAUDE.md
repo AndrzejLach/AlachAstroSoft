@@ -421,3 +421,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-12-04: The release "clean environment" self-test is not clean for preferences: UserDefaults go through cfprefsd by
   user, not $HOME, so it reads and writes the owner's AlachAstroSoft settings. Every capture test starts from
   CameraSettings() and restores what it changes. Choosing a smaller ROI (or a preset) after full sensor re-centres it.
+- 2026-12-04: RGB shifts by least squares (`ops.ls_shift`, used by `rgb_shifts` everywhere: stacking, measure sidecars,
+  derotation, align-rgb, Process Align Auto). Phase correlation missed ~2 px of dispersion on Saturn 2026-12-03 (red/blue
+  fringes in our stacks; AS!3's were aligned to 0.2 px); now 0.04-0.08 px. Sidecars measured before keep their old
+  `fit.rgb_shift` until the night is measured again. On that night 24 px APs (set by hand) cost ~12 % sharpness: use Auto.

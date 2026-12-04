@@ -290,7 +290,8 @@ def resolve(
     if r.rgb_balance.enabled and r.rgb_balance.auto and img.ndim == 3:
         r.rgb_balance.black, r.rgb_balance.white = ops.rgb_balance_levels(work, m)
     if r.align.enabled and r.align.auto:
-        r.align.shifts = [list(s) for s in ops.channel_shifts(img, mask)] or [[0, 0], [0, 0]]
+        sh = ops.rgb_shifts(img, mask)
+        r.align.shifts = [list(sh["r"]), list(sh["b"])] if img.ndim == 3 else [[0, 0], [0, 0]]
     if r.denoise.enabled and r.denoise.auto:
         r.denoise.strength = float(np.clip(1.5 - math.log10(max(snr, 1)) / 3, 0.3, 1.5))
         # colour noise: white noise in independent channels gives sigma(colour)/sigma(Y) ~ 1.6

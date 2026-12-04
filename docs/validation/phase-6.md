@@ -125,6 +125,27 @@ onto ours, reports the offset and the app's sharpness score of both, writes side
 - Drizzle 1.5x / 2x works (Uranus: 168 x 168 from 112 x 112 crops); no reference to judge it against.
 - Speed: ~160 frames/s per capture (448 x 448 Saturn crops, 34 APs), ~1300 frames/s on Uranus.
 
+### Saturn 2026-12-03 vs AS!3 (2026-12-04): AP size and an RGB alignment fix
+
+Three captures AS!3 also stacked (1901_7, 1912_9, 1914_6; AS!3 3.1.4, P25, 48 px APs, RGB align on).
+Registered on one canvas, each scaled to its planet's 99.9th percentile. Script and images: out/compare/as3-2026-12-03/.
+
+| Our stack | Raw sharpness vs AS!3 | Sky noise vs AS!3 | Blue - red left in the stack |
+|---|---|---|---|
+| AP 24 px set by hand in the Stack tab (130-142 APs) | 0.84 / 0.88 / 0.86 | 2.3-2.4x | 0.2-2.8 px |
+| AP Auto (48 px, 36 APs) | 0.96 / 1.00 / 0.94 | 1.9-2.3x | 0.9 / 2.8 / 0.9 px |
+| AP Auto + least-squares RGB shift (now) | 0.96 / 0.99 / 0.90 | 1.9-2.3x | **0.04 / 0.08 / 0.08 px** (AS!3: 0.16-0.18) |
+
+- 24 px APs are too small for a soft ~113 px globe: the warp field follows noise. Auto chose 48 px, as AS!3.
+- **RGB alignment was wrong** on these frames: `ops.rgb_shifts` (phase correlation of the disc, refined by edges)
+  reported < 0.2 px where ~2 px of dispersion was there, so stacks kept a red limb on one side and a blue one on the
+  other. It now uses `ops.ls_shift`: Gauss-Newton on the planet box (channel ~ a x green shifted + c, Fourier shift),
+  ~0.01 px on synthetic planets (new ringed-planet test with +-1.4 px). The shifts found are now the same on all three
+  captures (B - R ~ -1.8, +0.8 px), as dispersion over a few minutes should be. Phase correlation stays as a fallback.
+  The same function serves derotation's per-stack alignment, `derot align-rgb` and Process "Align" (Auto).
+- Still open: our raw stacks' sky noise is ~2x AS!3's (1.3x on 2026-11-27); `_conv` stays gentler by design
+  (0.72-0.78 of AS!3's score, ~1/4 of its sky noise, no glow).
+
 ## 6d Whole night (2026-11-30)
 
 `derot stack <captures|folders> [--keep 25%|N] [--ap-size N] [--drizzle 1.5] [--no-conv] [--workers 4]`

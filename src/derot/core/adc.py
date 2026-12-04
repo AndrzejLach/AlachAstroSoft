@@ -96,49 +96,11 @@ def measure_rgb(rgb: NDArray[Any], bin_px: float = 1.0, bayer: str | None = None
     return Reading(True, (vx, vy), time=time.time())
 
 
-def rb_shift(rgb: NDArray[Any], mask: NDArray[Any], iters: int = 6) -> Vec | None:
-    """Shift (dx, dy) of blue relative to red, image px. Gauss-Newton on the whole planet box:
-    B(x) ~ a R(x - d) + c, so the channels' different brightness does not matter. Uses every
-    pixel near the planet (far less noisy than a phase-correlation peak: noise of 1 % of the
-    signal moved that by up to 0.5 px)."""
-    import cv2
+def rb_shift(rgb: NDArray[Any], mask: NDArray[Any]) -> Vec | None:
+    """Shift (dx, dy) of blue relative to red, image px (``ops.ls_shift``)."""
+    from derot.core.postprocess.ops import ls_shift
 
-    from derot.core.postprocess.ops import _planet_box
-
-    box = _planet_box(np.dstack([rgb, mask]), mask)
-    r = cv2.GaussianBlur(np.ascontiguousarray(box[..., 0], dtype=np.float32), (0, 0), 1.0)
-    b = cv2.GaussianBlur(np.ascontiguousarray(box[..., 2], dtype=np.float32), (0, 0), 1.0)
-    h, w = r.shape
-    if h < 12 or w < 12:
-        return None
-    m = 6  # ignore the border (shifted-in pixels)
-    # Fourier shift (exact for a band-limited image; cv2.remap's cubic kernel biased the result
-    # toward half-pixel shifts by up to 0.05 px). The box's edge is sky, so wrap-around is harmless.
-    fr = np.fft.rfft2(r - float(np.median(r)))
-    ky = np.fft.fftfreq(h)[:, None]
-    kx = np.fft.rfftfreq(w)[None, :]
-    dx = dy = 0.0
-    for _ in range(iters):
-        ph = np.exp(-2j * np.pi * (kx * dx + ky * dy))
-        rs = np.fft.irfft2(fr * ph, s=(h, w)).astype(np.float32)
-        grads: list[NDArray[np.float32]] = list(np.gradient(rs))
-        gy, gx = grads[0], grads[1]
-        sl = (slice(m, h - m), slice(m, w - m))
-        rr, bb, gxx, gyy = rs[sl].ravel(), b[sl].ravel(), gx[sl].ravel(), gy[sl].ravel()
-        # B ~ a*(rs - gx*ddx - gy*ddy) + c   (shift right by ddx moves rs by -gx*ddx)
-        A = np.stack([rr, np.ones_like(rr), -gxx, -gyy], axis=1).astype(np.float64)
-        sol, *_ = np.linalg.lstsq(A, bb.astype(np.float64), rcond=None)
-        a = sol[0]
-        if not np.isfinite(sol).all() or a <= 1e-6:
-            return None
-        ddx, ddy = sol[2] / a, sol[3] / a
-        dx += float(ddx)
-        dy += float(ddy)
-        if abs(dx) > w / 4 or abs(dy) > h / 4:
-            return None
-        if math.hypot(ddx, ddy) < 1e-3:
-            break
-    return dx, dy
+    return ls_shift(rgb[..., 0], rgb[..., 2], mask)
 
 
 def measure_bayer(raw: NDArray[Any], bayer: str, step: int = 1) -> Reading:
