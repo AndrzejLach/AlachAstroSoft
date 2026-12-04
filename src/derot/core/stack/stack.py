@@ -3,8 +3,10 @@
 One streaming pass over the kept frames (never more than one frame in memory besides the sums):
 
 1. **Reference**: the best ~10 % of the kept frames (at most 50, at least 5), each registered to
-   the best one by sub-pixel phase correlation (Hann window), averaged.
-2. **Global alignment**: every frame's sub-pixel shift against the reference (phase correlation).
+   the best one (``global_shift``), averaged.
+2. **Global alignment**: every frame's sub-pixel shift against the reference: brightness centroid
+   above 30 % of the planet (default; least squares and phase correlation selectable). Phase
+   correlation threw 10 %+ of soft Saturn frames 10-4000 px off (glow doubled, half the APs lost).
 3. **Alignment points (APs)**: a grid of square boxes over the planet - size auto from the planet's
    extent (~18 %, 24-96 px, a multiple of 8; overridable), spacing half the size; a box is kept
    when the reference is bright there (mean >= ``min_bright`` x the planet's median) and has
@@ -69,6 +71,8 @@ class StackOptions:
     # power 1 gave the sharpest stack with the least noise (2 concentrated the weight on fewer
     # frames: 35 % more sky noise; 0 slightly softer)
     weight_power: float = 1.0
+    # global (whole-frame) shift: "ls" | "centroid" | "phase" (see ``global_shift``)
+    global_align: str = "centroid"
 
 
 @dataclass
@@ -126,6 +130,41 @@ def phase_shift(ref: F32, img: F32, win: F32) -> tuple[float, float, float]:
     return float(dx), float(dy), float(resp)
 
 
+def centroid(lum: F32) -> tuple[float, float]:
+    """Brightness centroid above 30 % of the way from the sky to the planet's top (x, y)."""
+    bg = float(np.median(lum[::3, ::3]))
+    top = float(np.percentile(lum[::3, ::3], 99.8))
+    w = np.clip(lum - (bg + 0.3 * (top - bg)), 0, None)
+    tot = float(w.sum())
+    if tot <= 0:
+        return lum.shape[1] / 2, lum.shape[0] / 2
+    m = cv2.moments(w.astype(np.float32))
+    return float(m["m10"] / m["m00"]), float(m["m01"] / m["m00"])
+
+
+def global_shift(
+    ref: F32, img: F32, win: F32, ref_mask: NDArray[Any] | None = None, method: str = "ls"
+) -> tuple[float, float]:
+    """(dx, dy) of ``img`` relative to ``ref``. "ls" (default): least squares on the planet
+    (core/postprocess/ops.ls_shift), checked against the centroids (> 3 px apart -> centroid);
+    "centroid"; "phase": phase correlation, which on soft Saturn frames (2026-12-03, peak ~0.16)
+    threw 10 %+ of the frames 10-4000 px off and doubled the glow around the planet."""
+    if method == "phase":
+        dx, dy, _ = phase_shift(ref, img, win)
+        return dx, dy
+    (rx, ry), (ix, iy) = centroid(ref), centroid(img)
+    c = (ix - rx, iy - ry)
+    if method == "centroid":
+        return c
+    from derot.core.postprocess.ops import ls_shift
+
+    mask = ref_mask if ref_mask is not None else planet_mask(ref).astype(np.float32)
+    d = ls_shift(ref, img, mask)
+    if d is None or math.hypot(d[0] - c[0], d[1] - c[1]) > 3.0:
+        return c
+    return float(d[0]), float(d[1])
+
+
 def shift_image(a: NDArray[Any], dx: float, dy: float) -> F32:
     """Move ``a`` by (-dx, -dy) so that it lines up with the reference (bicubic, black outside)."""
     m = np.array([[1, 0, -dx], [0, 1, -dy]], np.float32)
@@ -163,15 +202,14 @@ def _lap_var(a: F32) -> float:
 # --- the reference and the AP grid ---------------------------------------------------------------
 
 
-def build_reference(
-    crops: list[NDArray[Any]],
-) -> tuple[F32, NDArray[Any]]:
+def build_reference(crops: list[NDArray[Any]], method: str = "ls") -> tuple[F32, NDArray[Any]]:
     """Register the best frames to the first (best) and average: (luminance, full reference)."""
     lum0 = luminance(crops[0])
     win = _hann(lum0.shape)
+    mask0 = planet_mask(lum0).astype(np.float32)
     acc = crops[0].astype(np.float32)
     for c in crops[1:]:
-        dx, dy, _ = phase_shift(lum0, luminance(c), win)
+        dx, dy = global_shift(lum0, luminance(c), win, mask0, method)
         acc += shift_image(c, dx, dy)
     ref = acc / len(crops)
     return luminance(ref), ref
@@ -279,8 +317,9 @@ def stack_capture(
             best_crops[rec.index] = crop
             if len(best_crops) == len(best_set):
                 break
-    ref_lum, _ref = build_reference([best_crops[i] for i in best])
+    ref_lum, _ref = build_reference([best_crops[i] for i in best], o.global_align)
     win = _hann(ref_lum.shape)
+    ref_mask = planet_mask(ref_lum).astype(np.float32)
     grid = ap_grid(ref_lum, o)
     size, half = grid.size, grid.size // 2
     search = o.search or max(4, size // o.search_div)
@@ -312,7 +351,7 @@ def stack_capture(
         if cancel is not None and cancel.is_set():
             break
         lum = luminance(crop)
-        gdx, gdy, _resp = phase_shift(ref_lum, lum, win)
+        gdx, gdy = global_shift(ref_lum, lum, win, ref_mask, o.global_align)
         match = _bandpass(lum) if o.bandpass else lum
         shifts.append((round(gdx, 3), round(gdy, 3)))
         # local shifts and sharpness per AP (around the global shift)

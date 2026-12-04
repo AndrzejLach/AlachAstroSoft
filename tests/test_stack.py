@@ -138,3 +138,28 @@ def test_drizzle_and_mono(tmp_path: Path) -> None:
     log = stack_capture(ing, g, tmp_path / "o", StackOptions(drizzle=1.5), planet="saturn")
     raw = tifffile.imread(log.raw)
     assert raw.shape == (240, 240) and "Drizzle15" in Path(log.raw).name and log.rgb_shift is None
+
+
+def test_global_shift_on_soft_noisy_frames() -> None:
+    """Soft, almost featureless, noisy frames (Saturn 2026-12-03: phase correlation threw 10 %+ of
+    them 10-4000 px off): centroid and least squares stay within a few tenths of a px."""
+    from derot.core.stack.stack import _hann, global_shift
+
+    rng = np.random.default_rng(5)
+    n = 200
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+
+    def frame(dx: float, dy: float, noise: float) -> np.ndarray:
+        r = np.hypot(xx - 100 - dx, (yy - 100 - dy) / 0.9)
+        f = 6 + 120 / (1 + np.exp((r - 45) / 2.5))
+        return (f + rng.normal(0, noise, f.shape)).astype(np.float32)
+
+    ref = frame(0, 0, 0.5)
+    win = _hann(ref.shape)
+    for method in ("centroid", "ls"):
+        errs = []
+        for _ in range(30):
+            d = rng.uniform(-3, 3, 2)
+            got = global_shift(ref, frame(d[0], d[1], 6.0), win, method=method)
+            errs.append(np.hypot(got[0] - d[0], got[1] - d[1]))
+        assert max(errs) < 0.35, (method, max(errs))

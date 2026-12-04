@@ -427,4 +427,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   `fit.rgb_shift` until the night is measured again. On that night 24 px APs (set by hand) cost ~12 % sharpness: use Auto.
 - 2026-12-04: `_conv` (stack.conv_sharpen) = FFT filter on the brightness with AS!3 3.1.4's measured _conv/raw gain per
   frequency (`CONV_RESPONSE`, DC 0.82 for its levels), not the gentle wavelets (blurry, levels x1.26 next to AS!3).
-  Saturn 2026-12-03: sharpness 1.10-1.20x AS!3's _conv; sky noise 1.6x (our raw stacks are noisier, still open).
+  Saturn 2026-12-03: sharpness 1.10-1.20x AS!3's _conv; sky noise 1.6x (glow from bad global shifts, fixed below).
+- 2026-12-04: Stack global alignment (and the reference) by brightness centroid above 30 % of the planet, not phase
+  correlation: on soft Saturn frames phase correlation threw 10 %+ of frames 10-4000 px off, which doubled the glow
+  ("2x sky noise" vs AS!3) and dropped half the AP matches. Now glow = AS!3's, raw noise 1.1x, APs dropped 1 %.
+  `StackOptions.global_align` keeps "ls" (same result, 5x slower) and "phase".
