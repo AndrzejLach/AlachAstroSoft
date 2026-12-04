@@ -377,7 +377,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-30: Phase 6c defaults chosen on the owner's captures against AS!3 (not on synthetic data, which did not show
   the AP gain): frame weight power 1, warp-field smoothing 1 AP spacing, brightness (not band-pass) AP matching, AP
   ~18 % of the planet's extent. Stacks are named after the quality-weighted mid-time; output scaled to 70 % like AS!3.
-  The _conv twin is our own gentler wavelet sharpening (AS!3's algorithm is unpublished).
+  The _conv twin is our own gentler wavelet sharpening (AS!3's algorithm is unpublished); superseded 2026-12-04.
 - 2026-11-30: Phase 6d: our stacks are measured on the RAW twin (`[pairing] measure = "raw"`, written by derot stack into each
   stacks folder): our gentle _conv made the limb model read the radius 6 % small (rim after derotation); raw is within 0.2 %
   of the ephemeris. Night presets stack-and-derotate / stack-only stack every capture first; a whole night (21 AVIs, 67 GB)
@@ -425,3 +425,6 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   derotation, align-rgb, Process Align Auto). Phase correlation missed ~2 px of dispersion on Saturn 2026-12-03 (red/blue
   fringes in our stacks; AS!3's were aligned to 0.2 px); now 0.04-0.08 px. Sidecars measured before keep their old
   `fit.rgb_shift` until the night is measured again. On that night 24 px APs (set by hand) cost ~12 % sharpness: use Auto.
+- 2026-12-04: `_conv` (stack.conv_sharpen) = FFT filter on the brightness with AS!3 3.1.4's measured _conv/raw gain per
+  frequency (`CONV_RESPONSE`, DC 0.82 for its levels), not the gentle wavelets (blurry, levels x1.26 next to AS!3).
+  Saturn 2026-12-03: sharpness 1.10-1.20x AS!3's _conv; sky noise 1.6x (our raw stacks are noisier, still open).

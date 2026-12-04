@@ -191,7 +191,7 @@ def test_ingest_cli(tmp_path: Path) -> None:
 # --- real captures (testdata, linked with scripts/link_captures.py) -------------------------------
 
 
-REAL = sorted(TD.glob("*/*/captures/*.AVI"))
+REAL = sorted(p for p in TD.glob("*/*/captures/*.AVI") if p.exists())  # links may be broken
 
 
 @pytest.mark.skipif(not REAL, reason="no captures linked into testdata")

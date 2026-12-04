@@ -398,7 +398,7 @@ def stack_capture(
     folder = out_dir / f"AS_P{round(graded.keep_pct)}"
     folder.mkdir(parents=True, exist_ok=True)
     cfg = folder / "derot.toml"
-    if not cfg.exists():  # measure our stacks on the raw twin: our gentle _conv biases the limb
+    if not cfg.exists():  # measure our stacks on the raw twin: a sharpened _conv biases the limb
         cfg.write_text(  # model (radius 6 % small on Saturn 2026-11-27; raw: within 0.2 %)
             '# written by derot stack\n[pairing]\nmeasure = "raw"\n'
         )
@@ -426,18 +426,36 @@ def _ut_stamp(isot: str) -> str:
     return f"{t:%Y-%m-%d-%H%M}_{int(t.second // 6)}"
 
 
-def conv_sharpen(raw16: NDArray[np.uint16]) -> NDArray[np.uint16]:
-    """The sharpened twin (``_conv``), for measuring (a crisp limb) and the quick preview: our own
-    wavelet sharpening of the brightness (core/postprocess/ops.wavelet_sharpen, classic B3 layers,
-    gains 1.5, 5.0, 5.5, 3.0, 1.5, 1 after per-layer noise thresholds 3, 2, 1.2, 0.4 sigma). On
-    Saturn 2026-11-27 2008_6 it scores 0.065 on the app's sharpness metric (raw stack 0.024,
-    AS!3's _conv 0.083) with less background noise than AS!3's. It approximates the purpose of
-    AS!3's sharpened output; AS!3's algorithm is not published and was not copied. Edge-aware
-    layers held a soft raw stack back too much here (0.035)."""
-    from derot.core.postprocess import ops
+# _conv response: gain per spatial frequency (cycles/px) applied to the brightness. Measured as
+# the ratio of AS!3 3.1.4's _conv to its raw stack (radially averaged spectra, Saturn 2026-12-03,
+# 3 pairs, AP 32-37); only the output response is matched, AS!3's algorithm is unpublished and
+# not copied. The DC gain 0.82 gives AS!3's levels (its _conv: ~0.84 of the raw's highlights).
+CONV_RESPONSE: tuple[tuple[float, float], ...] = (
+    (0.0, 0.82), (0.015, 0.84), (0.025, 1.09), (0.037, 1.27), (0.052, 1.97), (0.07, 2.67),
+    (0.09, 4.16), (0.115, 6.26), (0.145, 8.53), (0.18, 11.03), (0.225, 13.41), (0.285, 14.45),
+    (0.36, 13.4), (0.45, 11.05), (0.75, 11.0),
+)  # fmt: skip
 
+
+def conv_sharpen(
+    raw16: NDArray[np.uint16], response: tuple[tuple[float, float], ...] = CONV_RESPONSE
+) -> NDArray[np.uint16]:
+    """The sharpened twin (``_conv``) for the quick preview: the raw stack's brightness filtered
+    with ``CONV_RESPONSE`` (an FFT filter, reflect-padded), colour kept but scaled by the DC gain.
+    On Saturn 2026-12-03 it scores 1.10-1.20x AS!3's _conv on the app's sharpness metric, with
+    AS!3's levels (x0.86 vs x0.84). Our stacks are measured on the raw twin, so this filter's
+    ringing near the limb never reaches a measurement. Before 2026-12-04 it was a gentle wavelet
+    sharpening (about 1/3 of AS!3's high-frequency gain, levels x1.26): blurry and too bright."""
     img = raw16.astype(np.float32) / 65535.0
-    out = ops.wavelet_sharpen(
-        img, [1.5, 5.0, 5.5, 3.0, 1.5, 1.0], [3.0, 2.0, 1.2, 0.4, 0.0, 0.0], luminance=True
-    )
+    y = luminance(img) if img.ndim == 3 else img
+    pad = 32
+    yp = cv2.copyMakeBorder(y, pad, pad, pad, pad, cv2.BORDER_REFLECT)
+    h, w = yp.shape
+    f = np.hypot(*np.meshgrid(np.fft.rfftfreq(w), np.fft.fftfreq(h)))
+    fs, gs = zip(*response, strict=True)
+    gain = np.interp(f, fs, gs).astype(np.float32)
+    yf = np.fft.irfft2(np.fft.rfft2(yp) * gain, s=(h, w))[pad : h - pad, pad : w - pad]
+    dc = float(response[0][1])
+    detail = (yf - dc * y).astype(np.float32)
+    out = img * dc + (detail[..., None] if img.ndim == 3 else detail)
     return np.asarray(np.clip(out * 65535.0, 0, 65535), dtype=np.uint16)

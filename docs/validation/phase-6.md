@@ -143,8 +143,24 @@ Registered on one canvas, each scaled to its planet's 99.9th percentile. Script 
   ~0.01 px on synthetic planets (new ringed-planet test with +-1.4 px). The shifts found are now the same on all three
   captures (B - R ~ -1.8, +0.8 px), as dispersion over a few minutes should be. Phase correlation stays as a fallback.
   The same function serves derotation's per-stack alignment, `derot align-rgb` and Process "Align" (Auto).
-- Still open: our raw stacks' sky noise is ~2x AS!3's (1.3x on 2026-11-27); `_conv` stays gentler by design
-  (0.72-0.78 of AS!3's score, ~1/4 of its sky noise, no glow).
+- Still open: our raw stacks' sky noise is ~2x AS!3's (1.3x on 2026-11-27).
+
+### `_conv` matched to AS!3 (2026-12-04)
+Owner: our `_conv` was "way more blurry" than AS!3's and brighter. Measured per frequency band (radially averaged
+spectra of `_conv` / raw, 3 pairs of this night):
+
+| cycles/px | 0.025 | 0.052 | 0.09 | 0.145 | 0.225 | 0.285 | 0.45 | levels (p99.9) |
+|---|---|---|---|---|---|---|---|---|
+| AS!3 3.1.4 | 1.09 | 1.97 | 4.16 | 8.53 | 13.4 | 14.5 | 11.1 | x0.84 |
+| ours before (wavelets) | 2.88 | 4.33 | 3.34 | 2.54 | 1.44 | 0.82 | -0.49 | x1.26 |
+| ours now | 1.06 | 1.81 | 4.09 | 8.50 | 13.1 | 14.2 | 11.5 | x0.86 |
+
+The old wavelet sharpening lifted large scales (brighter, glowing) and barely touched fine ones. `conv_sharpen`
+is now an FFT filter on the brightness with AS!3's measured response (`CONV_RESPONSE`; only the output response
+is matched, the algorithm is ours). On the 3 pairs: sharpness 1.10 / 1.16 / 1.20 x AS!3's `_conv`, detail
+1.28-1.43x, limb 0.95-1.01x, sky noise 1.59-1.69x (it comes from our noisier raw stacks at mid frequencies: tapering
+the gains above the C8 cutoff only brought it to 1.56-1.65x). Measurement of our stacks stays on the raw twin.
+Side by side: `out/compare/as3-2026-12-03/conv-new-vs-as3.png`.
 
 ## 6d Whole night (2026-11-30)
 
