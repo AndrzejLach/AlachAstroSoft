@@ -59,6 +59,7 @@ def extension_routes() -> list[Callable[[str, str, dict[str, str], dict[str, Any
     """Per-tab route tables. Each returns ``None`` (not mine), a dict (JSON), PNG bytes or a
     full ``(status, content type, body)`` reply."""
     from derot.service import (
+        adc_api,
         collimate_api,
         derotate_api,
         ephem_api,
@@ -70,7 +71,7 @@ def extension_routes() -> list[Callable[[str, str, dict[str, str], dict[str, Any
 
     return [
         ephem_api.routes, night_api.routes, derotate_api.routes, process_api.routes,
-        stack_api.routes, collimate_api.routes, equipment_api.routes,
+        stack_api.routes, collimate_api.routes, equipment_api.routes, adc_api.routes,
     ]  # fmt: skip
 
 

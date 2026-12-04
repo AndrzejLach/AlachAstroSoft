@@ -47,6 +47,22 @@ Self-test on SimCamera (in the release build's clean-environment run):
 
 Not yet tried on the sky: the seeing trace and expected disc on a real planet.
 
+## ADC setup helper (2026-12-04)
+
+Design: docs/design/adc.md. Code: core/adc.py, service/adc_api.py, AdcView.swift.
+
+- Measurement (tests/test_adc.py): synthetic banded planets on an RGGB / BGGR mosaic with known R-B
+  shifts up to 3.9 px, 1 % noise: within 0.1 px (in practice < 0.01 px); every other cell: within 0.3 px.
+- Advice: 40 simulated ADCs (random atmosphere 2-6 px, body angle, mirror parity) followed only by the
+  advice end below 1 px.
+- App self-test on the simulated camera (hidden ADC, seed fixed): atmosphere measured 3.58 px (truth
+  3.59); set up in 10-12 steps to a hidden residual of 0.45-0.55 px; rotation direction learned; camera
+  released on close.
+- Prediction: dispersion = core/equipment.dispersion_arcsec at the planet's altitude from the site
+  (already checked against refraction tables).
+- Not yet on the sky: a real ADC on a real planet; the residual floor set by seeing (the meter shows
+  the readings' scatter as "±").
+
 ## 8b — SER recording, timestamps, sidecar, ROI follow (2026-12-03)
 
 ### Real camera: 60 s at 480 x 480, RAW8, 5 ms, gain 275, USB 100 (indoors)

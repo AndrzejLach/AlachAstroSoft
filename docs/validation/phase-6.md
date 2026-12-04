@@ -125,6 +125,43 @@ onto ours, reports the offset and the app's sharpness score of both, writes side
 - Drizzle 1.5x / 2x works (Uranus: 168 x 168 from 112 x 112 crops); no reference to judge it against.
 - Speed: ~160 frames/s per capture (448 x 448 Saturn crops, 34 APs), ~1300 frames/s on Uranus.
 
+### Saturn 2026-12-03 vs AS!3 (2026-12-04): AP size and an RGB alignment fix
+
+Three captures AS!3 also stacked (1901_7, 1912_9, 1914_6; AS!3 3.1.4, P25, 48 px APs, RGB align on).
+Registered on one canvas, each scaled to its planet's 99.9th percentile. Script and images: out/compare/as3-2026-12-03/.
+
+| Our stack | Raw sharpness vs AS!3 | Sky noise vs AS!3 | Blue - red left in the stack |
+|---|---|---|---|
+| AP 24 px set by hand in the Stack tab (130-142 APs) | 0.84 / 0.88 / 0.86 | 2.3-2.4x | 0.2-2.8 px |
+| AP Auto (48 px, 36 APs) | 0.96 / 1.00 / 0.94 | 1.9-2.3x | 0.9 / 2.8 / 0.9 px |
+| AP Auto + least-squares RGB shift (now) | 0.96 / 0.99 / 0.90 | 1.9-2.3x | **0.04 / 0.08 / 0.08 px** (AS!3: 0.16-0.18) |
+
+- 24 px APs are too small for a soft ~113 px globe: the warp field follows noise. Auto chose 48 px, as AS!3.
+- **RGB alignment was wrong** on these frames: `ops.rgb_shifts` (phase correlation of the disc, refined by edges)
+  reported < 0.2 px where ~2 px of dispersion was there, so stacks kept a red limb on one side and a blue one on the
+  other. It now uses `ops.ls_shift`: Gauss-Newton on the planet box (channel ~ a x green shifted + c, Fourier shift),
+  ~0.01 px on synthetic planets (new ringed-planet test with +-1.4 px). The shifts found are now the same on all three
+  captures (B - R ~ -1.8, +0.8 px), as dispersion over a few minutes should be. Phase correlation stays as a fallback.
+  The same function serves derotation's per-stack alignment, `derot align-rgb` and Process "Align" (Auto).
+- Our raw stacks' sky noise was ~2x AS!3's (1.3x on 2026-11-27): fixed 2026-12-04, see the next sections.
+
+### `_conv` matched to AS!3 (2026-12-04)
+Owner: our `_conv` was "way more blurry" than AS!3's and brighter. Measured per frequency band (radially averaged
+spectra of `_conv` / raw, 3 pairs of this night):
+
+| cycles/px | 0.025 | 0.052 | 0.09 | 0.145 | 0.225 | 0.285 | 0.45 | levels (p99.9) |
+|---|---|---|---|---|---|---|---|---|
+| AS!3 3.1.4 | 1.09 | 1.97 | 4.16 | 8.53 | 13.4 | 14.5 | 11.1 | x0.84 |
+| ours before (wavelets) | 2.88 | 4.33 | 3.34 | 2.54 | 1.44 | 0.82 | -0.49 | x1.26 |
+| ours now | 1.06 | 1.81 | 4.09 | 8.50 | 13.1 | 14.2 | 11.5 | x0.86 |
+
+The old wavelet sharpening lifted large scales (brighter, glowing) and barely touched fine ones. `conv_sharpen`
+is now an FFT filter on the brightness with AS!3's measured response (`CONV_RESPONSE`; only the output response
+is matched, the algorithm is ours). On the 3 pairs: sharpness 1.10 / 1.16 / 1.20 x AS!3's `_conv`, detail
+1.28-1.43x, limb 0.95-1.01x, sky noise 1.59-1.69x (it comes from our noisier raw stacks at mid frequencies: tapering
+the gains above the C8 cutoff only brought it to 1.56-1.65x). Measurement of our stacks stays on the raw twin.
+Side by side: `out/compare/as3-2026-12-03/conv-new-vs-as3.png`.
+
 ## 6d Whole night (2026-11-30)
 
 `derot stack <captures|folders> [--keep 25%|N] [--ap-size N] [--drizzle 1.5] [--no-conv] [--workers 4]`
@@ -160,3 +197,24 @@ Done against the acceptance criteria: our Saturn stacks are equal or better than
 in ~2.5 min. Open points: no raw-Bayer capture exists to test debayering on real data; no Jupiter captures remain;
 Uranus (-7.3 %) was compared with an AS!3 stack of three joined captures; the derotated night is 4.6 % softer than the
 owner's AS!3-based one with a different stack selection.
+
+### Global alignment: centroid instead of phase correlation (2026-12-04)
+The "sky noise" was not grain (fine-scale noise power 0.3-0.7x AS!3's) but glow: our raw stacks were 1.5-1.9x
+brighter 10-40 px outside the limb. A plain mean of the same kept frames (ingest-centred only) had AS!3's glow,
+so the stacker added it: phase correlation (peak ~0.16 on these soft frames) gave global shifts with a median of
+8-10 px, p90 ~36 px and outliers up to 4283 px in a 464 px crop. Every wrong shift smeared a displaced planet
+into the halo and sent the AP searches to the wrong place (54 % of AP matches dropped).
+
+| 1912_9 (25 %) | glow at 20 px | grain | sharpness | APs dropped | time |
+|---|---|---|---|---|---|
+| AS!3 3.1.4 | 0.929 % | 0.0049 | 0.0164 | - | - |
+| phase correlation (old) | 1.691 % | 0.0052 | 0.0166 | 54 % | 7.9 s |
+| least squares | 0.929 % | 0.0043 | 0.0164 | 1 % | 38 s |
+| centroid (new default) | 0.928 % | 0.0042 | 0.0171 | 1 % | 7.3 s |
+
+Whole night restacked (old stacks in `stacks/AS_P25-phase-old`): raw sky noise 1.07-1.10x AS!3's (was ~2x),
+_conv 1.12-1.17x (was 1.6-1.7x), glow at 20 px 0.93-1.04 % (AS!3 0.93-0.94 %), raw sharpness 0.94-1.01x on the
+comparison canvas (0.99-1.04x on our own masks), _conv 1.05-1.08x. Measurement fit quality rose on 5 of 6 stacks
+(4 flagged for review -> 1), so the derotation now uses all 6 stacks (18 min). The 2026-11-27 captures that the
+earlier "+2 to +15 % sharper than AS!3" came from are no longer on disk, so that night could not be re-run.
+`StackOptions.global_align` = "centroid" | "ls" | "phase"; test: `test_global_shift_on_soft_noisy_frames`.

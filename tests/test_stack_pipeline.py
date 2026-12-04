@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 import tifffile
 
 from derot.core.io.pairs import measure_setting, pair_stacks
@@ -80,3 +81,28 @@ def test_measure_setting_default_and_raw(tmp_path: Path) -> None:
     (tmp_path / "derot.toml").write_text('[pairing]\nmeasure = "raw"\n')
     pr = pair_stacks([a, b]).pairs[0]
     assert pr.measure_path == a and pr.twin == b
+
+
+def test_conv_sharpen_follows_the_response_and_levels() -> None:
+    """_conv = the raw stack's brightness filtered with CONV_RESPONSE (AS!3's measured gain per
+    frequency and levels); colour ratios kept."""
+    from derot.core.stack.stack import CONV_RESPONSE, conv_sharpen
+
+    rng = np.random.default_rng(3)
+    n = 256
+    base = 0.4 + 0.005 * rng.standard_normal((n, n))  # no clipping after x14
+    raw = np.clip(np.stack([base * 0.9, base, base * 0.7], -1) * 65535, 0, 65535).astype(np.uint16)
+    out = conv_sharpen(raw).astype(np.float64)
+    r = raw.astype(np.float64)
+    assert out.mean() / r.mean() == pytest.approx(CONV_RESPONSE[0][1], abs=0.01)  # levels
+    # gain at a band: ratio of spectra of the green channel (the detail is added to every channel)
+    f = np.hypot(*np.meshgrid(np.fft.fftfreq(n), np.fft.fftfreq(n)))
+    po, pr = (
+        np.abs(np.fft.fft2(out[..., 1] - out[..., 1].mean())),
+        np.abs(np.fft.fft2(r[..., 1] - r[..., 1].mean())),
+    )
+    for lo, hi in ((0.03, 0.045), (0.13, 0.16), (0.26, 0.31)):
+        sel = (f >= lo) & (f < hi)
+        want = np.interp((lo + hi) / 2, *zip(*CONV_RESPONSE, strict=True))
+        assert np.median(po[sel] / pr[sel]) == pytest.approx(want, rel=0.15), (lo, hi)
+    assert out[..., 0].mean() / out[..., 1].mean() == pytest.approx(0.9, abs=0.02)

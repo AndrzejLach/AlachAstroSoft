@@ -99,7 +99,43 @@ def planets(setup: str | None, time: str | None = None) -> dict[str, Any]:
     return {"setup": o.setup, "time": t.isot[:16] + "Z", "site": site is not None, "planets": rows}
 
 
+def site_state() -> dict[str, Any]:
+    from derot.core.config import config_path, default_site, site_source
+
+    try:
+        site = default_site()
+    except (ValueError, KeyError) as e:
+        raise ApiError(400, f"observing site in {config_path()}: {e}") from e
+    return {
+        "lat": None if site is None else site.lat_deg,
+        "lon": None if site is None else site.lon_deg,
+        "elevation_m": None if site is None else site.elevation_m,
+        "source": site_source(),
+        "path": str(config_path()),
+    }
+
+
+def save_site_api(body: dict[str, Any]) -> dict[str, Any]:
+    from derot.core.config import save_site
+    from derot.core.ephem.geometry import Site
+
+    try:
+        if body.get("clear"):
+            save_site(None)
+        else:
+            save_site(
+                Site(float(body["lat"]), float(body["lon"]), float(body.get("elevation_m") or 0))
+            )
+    except (KeyError, TypeError, ValueError) as e:
+        raise ApiError(400, str(e)) from e
+    return site_state()
+
+
 def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> Any:
+    if method == "GET" and path == "/api/site":
+        return site_state()
+    if method == "POST" and path == "/api/site":
+        return save_site_api(body)
     if not path.startswith("/api/equipment"):
         return None
     if method == "GET" and path == "/api/equipment":

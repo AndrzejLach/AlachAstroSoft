@@ -25,7 +25,7 @@ import ScreenCaptureKit
         }
         if env["DEROT_SNAPSHOT_SETTINGS"] == "1" {   // Settings -> Equipment instead of the main window
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                app.settingsRequest += 1
+                app.openSettings(env["DEROT_SNAPSHOT_SETTINGS_TAB"] ?? "setups")
             }
         }
         if let t = env["DEROT_SNAPSHOT_TAB"], let tab = AppTab.allCases.first(where: { $0.title.lowercased() == t }) {

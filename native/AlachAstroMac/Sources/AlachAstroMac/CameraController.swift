@@ -31,6 +31,8 @@ struct CaptureStats: Sendable {
     /// Pixels at full scale, % of the frame.
     var saturatedPct = 0.0
     var target: FrameTarget?
+    /// Arrival time of the frame `target` was measured on (ROI follow ignores targets older than its last move).
+    var targetTime: Date?
     /// Detail on the planet: Laplacian RMS / mean brightness inside its disc, x 100 (seeing indicator).
     var sharpness: Double?
     var error: String?
@@ -63,7 +65,7 @@ final class CameraController: @unchecked Sendable {
     private let previewQueue = DispatchQueue(label: "pl.alach.capture.preview", qos: .userInitiated)
     private var previewBusy = false
     private var lastPreview = Date.distantPast
-    private var lastTap = Date.distantPast
+    private var taps: [String: TapEntry] = [:]
     private var stats = CaptureStats()
     private var image: FrameImage?
     private var frameTimes: [Date] = []
@@ -75,9 +77,15 @@ final class CameraController: @unchecked Sendable {
     var onRecorded: (@Sendable (RecordingStats) -> Void)?
     /// Display: stretch the preview between the 0.5th and 99.95th percentile (data are never changed).
     var stretch = false
-    /// Called on the preview queue with a copy of a frame, at most `tapInterval` apart.
-    var tap: (@Sendable (RawFrame) -> Void)?
-    var tapInterval = 0.25
+    typealias Tap = @Sendable (RawFrame) -> Void
+    private struct TapEntry { var interval: Double; var last: Date; let fn: Tap }
+    /// Frames for analysis (Collimate, ADC), called on the preview queue at most `interval` apart.
+    /// Several consumers can tap one camera; nil removes the tap.
+    func setTap(_ key: String, interval: Double, _ fn: Tap?) {
+        lock.withLock {
+            if let fn { taps[key] = TapEntry(interval: interval, last: .distantPast, fn: fn) } else { taps[key] = nil }
+        }
+    }
     var previewInterval = 1.0 / 30
 
     init(device: CameraDevice, settings: CameraSettings) throws {
@@ -251,7 +259,7 @@ final class CameraController: @unchecked Sendable {
     }
 
     private func frameArrived(_ buf: [UInt8], _ w: Int, _ h: Int, _ raw16: Bool, _ now: Date) {
-        let (wantPreview, wantTap, tap) = lock.withLock { () -> (Bool, Bool, (@Sendable (RawFrame) -> Void)?) in
+        let (wantPreview, due) = lock.withLock { () -> (Bool, [Tap]) in
             stats.frames += 1
             frameTimes.append(now)
             while let first = frameTimes.first, now.timeIntervalSince(first) > 1.0 { frameTimes.removeFirst() }
@@ -259,10 +267,15 @@ final class CameraController: @unchecked Sendable {
                 stats.fps = Double(frameTimes.count - 1) / max(now.timeIntervalSince(a), 1e-3)
             }
             let p = !previewBusy && now.timeIntervalSince(lastPreview) >= previewInterval
-            let t = p && self.tap != nil && now.timeIntervalSince(lastTap) >= tapInterval
             if p { previewBusy = true; lastPreview = now }
-            if t { lastTap = now }
-            return (p, t, self.tap)
+            var due: [Tap] = []
+            if p {
+                for (k, t) in taps where now.timeIntervalSince(t.last) >= t.interval {
+                    taps[k]?.last = now
+                    due.append(t.fn)
+                }
+            }
+            return (p, due)
         }
         guard wantPreview else { return }
         let frame = RawFrame(data: Data(buf), width: w, height: h, raw16: raw16, bayer: device.info.bayer, time: now)
@@ -270,12 +283,12 @@ final class CameraController: @unchecked Sendable {
             let (img, hist, peak, sat, target, sharp) = render(frame)
             lock.withLock {
                 image = img
-                stats.histogram = hist; stats.peakPct = peak; stats.saturatedPct = sat; stats.target = target
+                stats.histogram = hist; stats.peakPct = peak; stats.saturatedPct = sat; stats.target = target; stats.targetTime = frame.time
                 stats.sharpness = sharp
                 stats.width = w; stats.height = h; stats.raw16 = raw16
                 previewBusy = false
             }
-            if wantTap { tap?(frame) }
+            for t in due { t(frame) }
         }
     }
 
@@ -422,6 +435,30 @@ func greyFrame(_ f: RawFrame, maxSide: Int = 900) -> GreyFrame {
         }
     }
     return GreyFrame(data: out, width: ow, height: oh)
+}
+
+/// Camera frame -> 8-bit Bayer mosaic for the ADC helper: every `step`-th 2 x 2 cell, so the longer
+/// side stays <= maxSide (the service undoes the cells' own R/B offset). Nil for a mono camera.
+func mosaicFrame(_ f: RawFrame, maxSide: Int = 800) -> (data: Data, width: Int, height: Int, step: Int)? {
+    guard f.bayer != nil else { return nil }
+    let step = max(1, Int((Double(max(f.width, f.height)) / Double(maxSide)).rounded(.up)))
+    let cw = f.width / 2 / step, ch = f.height / 2 / step
+    let ow = cw * 2, oh = ch * 2
+    var out = Data(count: ow * oh)
+    f.data.withUnsafeBytes { src in
+        out.withUnsafeMutableBytes { dst in
+            let d = dst.bindMemory(to: UInt8.self)
+            for oy in 0..<oh {
+                let sy = (oy / 2) * 2 * step + (oy & 1)
+                for ox in 0..<ow {
+                    let sx = (ox / 2) * 2 * step + (ox & 1)
+                    let i = sy * f.width + sx
+                    d[oy * ow + ox] = f.raw16 ? UInt8(src.load(fromByteOffset: i * 2, as: UInt16.self) >> 8) : src[i]
+                }
+            }
+        }
+    }
+    return (out, ow, oh, step)
 }
 
 /// Sidecar metadata handed to the finishing queue (plain JSON values only).

@@ -591,15 +591,72 @@ def _edges(a: NDArray[np.float32]) -> NDArray[np.float32]:
     return np.asarray(mag / max(float(mag.max()), 1e-9), dtype=np.float32)
 
 
+def ls_shift(ref: NDArray[Any], img: NDArray[Any], mask: NDArray[Any] | None = None,
+             iters: int = 8) -> tuple[float, float] | None:  # fmt: skip
+    """Shift (dx, dy) of ``img`` relative to ``ref`` (same planet in two channels): Gauss-Newton
+    on every pixel of the planet box, img(x) ~ a ref(x - d) + c, with Fourier shifts. The gain and
+    offset absorb the channels' different brightness. Accurate to ~0.01 px on synthetic planets;
+    phase correlation (``channel_shifts``) missed a 2.8 px red-blue offset on real Saturn stacks
+    (2026-12-03). None when it does not converge."""
+    if mask is not None and (mask > 0.5).any():
+        box = _planet_box(np.dstack([ref, img, mask]), mask)
+    else:
+        box = np.dstack([ref, img])
+    r = cv2.GaussianBlur(np.ascontiguousarray(box[..., 0], dtype=np.float32), (0, 0), 1.0)
+    b = cv2.GaussianBlur(np.ascontiguousarray(box[..., 1], dtype=np.float32), (0, 0), 1.0)
+    h, w = r.shape
+    if h < 16 or w < 16:
+        return None
+    m = 6  # ignore the border (shifted-in pixels)
+    # the box's edge is sky, so the Fourier shift's wrap-around is harmless
+    fr = np.fft.rfft2(r - float(np.median(r)))
+    ky = np.fft.fftfreq(h)[:, None]
+    kx = np.fft.rfftfreq(w)[None, :]
+    sl = (slice(m, h - m), slice(m, w - m))
+    bb = b[sl].ravel().astype(np.float64)
+    dx = dy = 0.0
+    for _ in range(iters):
+        rs = np.fft.irfft2(fr * np.exp(-2j * np.pi * (kx * dx + ky * dy)), s=(h, w))
+        grads: list[NDArray[np.float64]] = list(np.gradient(rs))
+        gy, gx = grads[0], grads[1]
+        rr = rs[sl].ravel()
+        # img ~ a*(rs - gx*ddx - gy*ddy) + c   (moving right by ddx changes rs by -gx*ddx)
+        design = np.stack([rr, np.ones_like(rr), -gx[sl].ravel(), -gy[sl].ravel()], axis=1)
+        sol, *_ = np.linalg.lstsq(design, bb, rcond=None)
+        a = float(sol[0])
+        if not np.isfinite(sol).all() or a <= 1e-6:
+            return None
+        ddx, ddy = float(sol[2]) / a, float(sol[3]) / a
+        dx += ddx
+        dy += ddy
+        if abs(dx) > w / 4 or abs(dy) > h / 4:
+            return None
+        if math.hypot(ddx, ddy) < 1e-3:
+            break
+    return dx, dy
+
+
 def rgb_shifts(img: F32, mask: F32 | None = None) -> dict[str, Any]:
-    """Shift (dx, dy) of R and B relative to G. Coarse: phase correlation of the whole disc
-    (stable even on soft frames). Fine: phase correlation of the per-channel gradient magnitude
-    (limb, ring edges, belts), which follows geometry rather than colour, so a reddish belt
-    cannot pull red; used when it lands within 1 px of the coarse value (``agree``)."""
+    """Shift (dx, dy) of R and B relative to G. Least squares on the planet box (``ls_shift``);
+    when it fails for a channel, the older estimate: phase correlation of the whole disc refined by
+    the per-channel gradient magnitude (``agree`` = both channels came from least squares)."""
     if img.ndim != 3:
         return {"r": (0.0, 0.0), "b": (0.0, 0.0), "agree": True, "method": "mono"}
     if mask is None:
         mask = planet_mask(img)
+    ls = [ls_shift(img[..., 1], img[..., c], mask) for c in (0, 2)]
+    if ls[0] is not None and ls[1] is not None:
+        return {"r": ls[0], "b": ls[1], "agree": True, "method": "lsq+lsq"}
+    old = _rgb_shifts_pc(img, mask)
+    final = [v if v is not None else old[k] for v, k in zip(ls, ("r", "b"), strict=True)]
+    methods = [
+        "lsq" if v is not None else m for v, m in zip(ls, old["method"].split("+"), strict=True)
+    ]
+    return {"r": final[0], "b": final[1], "agree": False, "method": "+".join(methods)}
+
+
+def _rgb_shifts_pc(img: F32, mask: F32) -> dict[str, Any]:
+    """The pre-2026-12-04 estimate (phase correlation): fallback only."""
     sub = _planet_box(img, mask)
     win = cv2.createHanningWindow((sub.shape[1], sub.shape[0]), cv2.CV_32F)
     eg = np.ascontiguousarray(_edges(sub[..., 1]) * win)

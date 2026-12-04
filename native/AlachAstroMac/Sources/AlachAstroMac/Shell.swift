@@ -32,8 +32,16 @@ final class AppModel {
     let collimate: CollimateStore
     let equipment: EquipmentStore
     let capture: CaptureStore
+    let adc: AdcStore
     /// Bumped to open Settings -> Equipment from code (snapshots, "set up your equipment" links).
     var settingsRequest = 0
+    /// Settings tab to show (setups, scopes, cameras, site).
+    var settingsTab = "setups"
+
+    func openSettings(_ tab: String) {
+        settingsTab = tab
+        settingsRequest += 1
+    }
     /// Red-on-black display for the observing site (keeps dark adaptation).
     var nightVision = false { didSet { NightVision.apply(nightVision) } }
 
@@ -50,6 +58,9 @@ final class AppModel {
         capture = CaptureStore(service: service)
         collimate.capture = capture
         capture.equipment = equipment
+        adc = AdcStore(service: service)
+        adc.capture = capture
+        adc.equipment = equipment
         tab = AppTab.allCases[0]   // a new app always opens on the first tab
     }
 
@@ -66,7 +77,7 @@ struct RootView: View {
     var body: some View {
         Group {
             switch app.tab {
-            case .capture: CaptureView().environment(app.capture)
+            case .capture: CaptureView().environment(app.capture).environment(app.adc)
             case .night: NightView().environment(app.night)
             case .stack: StackView().environment(app.stack)
             case .measure: MeasureView().environment(app.measure)

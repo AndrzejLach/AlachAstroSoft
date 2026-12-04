@@ -182,3 +182,27 @@ def test_planets_disc_and_altitude(monkeypatch: pytest.MonkeyPatch) -> None:
     alt = obs.apparent().altaz()[0]
     assert sat["altitude_deg"] == pytest.approx(alt.degrees, abs=0.1)
     monkeypatch.delenv("DEROT_SITE")
+
+
+def test_save_site_keeps_other_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from derot.core.config import default_site, save_site, site_source
+    from derot.core.ephem.geometry import Site
+    from derot.service.equipment_api import save_site_api, site_state
+
+    cfg = tmp_path / "derot" / "config.toml"
+    monkeypatch.setenv("DEROT_CONFIG", str(cfg))
+    monkeypatch.delenv("DEROT_SITE", raising=False)
+    assert default_site() is None and site_source() == "none"
+    cfg.parent.mkdir()
+    cfg.write_text('[other]\nkey = "x"\n\n[site]\nlat = 1\nlon = 2\n\n[more]\nn = 3\n')
+    save_site(Site(54.56, 18.54, 20))
+    assert default_site() == Site(54.56, 18.54, 20) and site_source() == "config"
+    text = cfg.read_text()
+    assert '[other]\nkey = "x"' in text and "[more]\nn = 3" in text and text.count("[site]") == 1
+    with pytest.raises(ValueError, match="latitude"):
+        save_site(Site(95, 0))
+    st = save_site_api({"lat": 50.06, "lon": 19.94, "elevation_m": 219})
+    assert st["lat"] == 50.06 and st["elevation_m"] == 219 and st["source"] == "config"
+    assert save_site_api({"clear": True})["source"] == "none" and "[more]" in cfg.read_text()
+    monkeypatch.setenv("DEROT_SITE", "10,20")
+    assert site_state()["source"] == "env" and site_state()["lat"] == 10

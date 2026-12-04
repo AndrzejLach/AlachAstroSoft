@@ -203,6 +203,30 @@ def test_rgb_shifts_recover_a_known_shift_and_survive_soft_noisy_frames() -> Non
     # (no stray many-pixel peak; the running median over neighbours removes the rest)
 
 
+def test_rgb_shifts_on_a_ringed_planet_with_a_large_dispersion() -> None:
+    """Saturn 2026-12-03: phase correlation saw < 0.2 px of a 2.8 px red-blue offset. A soft
+    ringed planet whose globe and rings differ in colour, R and B shifted by +-1.4 px."""
+    n = 300
+    y, x = np.mgrid[0:n, 0:n].astype(np.float32)
+
+    def scene(ox: float, oy: float, globe: float, ring: float) -> np.ndarray:
+        gx, gy = x - 150 - ox, y - 150 - oy
+        g = 1 / (1 + np.exp((np.hypot(gx, gy / 0.9) - 55) / 2.0))
+        rr = np.hypot(gx, gy / 0.08)
+        r = ((rr > 70) & (rr < 125)).astype(np.float32) * (np.abs(gy) < 9)
+        return globe * g + ring * cv2.GaussianBlur(r, (0, 0), 2.0)
+
+    img = np.dstack(
+        [scene(-1.4, 0.3, 0.9, 0.45), scene(0, 0, 0.8, 0.5), scene(1.4, -0.3, 0.55, 0.5)]
+    )
+    noise = np.random.default_rng(1).normal(0, 0.01, img.shape)
+    img = np.clip(img + noise, 0, 1).astype(np.float32)
+    sh = ops.rgb_shifts(img)
+    assert sh["method"] == "lsq+lsq"
+    assert sh["r"] == pytest.approx((-1.4, 0.3), abs=0.1)
+    assert sh["b"] == pytest.approx((1.4, -0.3), abs=0.1)
+
+
 def test_running_median_rejects_a_single_bad_frame() -> None:
     good = [[0.0, 0.1], [0.5, -0.8]]
     shifts = [good] * 4 + [[[0.0, 0.0], [12.0, 9.0]]] + [good] * 4

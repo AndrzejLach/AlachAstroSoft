@@ -169,6 +169,11 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Capture checks: `DEROT_SNAPSHOT_TAB=capture DEROT_SNAPSHOT_CAMERA=zwo|sim:planet [DEROT_SNAPSHOT_STATS=10]
   [DEROT_SNAPSHOT_EXPOSURE=5 DEROT_SNAPSHOT_GAIN=275 DEROT_SNAPSHOT_ROI=480] [DEROT_SNAPSHOT_RECORD=60 DEROT_SNAPSHOT_ROOT=out/capture-rec]`
   on the app binary (prints fps / dropped per second; records N seconds)
+- ADC setup helper: Capture tab → ADC section ("Set up the ADC"; practice on the simulated planet camera);
+  service `/api/adc/open|push|baseline|turned|save|close`, `GET /api/adc/state|predict`; lever log
+  `adc-settings.jsonl` in Application Support; screenshot: `DEROT_SNAPSHOT_TAB=capture DEROT_SNAPSHOT_ADC=1`
+- Observing site: app Settings (⌘,) → Site, or `~/Library/Application Support/derot/config.toml` `[site] lat/lon/elevation_m`
+  (`$DEROT_SITE=lat,lon[,elev]` overrides); service `GET/POST /api/site`
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -215,6 +220,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     self-test on SimCamera. Still to try on the sky: a real planet night captured, stacked and derotated without ASICap
 - [x] Equipment (2026-12-03): scopes, cameras, setups (barlow, ADC); image-scale check + measured barlow, ADC dispersion
   check, collimation obstruction check, SER header; Settings pane + setup menu (docs/design/equipment.md, docs/validation/equipment.md)
+- [x] ADC setup helper (2026-12-04): live R-B meter from the camera, baseline -> rotate -> open/close advice, prediction
+  from the site, lever log; simulated ADC set up to < 1 px in the self-test (docs/design/adc.md, docs/validation/phase-8.md)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -370,7 +377,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-11-30: Phase 6c defaults chosen on the owner's captures against AS!3 (not on synthetic data, which did not show
   the AP gain): frame weight power 1, warp-field smoothing 1 AP spacing, brightness (not band-pass) AP matching, AP
   ~18 % of the planet's extent. Stacks are named after the quality-weighted mid-time; output scaled to 70 % like AS!3.
-  The _conv twin is our own gentler wavelet sharpening (AS!3's algorithm is unpublished).
+  The _conv twin is our own gentler wavelet sharpening (AS!3's algorithm is unpublished); superseded 2026-12-04.
 - 2026-11-30: Phase 6d: our stacks are measured on the RAW twin (`[pairing] measure = "raw"`, written by derot stack into each
   stacks folder): our gentle _conv made the limb model read the radius 6 % small (rim after derotation); raw is within 0.2 %
   of the ephemeris. Night presets stack-and-derotate / stack-only stack every capture first; a whole night (21 AVIs, 67 GB)
@@ -407,3 +414,21 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-12-03: Phase 8b: our SER files are named after the UT start like ASICap's (not mid-capture); frame time = host
   arrival minus half the exposure; the sidecar `<capture>.ser.capture.json` holds every setting. Ingest needs nothing new:
   SER per-frame timestamps are its first time source.
+- 2026-12-04: ADC helper (owner left the questions open): any ADC, optional typed lever value, camera only, inside the Capture
+  tab. R-B by least squares with Fourier shifts on Bayer cells (phase correlation was off by up to 0.5 px with 1 % noise).
+  Vectors are blue minus red in sensor px; the baseline (ADC at no correction) gives the atmosphere's axis; rotation advice
+  from the axis error, its cw/ccw sense learned from the first turn. Simulator saves are never logged.
+- 2026-12-04: The release "clean environment" self-test is not clean for preferences: UserDefaults go through cfprefsd by
+  user, not $HOME, so it reads and writes the owner's AlachAstroSoft settings. Every capture test starts from
+  CameraSettings() and restores what it changes. Choosing a smaller ROI (or a preset) after full sensor re-centres it.
+- 2026-12-04: RGB shifts by least squares (`ops.ls_shift`, used by `rgb_shifts` everywhere: stacking, measure sidecars,
+  derotation, align-rgb, Process Align Auto). Phase correlation missed ~2 px of dispersion on Saturn 2026-12-03 (red/blue
+  fringes in our stacks; AS!3's were aligned to 0.2 px); now 0.04-0.08 px. Sidecars measured before keep their old
+  `fit.rgb_shift` until the night is measured again. On that night 24 px APs (set by hand) cost ~12 % sharpness: use Auto.
+- 2026-12-04: `_conv` (stack.conv_sharpen) = FFT filter on the brightness with AS!3 3.1.4's measured _conv/raw gain per
+  frequency (`CONV_RESPONSE`, DC 0.82 for its levels), not the gentle wavelets (blurry, levels x1.26 next to AS!3).
+  Saturn 2026-12-03: sharpness 1.10-1.20x AS!3's _conv; sky noise 1.6x (glow from bad global shifts, fixed below).
+- 2026-12-04: Stack global alignment (and the reference) by brightness centroid above 30 % of the planet, not phase
+  correlation: on soft Saturn frames phase correlation threw 10 %+ of frames 10-4000 px off, which doubled the glow
+  ("2x sky noise" vs AS!3) and dropped half the AP matches. Now glow = AS!3's, raw noise 1.1x, APs dropped 1 %.
+  `StackOptions.global_align` keeps "ls" (same result, 5x slower) and "phase".
