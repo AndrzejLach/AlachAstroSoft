@@ -21,6 +21,7 @@ def _register() -> None:
     from derot.cli.collimate import collimate_app
     from derot.cli.derotate import derotate_cmd
     from derot.cli.ephem import ephem, kernels_app
+    from derot.cli.equipment import equipment_app
     from derot.cli.measure import import_winjupos_cmd, measure
     from derot.cli.night import night_cmd, presets_app
     from derot.cli.process import animate_cmd, process_cmd
@@ -44,6 +45,7 @@ def _register() -> None:
     app.command("stack")(stack_cmd)
     app.add_typer(presets_app, name="presets")
     app.add_typer(collimate_app, name="collimate")
+    app.add_typer(equipment_app, name="equipment")
     app.add_typer(kernels_app, name="kernels")
 
 

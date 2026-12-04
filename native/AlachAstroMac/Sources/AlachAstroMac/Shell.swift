@@ -2,10 +2,11 @@ import CoreImage
 import SwiftUI
 
 enum AppTab: Int, CaseIterable, Identifiable {
-    case night, stack, measure, derotate, process, ephemeris, collimate
+    case capture, night, stack, measure, derotate, process, ephemeris, collimate
     var id: Int { rawValue }
     var title: String {
         switch self {
+        case .capture: "Capture"
         case .night: "Night"
         case .stack: "Stack"
         case .measure: "Measure"
@@ -29,6 +30,10 @@ final class AppModel {
     let derotate: DerotateStore
     let process: ProcessStore
     let collimate: CollimateStore
+    let equipment: EquipmentStore
+    let capture: CaptureStore
+    /// Bumped to open Settings -> Equipment from code (snapshots, "set up your equipment" links).
+    var settingsRequest = 0
     /// Red-on-black display for the observing site (keeps dark adaptation).
     var nightVision = false { didSet { NightVision.apply(nightVision) } }
 
@@ -41,6 +46,10 @@ final class AppModel {
         derotate = DerotateStore(service: service)
         process = ProcessStore(service: service)
         collimate = CollimateStore(service: service)
+        equipment = EquipmentStore(service: service)
+        capture = CaptureStore(service: service)
+        collimate.capture = capture
+        capture.equipment = equipment
         tab = AppTab.allCases[0]   // a new app always opens on the first tab
     }
 
@@ -52,20 +61,23 @@ final class AppModel {
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Group {
             switch app.tab {
+            case .capture: CaptureView().environment(app.capture)
             case .night: NightView().environment(app.night)
             case .stack: StackView().environment(app.stack)
             case .measure: MeasureView().environment(app.measure)
             case .derotate: DerotateView().environment(app.derotate)
             case .process: ProcessView().environment(app.process)
             case .ephemeris: EphemerisView().environment(app.ephemeris)
-            case .collimate: CollimateView().environment(app.collimate)
+            case .collimate: CollimateView().environment(app.collimate).environment(app.capture)
             }
         }
         .id(app.tab)  // each tab brings its own split view, toolbar and inspector
+        .onChange(of: app.settingsRequest) { openSettings() }
     }
 }
 
@@ -74,12 +86,15 @@ struct TabPicker: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        Picker("Tab", selection: Binding(get: { app.tab }, set: { app.select($0) })) {
-            ForEach(AppTab.allCases) { Text($0.title).tag($0) }
+        HStack(spacing: 10) {
+            Picker("Tab", selection: Binding(get: { app.tab }, set: { app.select($0) })) {
+                ForEach(AppTab.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            .help("⌘1–⌘8")
+            SetupMenu()
         }
-        .pickerStyle(.segmented)
-        .fixedSize()
-        .help("⌘1–⌘7")
     }
 }
 
@@ -128,7 +143,7 @@ struct ErrorBanner: View {
 /// glass alike), so the whole app keeps the observer's dark adaptation.
 @MainActor enum NightVision {
     static func apply(_ on: Bool) {
-        for w in NSApp.windows {
+        for w in NSApp.windows where w.title != SimulatorWindow.title {   // the practice camera stays true
             guard let frame = w.contentView?.superview else { continue }
             frame.wantsLayer = true
             frame.contentFilters = on ? [filter()] : []

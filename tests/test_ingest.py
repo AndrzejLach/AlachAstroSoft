@@ -166,6 +166,9 @@ def test_crops_are_centred_and_bayer_is_debayered(tmp_path: Path) -> None:
     ser = write_cropped_ser(r, tmp_path / "c.ser")
     with open_video(ser) as s:  # type: ignore[attr-defined]
         assert len(s) == len(r.used) and s.meta.width == 64 and s.has_frame_timestamps
+        # the header names the equipment setup (default: the owner's)
+        assert s.meta.header["instrument"] == "ZWO ASI462MC"
+        assert s.meta.header["telescope"].startswith('GSO 8" Classical Cassegrain')
 
 
 def test_ingest_cli(tmp_path: Path) -> None:

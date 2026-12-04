@@ -84,7 +84,11 @@ actor DerotService {
         try await start()
         guard let base else { throw URLError(.badURL) }
         var c = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
-        if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
+        if !query.isEmpty {
+            c.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+            // URLComponents leaves "+" as is, and the service (parse_qs) reads it as a space
+            c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         var req = URLRequest(url: c.url!)
         req.httpMethod = method
         req.setValue(token, forHTTPHeaderField: "X-Derot-Token")

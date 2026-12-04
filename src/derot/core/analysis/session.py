@@ -29,7 +29,7 @@ from derot.core.analysis.metrics import (
 )
 from derot.core.analysis.rgb import dispersion_check, running_median_shifts
 from derot.core.ephem.bodies import Planet
-from derot.core.ephem.geometry import planet_geometry
+from derot.core.ephem.geometry import Site, planet_geometry
 from derot.core.ephem.table import guess_planet
 from derot.core.io.images import IMAGE_SUFFIXES, read_image
 from derot.core.io.pairs import StackPair, conv_suffix, pair_stacks
@@ -97,6 +97,8 @@ class SessionAnalysis:
     summary: SessionSummary
     warnings: list[str] = field(default_factory=list)
     pairing_notes: list[str] = field(default_factory=list)
+    # setup, its expected and the measured image scale, measured barlow, ADC / dispersion check
+    equipment: dict[str, Any] | None = None
     software: str = f"derot {__version__}"
     created: str = ""
 
@@ -128,6 +130,7 @@ class SessionAnalysis:
             summary=SessionSummary(**d["summary"]),
             warnings=list(d.get("warnings", [])),
             pairing_notes=list(d.get("pairing_notes", [])),
+            equipment=d.get("equipment"),
             software=d.get("software", ""),
             created=d.get("created", ""),
         )
@@ -383,6 +386,7 @@ def analyse_session(
         disc_px_median=float(np.median([s.disc_px for s in stacks])),
         altitude_range_deg=[round(min(alts), 1), round(max(alts), 1)] if alts else None,
     )
+    equipment = _equipment_check(folder, stacks, site, warnings)
     return SessionAnalysis(
         folder=str(folder),
         planet=pl.value,
@@ -392,8 +396,53 @@ def analyse_session(
         summary=summary,
         warnings=warnings,
         pairing_notes=notes,
+        equipment=equipment,
         created=datetime.now(UTC).isoformat(timespec="seconds"),
     )
+
+
+def _equipment_check(
+    folder: Path, stacks: list[StackAnalysis], site: Site | None, warnings: list[str]
+) -> dict[str, Any] | None:
+    """The session against its setup (Settings -> Equipment, or derot.toml [equipment]): image
+    scale (and the barlow factor it implies, remembered per setup), and the measured colour
+    spread against the atmosphere's dispersion with or without the ADC."""
+    from derot.core.equipment import (
+        dispersion_check as adc_check,
+    )
+    from derot.core.equipment import (
+        measured_barlow,
+        record_scale,
+        scale_check,
+        session_optics,
+    )
+
+    o = session_optics(folder)
+    if o is None:
+        return None
+    out: dict[str, Any] = {
+        "setup": o.setup, "barlow_nominal": o.barlow, "adc": o.adc,
+        "expected_arcsec_per_px": round(o.arcsec_per_px, 5), "notes": [],
+    }  # fmt: skip
+    scales = [s.arcsec_per_px for s in stacks if s.arcsec_per_px]
+    if scales:
+        sc = float(np.median(scales))
+        out["measured_arcsec_per_px"] = round(sc, 5)
+        out["barlow_measured"] = round(measured_barlow(o, sc), 3)
+        w = scale_check(o, sc)
+        if w:
+            warnings.append(w)
+        else:  # only a scale that fits the setup teaches its barlow
+            record_scale(o, sc, str(folder))
+    spreads = [s.rgb_spread_px for s in stacks if s.rgb_spread_px is not None]
+    alts = [s.sky.altitude_deg for s in stacks if s.sky.altitude_deg is not None]
+    elev = site.elevation_m if site else 0.0
+    info, msg = adc_check(o, spreads, alts, elev)
+    if info:
+        out["dispersion"] = info
+    if msg:
+        (warnings if o.adc else out["notes"]).append(msg)
+    return out
 
 
 def finite(x: float) -> bool:

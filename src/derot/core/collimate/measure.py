@@ -57,6 +57,14 @@ class Reading:
     saturated: float = 0.0  # fraction of disc pixels at full scale
     snr: float = 0.0
     star_offset: float = 0.0  # disc centre from the frame centre / half the shorter side
+    # shape checks (is this a defocused star at all?)
+    coverage: float = 0.0  # fraction of rays with an outer edge on the fitted circle
+    roundness: float = 0.0  # outer-fit rms / radius
+    ring_min: float = 0.0  # dimmest of 12 ring sectors / ring brightness
+    sky_level: float = 0.0  # brightness just outside the disc / ring brightness
+    # part of the frame searched for the star, [x, y, w, h] (whole frame when empty); a capture
+    # program's window is cropped to its preview, so its panels and labels are never measured
+    area: list[int] = field(default_factory=list)
     time: float = 0.0  # unix seconds (set by the caller)
     source: str = ""
 
@@ -86,6 +94,28 @@ class MeasureOptions:
     # screen capture of a capture program's preview: pixel levels are its display stretch and
     # the frame is a window (or a region of it), so level and off-axis warnings do not apply
     display: bool = False
+    # shape checks: anything else bright (a capture program's panels, a room seen through the
+    # camera) is "not a defocused star", never a reading
+    min_coverage: float = 0.75
+    max_roundness: float = 0.1
+    min_ring: float = 0.15
+    max_sky: float = 0.35
+    max_hole_depth: float = 0.9
+    crop_to_preview: bool = False  # find the image area of a captured window first
+
+
+NOT_A_STAR = "not a defocused star: "
+
+
+def _check_shape(out: Reading, opts: MeasureOptions) -> None:
+    if out.coverage < opts.min_coverage:
+        raise DonutError(NOT_A_STAR + f"only {out.coverage:.0%} of the edge is round")
+    if out.roundness > opts.max_roundness:
+        raise DonutError(NOT_A_STAR + "the outline is not a circle")
+    if out.sky_level > opts.max_sky:
+        raise DonutError(NOT_A_STAR + "the surroundings are not dark")
+    if out.ring_min < opts.min_ring:
+        raise DonutError(NOT_A_STAR + "the ring is not lit all round")
 
 
 def luma(data: NDArray[Any], bayer: bool = False) -> NDArray[np.float32]:
@@ -212,8 +242,35 @@ def _inner_edge(
     return _ring_points(radii, th, sx, sy)
 
 
-def _find_star(a: NDArray[np.float32]) -> tuple[float, float, float, float, float]:
-    """Centre and radius (full-frame px) of the brightest blob, background and noise."""
+def _ring_and_sky(
+    roi: NDArray[np.float32],
+    dx: NDArray[Any],
+    dy: NDArray[Any],
+    dist: NDArray[Any],
+    r: float,
+    ring: float,
+) -> tuple[float, float]:
+    """Dimmest ring sector (12 sectors, 0.6-0.95 R, 75th percentile each, so vane shadows and a
+    passing shadow edge do not count) and the sky just outside (1.15-1.4 R, median), both as a
+    fraction of the ring brightness. Only pixels inside the region count."""
+    band = (dist > 0.6 * r) & (dist < 0.95 * r)
+    sector = ((np.arctan2(dy, dx) + np.pi) / (2 * np.pi) * 12).astype(int) % 12
+    levels = []
+    for k in range(12):
+        v = roi[band & (sector == k)]
+        if v.size >= 6:
+            levels.append(float(np.percentile(v, 75)))
+    ring_min = min(levels) / ring if len(levels) >= 9 else 0.0
+    sky = roi[(dist > 1.15 * r) & (dist < 1.4 * r)]
+    sky_level = float(np.median(sky)) / ring if sky.size >= 20 else 0.0
+    return ring_min, sky_level
+
+
+def _find_stars(
+    a: NDArray[np.float32], max_candidates: int = 3
+) -> list[tuple[float, float, float, float, float]]:
+    """Bright blobs, brightest (by flux) first: centre and radius (full-frame px), background,
+    noise. Blobs under 5 % of the brightest one's flux are left out."""
     h, w = a.shape
     f = max(1, math.ceil(max(h, w) / STAR_FIND_SIDE))
     small = cv2.resize(a, (w // f, h // f), interpolation=cv2.INTER_AREA) if f > 1 else a
@@ -228,31 +285,91 @@ def _find_star(a: NDArray[np.float32]) -> tuple[float, float, float, float, floa
     n, lab, _stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if n < 2:
         raise DonutError("no star found")
-    flux = ndimage.sum(sm - bg, lab, index=np.arange(1, n))
-    k = int(np.argmax(flux)) + 1
-    blob = ndimage.binary_fill_holes(lab == k)
-    ys, xs = np.nonzero(blob)
-    r = math.sqrt(len(xs) / math.pi) * f
-    return float(xs.mean() * f + (f - 1) / 2), float(ys.mean() * f + (f - 1) / 2), r, bg, noise
-
-
-def measure(data: NDArray[Any], bayer: bool = False, opts: MeasureOptions | None = None) -> Reading:
-    """Measure one frame. Never raises for bad frames: ``ok`` False and ``error`` say why."""
-    opts = opts or MeasureOptions()
-    h, w = data.shape[:2]
-    out = Reading(ok=False, width=w, height=h)
-    try:
-        _measure(data, bayer, opts, out)
-        out.ok = True
-    except DonutError as e:
-        out.error = str(e)
+    flux = np.asarray(ndimage.sum(sm - bg, lab, index=np.arange(1, n)), dtype=np.float64)
+    out = []
+    for k in np.argsort(-flux)[:max_candidates]:
+        if flux[k] < 0.05 * flux.max():
+            break
+        blob = ndimage.binary_fill_holes(lab == k + 1)
+        ys, xs = np.nonzero(blob)
+        r = math.sqrt(len(xs) / math.pi) * f
+        out.append(
+            (float(xs.mean() * f + (f - 1) / 2), float(ys.mean() * f + (f - 1) / 2), r, bg, noise)
+        )
     return out
 
 
-def _measure(data: NDArray[Any], bayer: bool, opts: MeasureOptions, out: Reading) -> None:
+def find_preview_area(a: NDArray[Any]) -> tuple[int, int, int, int] | None:
+    """The image area of a captured capture-program window: everything that is not flat,
+    non-black interface (panels, title bar, the labels and boxes on them). Returns x, y, w, h,
+    or None when the whole frame is image."""
+    g = a if a.dtype == np.uint8 else cv2.normalize(a, None, 0, 255, cv2.NORM_MINMAX)
+    g = g.astype(np.uint8)
+    h, w = g.shape[:2]
+    k5 = np.ones((5, 5), np.uint8)
+    spread = cv2.dilate(g, k5).astype(np.int16) - cv2.erode(g, k5).astype(np.int16)
+    flat = ((spread <= 1) & (g > 14)).astype(np.uint8)
+    ui = cv2.morphologyEx(flat, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    free = cv2.morphologyEx((ui == 0).astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    n, _lab, st, _ = cv2.connectedComponentsWithStats(free, connectivity=4)
+    if n < 2:
+        return None
+    j = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+    x, y, bw, bh = (int(v) for v in st[j, :4])
+    if bw * bh < 0.15 * w * h or bw * bh > 0.97 * w * h:
+        return None  # nothing that looks like a preview, or the frame is all image
+    return x, y, bw, bh
+
+
+def measure(data: NDArray[Any], bayer: bool = False, opts: MeasureOptions | None = None) -> Reading:
+    """Measure one frame. Never raises for bad frames: ``ok`` False and ``error`` say why.
+
+    Up to three bright blobs are tried, brightest first; the first that is a defocused star wins
+    (so a bright label next to the star does not hide it)."""
+    opts = opts or MeasureOptions()
+    h, w = data.shape[:2]
+    ax, ay = 0, 0
+    if opts.crop_to_preview:
+        box = find_preview_area(luma(data, bayer) if data.ndim == 3 else data)
+        if box is not None:
+            ax, ay, bw, bh = box
+            data = data[ay : ay + bh, ax : ax + bw]
+    try:
+        cands = _find_stars(luma(data, bayer))
+    except DonutError as e:
+        return _shifted(Reading(ok=False, error=str(e), width=w, height=h), ax, ay, data)
+    first = ""
+    for cand in cands:
+        out = Reading(ok=False, width=w, height=h)
+        try:
+            _measure(data, bayer, opts, out, cand)
+            out.ok = True
+            return _shifted(out, ax, ay, data)
+        except DonutError as e:
+            first = first or str(e)
+    fail = Reading(ok=False, error=first or "no star found", width=w, height=h)
+    return _shifted(fail, ax, ay, data)
+
+
+def _shifted(out: Reading, ax: int, ay: int, crop: NDArray[Any]) -> Reading:
+    """Back to full-frame coordinates after a preview crop."""
+    if ax or ay or crop.shape[1] != out.width or crop.shape[0] != out.height:
+        out.area = [ax, ay, int(crop.shape[1]), int(crop.shape[0])]
+        if out.ok:
+            out.cx, out.cy, out.sx, out.sy = out.cx + ax, out.cy + ay, out.sx + ax, out.sy + ay
+    return out
+
+
+def _measure(
+    data: NDArray[Any],
+    bayer: bool,
+    opts: MeasureOptions,
+    out: Reading,
+    cand: tuple[float, float, float, float, float],
+) -> None:
     a = luma(data, bayer)
     h, w = a.shape
-    cx0, cy0, r0, bg, _ = _find_star(a)
+    cx0, cy0, r0, bg, _ = cand
     # region around the star, downscaled to at most MEASURE_SIDE
     half = 1.5 * r0 + 12
     x0, x1 = max(0, int(cx0 - half)), min(w, int(cx0 + half) + 1)
@@ -273,10 +390,10 @@ def _measure(data: NDArray[Any], bayer: bool, opts: MeasureOptions, out: Reading
 
     cx, cy = (cx0 - x0 + 0.5) / s - 0.5, (cy0 - y0 + 0.5) / s - 0.5
     rmax = 1.45 * r0 / s + 6
-    rms = 0.0
+    rms, n_edge = 0.0, 0
     for _ in range(2):
         ex, ey = _outer_edge(roi, cx, cy, rmax, noise)
-        cx, cy, r, rms, _n = robust_circle(ex, ey)
+        cx, cy, r, rms, n_edge = robust_circle(ex, ey)
         rmax = 1.25 * r + 6
     if r * s < opts.min_radius_px:
         raise DonutError(f"star too small ({r * s:.0f} px): defocus more")
@@ -287,6 +404,10 @@ def _measure(data: NDArray[Any], bayer: bool, opts: MeasureOptions, out: Reading
     ring = float(np.percentile(ring_vals, 75)) if ring_vals.size else 0.0
     if ring <= 3 * noise:
         raise DonutError("star too faint")
+    out.coverage = n_edge / N_RAYS
+    out.roundness = rms / r
+    out.ring_min, out.sky_level = _ring_and_sky(roi, xx - cx, yy - cy, dist, r, ring)
+    _check_shape(out, opts)
 
     # shadow: dark blob inside 0.88 R after erosion (vane shadows vanish)
     dark = ((roi < 0.5 * ring) & (dist < 0.88 * r)).astype(np.uint8)
@@ -307,6 +428,8 @@ def _measure(data: NDArray[Any], bayer: bool, opts: MeasureOptions, out: Reading
     sd = np.hypot(xx - sx, yy - sy)
     hole = roi[sd < 0.5 * rs]
     depth = float(np.mean(hole)) / ring if hole.size else 1.0
+    if depth > opts.max_hole_depth:
+        raise DonutError(NOT_A_STAR + "the centre is not darker than the ring")
 
     out.cx, out.cy = to_full(cx, cy)
     out.radius = r * s

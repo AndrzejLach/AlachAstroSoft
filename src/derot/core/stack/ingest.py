@@ -370,8 +370,14 @@ def write_cropped_ser(result: IngestResult, out: Path, bayer: str | None = None)
         else None
     )
     out.parent.mkdir(parents=True, exist_ok=True)
+    from derot.core.equipment import session_optics
+
+    o = session_optics(Path(result.path).parent)
     write_ser(
         out, (c for _, c in iter_crops(result, bayer=bayer)),
         layout=layout, bit_depth=8, timestamps=stamps,
+        instrument=o.camera.name if o else "",
+        telescope=(o.scope.name + (f" + {o.barlow:g}x barlow" if o.barlow > 1 else "")
+                   + (" + ADC" if o.adc else "")) if o else "",
     )  # fmt: skip
     return out

@@ -5,6 +5,7 @@ import ScreenCaptureKit
 ///   DEROT_SNAPSHOT=out.png [DEROT_SNAPSHOT_SIZE=1320x820] [DEROT_SNAPSHOT_DARK=1|0] [DEROT_SNAPSHOT_DELAY=8]
 ///   [DEROT_SNAPSHOT_TAB=night|measure|derotate|process|ephemeris] [DEROT_SNAPSHOT_ROW=n] (select frame n) [DEROT_SNAPSHOT_EDIT=1] (nudge the outline: unsaved state)
 ///   [DEROT_SNAPSHOT_JOB=1] (start Auto-measure all: progress HUD; writes sidecars)
+///   [DEROT_SNAPSHOT_SETTINGS=1] (Settings -> Equipment window)
 ///   Collimate: [DEROT_SNAPSHOT_RUN=1] (probes) [DEROT_SNAPSHOT_NV=1] [DEROT_SNAPSHOT_LIVE=<app>] (capture that app's window)
 /// Captures this app's own window with ScreenCaptureKit (`SCShareableContent.currentProcess`,
 /// which needs no Screen Recording permission), so Liquid Glass renders exactly as on screen,
@@ -20,6 +21,11 @@ import ScreenCaptureKit
             let dims = (env["DEROT_SNAPSHOT_SIZE"] ?? "1320x820").split(separator: "x").compactMap { Double($0) }
             if dims.count == 2 {
                 w.setFrame(NSRect(x: 80, y: 80, width: dims[0], height: dims[1]), display: true)
+            }
+        }
+        if env["DEROT_SNAPSHOT_SETTINGS"] == "1" {   // Settings -> Equipment instead of the main window
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                app.settingsRequest += 1
             }
         }
         if let t = env["DEROT_SNAPSHOT_TAB"], let tab = AppTab.allCases.first(where: { $0.title.lowercased() == t }) {
@@ -54,7 +60,10 @@ import ScreenCaptureKit
     private static func capture(to path: String) async throws {
         let content = try await SCShareableContent.currentProcess
         FileHandle.standardError.write(Data("snapshot: sc windows \(content.windows.map { ($0.windowID, $0.frame) }), app \(NSApp.windows.map { ($0.windowNumber, $0.isVisible) })\n".utf8))
-        guard let num = NSApp.windows.first(where: { $0.isVisible })?.windowNumber,
+        let settings = ProcessInfo.processInfo.environment["DEROT_SNAPSHOT_SETTINGS"] == "1"
+        let main = NSApp.windows.first(where: { $0.isVisible && $0.title != SimulatorWindow.title && $0.toolbar != nil })
+        let shown = settings ? NSApp.windows.first(where: { $0.isVisible && $0 != main && $0.title != SimulatorWindow.title }) : main
+        guard let num = (shown ?? NSApp.windows.first(where: { $0.isVisible }))?.windowNumber,
               let win = content.windows.first(where: { Int($0.windowID) == num }) ?? content.windows.first
         else { throw CocoaError(.fileNoSuchFile) }
         let filter = SCContentFilter(desktopIndependentWindow: win)

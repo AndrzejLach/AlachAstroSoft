@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from derot.core.collimate.calibrate import Step, fit_response
-from derot.core.collimate.measure import direction_words, measure
+from derot.core.collimate.measure import MeasureOptions, direction_words, find_preview_area, measure
 from derot.core.collimate.session import CollimationSession, SessionOptions, combine
 from derot.core.collimate.solve import advise, fraction_text, null_turns
 from derot.core.collimate.sources import FolderWatcher, read_frames
@@ -79,6 +79,107 @@ def test_saturation_warns() -> None:
 def test_bad_frames_say_why(img: np.ndarray, why: str) -> None:
     r = measure(img)
     assert not r.ok and why in r.error
+
+
+# --- not a star (live window: interface, a room seen through the camera) -----------------------
+
+LIVE = MeasureOptions(display=True, crop_to_preview=True)
+
+
+def fake_capture_window(
+    star: np.ndarray | None = None, preview: np.ndarray | None = None
+) -> np.ndarray:
+    """A capture program's window as the live stream sees it (8-bit grey): flat title bar with
+    text, a preview on the left (dark sky, the given scene, or a star), a flat side panel with
+    labels, a histogram box and two bright buttons."""
+    rng = np.random.default_rng(3)
+    w = np.full((520, 864), 44, np.uint8)
+    w[:14] = 58
+    w[4:10, 380:480:6] = 200  # title text
+    sky = np.clip(rng.normal(3, 2, (506, 656)), 0, 255).astype(np.uint8)
+    w[14:520, 0:656] = sky if preview is None else preview
+    if star is not None:
+        h_, w_ = star.shape
+        y0, x0 = 260 - h_ // 2, 330 - w_ // 2
+        w[y0 : y0 + h_, x0 : x0 + w_] = np.maximum(w[y0 : y0 + h_, x0 : x0 + w_], star)
+    for y in range(40, 480, 34):  # labels: short bright strokes on the flat panel
+        for x in range(672, 840, 9):
+            w[y : y + 7, x : x + 5] = 175
+    w[200:290, 670:850] = 30  # histogram box with its curve
+    xs = np.arange(672, 848)
+    w[(280 - 60 * np.exp(-(((xs - 700) / 25.0) ** 2))).astype(int), xs] = 220
+    w[470:500, 672:760] = 235  # buttons
+    w[470:500, 768:850] = 235
+    return w
+
+
+def _star8(off_x: float = 0.12, off_y: float = -0.08) -> np.ndarray:
+    g = render_donut(DonutSpec(width=300, height=300, cx=150, cy=150, radius=90, off_x=off_x,
+                               off_y=off_y, peak=60000))  # fmt: skip
+    return np.clip(g / 60000 * 210, 0, 255).astype(np.uint8)
+
+
+def _room() -> np.ndarray:
+    """A room through a wide lens: large smooth light and dark shapes, a ring lamp."""
+    rng = np.random.default_rng(5)
+    small = rng.uniform(0, 255, (12, 16)).astype(np.float32)
+    img = cv2.resize(small, (656, 506), interpolation=cv2.INTER_CUBIC)
+    yy, xx = np.mgrid[0:506, 0:656]
+    d = np.hypot(xx - 300, yy - 280)
+    img[(d > 18) & (d < 28)] = 10  # a dark ring lamp on a light ceiling
+    img[(xx > 60) & (xx < 140) & (yy > 50) & (yy < 300)] = 250  # a window
+    return np.clip(img, 0, 255).astype(np.uint8)
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        fake_capture_window(),  # dark preview: the panel is the brightest thing
+        fake_capture_window(preview=_room()),
+        _room(),
+        np.clip(cv2.GaussianBlur(_room(), (0, 0), 12) * 0.06, 0, 255).astype(np.uint8),  # dim
+        render_donut(DonutSpec(radius=90, obstruction=0.0, vanes=0)),  # a lamp: no dark centre
+    ],
+    ids=["panel", "window-room", "room", "room-dim", "lamp"],
+)
+def test_not_a_star_gives_no_reading(frame: np.ndarray) -> None:
+    for opts in (LIVE, MeasureOptions(display=True), None):
+        r = measure(frame, opts=opts)
+        assert not r.ok, (r.magnitude, r.coverage, r.roundness, r.ring_min, r.sky_level)
+
+
+def test_star_in_capture_window_found_inside_preview() -> None:
+    frame = fake_capture_window(_star8())
+    box = find_preview_area(frame)
+    assert box is not None and box[2] <= 660 and box[3] >= 480  # the preview, not the panel
+    r = measure(frame, opts=LIVE)
+    assert r.ok, r.error
+    assert abs(r.off_x - 0.12) < 0.006 and abs(r.off_y + 0.08) < 0.006
+    assert r.area and r.area[0] + r.area[2] <= 660  # the panel was never searched
+    assert abs(r.cx - 330) < 1.5 and abs(r.cy - 260) < 1.5  # full-window coordinates
+    # beside brighter interface without the crop: the next candidate is tried
+    r2 = measure(frame, opts=MeasureOptions(display=True))
+    assert r2.ok and abs(r2.off_x - 0.12) < 0.006
+    # a plain camera frame is all preview
+    assert find_preview_area(_star8()) is None
+
+
+def test_lost_star_clears_the_reading() -> None:
+    s = CollimationSession(SessionOptions(min_readings=3))
+    good = measure(render_donut(DonutSpec(off_x=0.1)))
+    bad = measure(np.full((300, 400), 500, np.uint16))
+    for _ in range(4):
+        s.add(good)
+    assert s.current() is not None
+    for _ in range(3):
+        s.add(bad)
+    st = s.state()
+    assert st["current"] is None and st["guide"]["phase"] == "no-star" and st["advice"] is None
+    assert st["warnings"] == []
+    s2 = CollimationSession(SessionOptions(min_readings=3))
+    for k in range(10):  # stray readings among failures are not an offset
+        s2.add(good if k in (2, 5, 8) else bad)
+    assert not s2.star_lost() and s2.current() is None
 
 
 def test_direction_words() -> None:
@@ -351,3 +452,55 @@ def test_service_stream_push(http: Any, tmp_path: Path) -> None:
     assert e.value.code == 400
     http("close", {})
     assert list((tmp_path / "collimation").glob("*.collimate.json"))
+
+
+def test_service_simulator_window_loop(http: Any) -> None:
+    """Practice through the live path: the rig's display frames (what the app shows in its
+    simulator window) are pushed back like a captured window, probes and advice null it."""
+    import base64
+
+    st = http("open", {"source": "stream", "simulate": 7})
+    assert st["source"] == "stream" and st["simulator"]
+
+    def feed(n: int) -> dict[str, Any]:
+        for _ in range(n):
+            png = http("simframe")
+            g = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)
+            win = fake_capture_window(preview=cv2.resize(g, (656, 506)))  # inside a window
+            r = http("push", {"width": 864, "height": 520,
+                              "data": base64.b64encode(win.tobytes()).decode()})  # fmt: skip
+            assert r["ok"], r
+        return http("state")
+
+    st = feed(4)
+    for _ in range(4):
+        if st["guide"].get("probe"):
+            st = http("record", {"turns": st["guide"]["probe"], "kind": "probe"})
+        elif st["advice"] and not st["advice"]["collimated"]:
+            st = http("record", {"turns": [t["turns"] for t in st["advice"]["turns"]],
+                                 "kind": "advice"})  # fmt: skip
+        st = feed(4)
+    truth = np.hypot(st["simulator"]["true_off_x"], st["simulator"]["true_off_y"])
+    assert st["response"] is not None and truth < 0.03, st["guide"]
+    http("close", {})
+
+
+def test_service_push_camera_frames(http: Any) -> None:
+    """Raw camera frames (the app's own capture, `camera: true`) are measured as data: a dim
+    linear donut with a dark sky, no display stretch or window crop."""
+    import base64
+
+    from derot.core.collimate.synth import DonutSpec, render_donut
+
+    http("open", {"source": "stream"})
+    a = render_donut(DonutSpec(obstruction=0.35, off_x=0.08, off_y=-0.04))
+    g = np.clip(a / a.max() * 150, 0, 255).astype(np.uint8)  # peak ~60 % like a sane exposure
+    h, w = g.shape
+    for _ in range(3):
+        r = http("push", {"width": w, "height": h, "camera": True,
+                          "data": base64.b64encode(g.tobytes()).decode()})  # fmt: skip
+        assert r["ok"], r
+    st = http("state")
+    assert st["last"]["area"] is None or st["last"]["area"] == []
+    assert abs(st["current"]["off_x"] - 0.08) < 0.01 and abs(st["current"]["off_y"] + 0.04) < 0.01
+    http("close", {})

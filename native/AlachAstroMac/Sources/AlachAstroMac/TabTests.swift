@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, ephemeris), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -34,6 +34,24 @@ import AppKit
 }
 
 extension TabTests {
+    /// Settings -> Equipment: the owner's setup and its optics; bad sets are refused, nothing is saved.
+    static func equipment(_ app: AppModel, _ folder: String) async {
+        let eq = app.equipment
+        await eq.load()
+        let o = eq.state.flatMap { $0.optics[$0.active] }
+        check(o != nil && abs((o?.arcsecPerPx ?? 0) - 0.1637) < 0.0005 && o?.adc == true,
+              "equipment: active setup optics (\(o.map { String(format: "%.4f\"/px, f/%.1f", $0.arcsecPerPx, $0.fRatio) } ?? "none"))")
+        check((eq.planets?.planets.count ?? 0) == 7, "equipment: planet sizes now (\(eq.planets?.planets.count ?? 0))")
+        let saved = eq.state?.saved ?? false
+        eq.cameras[0].pixelUm = 0.01
+        check(eq.dirty, "equipment: edit marks unsaved")
+        await eq.save()
+        check(eq.error?.contains("pixel size") == true, "equipment: bad camera refused (\(eq.error ?? "no error"))")
+        eq.revert()
+        check(!eq.dirty && (eq.state?.saved ?? false) == saved, "equipment: revert, nothing written")
+        eq.error = nil
+    }
+
     static func night(_ app: AppModel, _ folder: String) async {
         let n = app.night
         await n.loadPresets()
@@ -317,10 +335,201 @@ extension TabTests {
     }
 }
 
+extension TabTests {
+    /// Capture tab on the simulated camera: preview, rate, histogram, controls, ROI, bit depth, release.
+    static func capture(_ app: AppModel, _ folder: String) async {
+        let c = app.capture
+        let saved = (c.settings, c.follow)
+        defer { (c.settings, c.follow) = saved }
+        c.follow = false
+        await c.refresh()
+        check(c.cameras.contains { $0.id == "sim:planet" }, "capture: cameras listed (\(c.cameras.map(\.name)); \(c.sdkNote ?? ""))")
+        c.settings = CameraSettings()
+        await c.acquire("capture", camera: "sim:planet")
+        await SelfTest.waitFor(20) { c.image != nil && c.stats.fps > 20 && c.stats.target != nil }
+        check(c.isRunning && c.image != nil && c.pixelSize == CGSize(width: 480, height: 480),
+              "capture: live preview 480 × 480 (\(Int(c.pixelSize.width)) × \(Int(c.pixelSize.height)))")
+        check(c.stats.fps > 20, "capture: frame rate (\(String(format: "%.0f", c.stats.fps)) fps)")
+        check(c.stats.histogram.count == 3 && (30...90).contains(c.stats.peakPct),
+              "capture: RGGB histogram, peak \(String(format: "%.0f", c.stats.peakPct)) %")
+        if let t = c.stats.target {
+            check(abs(t.x - 240) < 20 && abs(t.y - 240) < 20 && (120...170).contains(t.radius),
+                  "capture: planet found at \(Int(t.x)), \(Int(t.y)) r \(Int(t.radius))")
+        }
+        let peak = c.stats.peakPct
+        c.settings.exposureUs = 10_000
+        await SelfTest.waitFor(10) { c.stats.peakPct < peak * 0.7 }
+        check(c.stats.peakPct < peak * 0.7, "capture: shorter exposure darkens (\(Int(peak)) -> \(Int(c.stats.peakPct)) %)")
+        c.settings.width = 320; c.settings.height = 320
+        await SelfTest.waitFor(10) { c.pixelSize.width == 320 }
+        check(c.pixelSize == CGSize(width: 320, height: 320), "capture: ROI 320 × 320 restarts video")
+        c.settings.raw16 = true
+        await SelfTest.waitFor(10) { c.stats.raw16 }
+        check(c.stats.raw16 && c.stats.histogram.count == 3, "capture: RAW16")
+        c.settings.raw16 = false; c.settings.width = 480; c.settings.height = 480
+        c.settings.centerX = 0.45
+        await SelfTest.waitFor(10) { (c.stats.target?.x ?? 0) > 300 }
+        let off = c.stats.target?.x ?? 0
+        c.centreOnTarget()
+        await SelfTest.waitFor(10) { abs((c.stats.target?.x ?? 0) - 240) < 20 }
+        check(off > 300 && abs((c.stats.target?.x ?? 0) - 240) < 20,
+              "capture: centre on the planet (\(Int(off)) -> \(Int(c.stats.target?.x ?? 0)))")
+        await c.release("capture")
+        check(!c.isRunning, "capture: camera released")
+    }
+
+    /// Recording (8b) on the simulated camera: SER layout, header, per-frame UTC timestamps, sidecar,
+    /// ASICap-style name, then the service ingests it with the SER times.
+    static func captureRecord(_ app: AppModel, _ folder: String) async {
+        let c = app.capture
+        let saved = (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow, c.presets, c.autoIngest)
+        defer {
+            (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow, c.presets, c.autoIngest) = saved
+            CapturePreset.save(saved.6)
+        }
+        let root = NSTemporaryDirectory() + "derot-capture-\(UUID().uuidString.prefix(8))"
+        c.root = root; c.target = "Saturn"; c.limitKind = "frames"; c.limitFrames = 300; c.follow = true; c.autoIngest = true
+        var st = CameraSettings(); st.exposureUs = 5000; st.gain = 360
+        c.settings = st
+        await c.acquire("capture", camera: "sim:planet")
+        await SelfTest.waitFor(10) { c.stats.frames > 5 }
+        let t0 = Date()
+        await c.record()
+        check(c.controller?.isRecording == true, "record: started (\(c.error ?? ""))")
+        await SelfTest.waitFor(30) { c.stats.recording?.finished == true && !c.recordings.isEmpty }
+        let secs = Date().timeIntervalSince(t0)
+        guard let r = c.recordings.first else { check(false, "record: finished"); await c.release(all: true); return }
+        let url = URL(fileURLWithPath: r.path)
+        let dayDir = url.deletingLastPathComponent().lastPathComponent
+        check(url.lastPathComponent.range(of: #"^\d{4}-\d{2}-\d{2}-\d{4}_\d-Saturn\.ser$"#, options: .regularExpression) != nil
+              && dayDir.hasSuffix("Z") && url.path.contains("/Saturn/"),
+              "record: named like ASICap (\(url.path.replacingOccurrences(of: root, with: "<root>")))")
+        check(r.frames == 300 && r.dropped == 0 && r.error == nil,
+              "record: 300 frames, 0 dropped in \(String(format: "%.1f", secs)) s (\(r.frames), \(r.dropped), \(r.error ?? "ok"))")
+        let data = (try? Data(contentsOf: url)) ?? Data()
+        let frameBytes = 480 * 480
+        check(data.count == 178 + 300 * frameBytes + 300 * 8, "record: SER size = header + frames + timestamps (\(data.count))")
+        func i32(_ o: Int) -> Int { Int(data.subdata(in: o..<o + 4).withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }) }
+        func i64(_ o: Int) -> Int64 { data.subdata(in: o..<o + 8).withUnsafeBytes { $0.loadUnaligned(as: Int64.self) } }
+        if data.count > 178 + 300 * frameBytes {
+            check(String(decoding: data.prefix(14), as: UTF8.self) == "LUCAM-RECORDER" && i32(18) == 8 && i32(26) == 480
+                  && i32(30) == 480 && i32(34) == 8 && i32(38) == 300, "record: SER header (RGGB, 480 × 480, 8 bit, 300 frames)")
+            let base = 178 + 300 * frameBytes
+            let ticks = (0..<300).map { i64(base + $0 * 8) }
+            let steps = zip(ticks.dropFirst(), ticks).map { Double($0 - $1) / 1e7 }
+            let now = serTicks(Date())
+            check(steps.allSatisfy { $0 > 0 } && abs(Double(now - ticks.last!) / 1e7) < 5 && i64(170) == ticks.first!,
+                  "record: UTC timestamps rise, end \(String(format: "%.2f", Double(now - ticks.last!) / 1e7)) s ago, header = first")
+            let mean = steps.reduce(0, +) / Double(steps.count)
+            check(abs(1 / mean - r.fpsEstimate) < 20, "record: timestamp rate \(String(format: "%.0f", 1 / mean)) fps")
+        }
+        let side = url.appendingPathExtension("capture.json")
+        let js = (try? JSONSerialization.jsonObject(with: Data(contentsOf: side))) as? [String: Any]
+        check((js?["frames"] as? Int) == 300 && (js?["gain"] as? Int) == 360 && js?["start_utc"] != nil && js?["roi"] != nil,
+              "record: sidecar \(side.lastPathComponent)")
+        check(c.presets["Saturn"]?.gain == 360 && c.presets["Saturn"]?.limitFrames == 300, "record: Saturn preset remembers these settings")
+        await SelfTest.waitFor(60) { (c.ingestNotes[r.path] ?? "ingesting…") != "ingesting…" }
+        let note = c.ingestNotes[r.path] ?? "ingesting…"
+        check(!note.hasPrefix("ingest"), "record: auto-ingest ran (\(c.ingestNotes[r.path] ?? "none"))")
+        await c.release(all: true)
+        // the service reads it like any capture, with the SER times
+        await app.stack.open(url.deletingLastPathComponent().path)
+        check(app.stack.captures.count == 1, "record: Stack lists the capture")
+        await app.stack.run([url.path], analyseOnly: true)
+        let cap = app.stack.captures.first
+        check(cap?.frames == 300 && (cap?.times ?? "").localizedCaseInsensitiveContains("SER"),
+              "record: ingest reads it (\(cap?.frames ?? 0) frames, times: \(cap?.times ?? "-"))")
+        try? FileManager.default.removeItem(atPath: root)
+    }
+
+    /// 8c on the simulated camera: per-target presets, expected disc, seeing trace, highest planet.
+    static func capturePlan(_ app: AppModel, _ folder: String) async {
+        let c = app.capture
+        let saved = (c.settings, c.target, c.presets, c.limitKind, c.limitFrames, c.limitSeconds, c.follow)
+        defer {
+            (c.settings, c.target, c.presets, c.limitKind, c.limitFrames, c.limitSeconds, c.follow) = saved
+            CapturePreset.save(saved.2)
+        }
+        c.presets = [:]
+        c.target = "Saturn"; c.target = "Jupiter"
+        check(c.settings.exposureUs == 8000 && c.limitKind == "seconds", "capture plan: Jupiter defaults applied")
+        c.settings.gain = 333; c.rememberPreset()
+        c.target = "Saturn"
+        check(c.settings.exposureUs == 20_000 && c.settings.gain == 300, "capture plan: Saturn defaults applied")
+        c.target = "Jupiter"
+        check(c.settings.gain == 333, "capture plan: Jupiter preset remembered")
+        c.resetPreset()
+        check(c.settings.gain == 275 && c.presets["Jupiter"] == nil, "capture plan: reset to defaults")
+        c.target = "Saturn"
+        await c.loadPlanets(force: true)
+        let d = c.expectedDiscPx ?? 0
+        check((60...200).contains(d), "capture plan: expected Saturn disc \(String(format: "%.0f", d)) px (setup \(c.planets?.setup ?? "-"))")
+        c.follow = false
+        await c.acquire("capture", camera: "sim:planet")
+        await SelfTest.waitFor(25) { c.seeing.count >= 60 && c.seeingNow != nil }
+        let vs = c.seeing.map(\.v)
+        let mean = vs.reduce(0, +) / Double(max(vs.count, 1))
+        let sd = (vs.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(max(vs.count, 1))).squareRoot()
+        check(vs.count >= 60 && mean > 0 && sd / mean > 0.03 && c.seeingNow != nil,
+              "capture plan: seeing trace \(vs.count) points, varies \(String(format: "%.0f", sd / max(mean, 1e-9) * 100)) %")
+        await c.release(all: true)
+        await c.pickHighest()
+        check(c.planets?.site == true ? (c.error == nil || c.error!.contains("10°")) : (c.error ?? "").contains("site"),
+              "capture plan: highest planet (\(c.planets?.site == true ? c.target : "no site: \(c.error ?? "")"))")
+        c.error = nil
+    }
+
+    /// Collimate fed by the camera (simulated defocused star, shadow 6 % right, 3 % up).
+    static func collimateCamera(_ app: AppModel, _ folder: String) async {
+        let c = app.collimate
+        await app.capture.refresh()
+        await c.startCamera(id: "sim:donut")
+        await SelfTest.waitFor(30) { (c.state?.current?.n ?? 0) >= 3 }
+        let r = c.state?.current
+        check(c.usingCamera && app.capture.uses("collimate") && r != nil,
+              "collimate camera: frames measured (\(c.state?.seq ?? 0); \(c.state?.last?.error ?? ""))")
+        if let r {
+            check(abs(r.offX - 0.06) < 0.02 && abs(r.offY + 0.03) < 0.02,
+                  "collimate camera: offset \(String(format: "%.3f, %.3f", r.offX, r.offY)) (truth 0.060, -0.030)")
+        }
+        await c.close()
+        check(!app.capture.isRunning && !c.usingCamera, "collimate camera: camera released on stop")
+    }
+}
+
 /// Puts a tab into a representative state for screenshots.
 @MainActor enum TabDemo {
     static func prepare(_ tab: AppTab, app: AppModel, env: [String: String]) async {
         switch tab {
+        case .capture:   // DEROT_SNAPSHOT_CAMERA = camera id (sim:planet, zwo:0) or "zwo" for the first real one
+            let c = app.capture
+            await c.refresh()
+            let want = env["DEROT_SNAPSHOT_CAMERA"] ?? "sim:planet"
+            let id = want == "zwo" ? c.cameras.first { !$0.simulated }?.id : want
+            print("capture: cameras \(c.cameras.map(\.id)) \(c.sdkNote ?? "")"); fflush(stdout)
+            if let e = env["DEROT_SNAPSHOT_EXPOSURE"].flatMap(Double.init) { c.settings.exposureUs = Int(e * 1000) }
+            if let g = env["DEROT_SNAPSHOT_GAIN"].flatMap(Int.init) { c.settings.gain = g }
+            if let r = env["DEROT_SNAPSHOT_ROI"].flatMap(Int.init) { c.settings.width = r; c.settings.height = r }
+            c.stretch = env["DEROT_SNAPSHOT_STRETCH"] == "1"
+            if let id { await c.acquire("capture", camera: id) }
+            if let secs = env["DEROT_SNAPSHOT_RECORD"].flatMap(Double.init) {   // record N seconds (dev check)
+                c.limitKind = "seconds"; c.limitSeconds = secs; c.follow = false
+                c.target = env["DEROT_SNAPSHOT_TARGET"] ?? "Saturn"
+                if let r = env["DEROT_SNAPSHOT_ROOT"] { c.root = r }
+                defer { UserDefaults.standard.removeObject(forKey: "captureRoot") }   // dev checks never keep their folder
+                try? await Task.sleep(for: .seconds(2))
+                await c.record()
+            }
+            for k in 0..<Int(env["DEROT_SNAPSHOT_STATS"] ?? "0")! {
+                try? await Task.sleep(for: .seconds(1))
+                let s = c.stats
+                print(String(format: "capture %2d: %.1f fps, frames %d, dropped %d, timeouts %d, restarts %d, peak %.0f %%, %@ °C %@",
+                             k, s.fps, s.frames, s.dropped, s.timeouts, s.restarts, s.peakPct,
+                             s.temperature.map { String(format: "%.1f", $0) } ?? "-", c.error ?? "")); fflush(stdout)
+            }
+            if let r = c.recordings.first {
+                print("recorded: \(r.path) frames \(r.frames) dropped \(r.dropped) seconds \(String(format: "%.2f", r.seconds)) \(String(format: "%.1f", r.mbPerSecond)) MB/s \(r.error ?? "ok")"); fflush(stdout)
+            }
         case .ephemeris:
             let e = app.ephemeris
             await e.loadDefaults()
@@ -364,7 +573,27 @@ extension TabTests {
             }
         case .collimate:
             let c = app.collimate
-            await c.openSimulator(seed: Int(env["DEROT_SNAPSHOT_SEED"] ?? "4") ?? 4)
+            let seed = Int(env["DEROT_SNAPSHOT_SEED"] ?? "4") ?? 4
+            if env["DEROT_SNAPSHOT_LIVE"] == "simulator" {   // practice window through the live path
+                await c.openSimulatorWindow(seed: seed)
+                print("live: \(c.liveWindow?.label ?? "no simulator window") \(c.error ?? "")"); fflush(stdout)
+                await SelfTest.waitFor(20) { c.state?.guide.phase == "probe-a" }
+                if env["DEROT_SNAPSHOT_RUN"] == "1" {
+                    for _ in 0..<6 {
+                        let n = (c.state?.segments.count ?? 0) + 1
+                        if c.state?.guide.probe != nil { await c.recordProbe() }
+                        else if let a = c.state?.advice, !a.collimated { await c.applyAdvice() }
+                        else { break }
+                        await SelfTest.waitFor(20) { (c.state?.segments.count ?? 0) == n && (c.state?.current?.n ?? 0) >= 4 }
+                    }
+                    let t = c.state?.simulator
+                    print(String(format: "live: simulator truth %.1f %%, reading %.1f %%, %@",
+                                 hypot(t?.trueOffX ?? 0, t?.trueOffY ?? 0) * 100, (c.state?.current?.magnitude ?? -1) * 100,
+                                 c.state?.guide.text ?? "")); fflush(stdout)
+                }
+                break
+            }
+            await c.openSimulator(seed: seed)
             await SelfTest.waitFor(20) { c.state?.guide.phase == "probe-a" }
             if env["DEROT_SNAPSHOT_RUN"] == "1" {
                 for _ in 0..<3 where c.state?.response == nil {

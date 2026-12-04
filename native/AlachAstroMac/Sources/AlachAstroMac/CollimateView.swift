@@ -18,6 +18,8 @@ struct CollReading: Decodable, Hashable, Sendable {
     let offX: Double; let offY: Double; let magnitude: Double
     let holeDepth: Double; let peakLevel: Double?; let saturated: Double; let snr: Double
     let starOffset: Double; let source: String
+    /// Part of the frame searched for the star [x, y, w, h] (a captured window's preview); empty = all.
+    let area: [Int]?
 }
 
 struct CollTurn: Decodable, Hashable, Sendable {
@@ -106,6 +108,9 @@ final class CollimateStore {
     /// Normalised (0...1) rectangle of the window that is measured; nil = whole window.
     var region: CGRect? { didSet { streamer?.region = region } }
     private var streamer: WindowStreamer?
+    /// The Capture tab's camera (Phase 8a): frames straight from the camera, no window capture.
+    @ObservationIgnored weak var capture: CaptureStore?
+    var usingCamera = false
     private var scWindows: [CGWindowID: SCWindow] = [:]
     private var poller: Task<Void, Never>?
     private var shownSeq = -1
@@ -127,6 +132,26 @@ final class CollimateStore {
         await open(["source": .string("simulator"), "seed": .number(Double(seed))])
     }
 
+    /// Practice through the live path: the hidden rig is shown in a window of this app that looks
+    /// like a capture program, and that window is captured like ASICap's.
+    func openSimulatorWindow(seed: Int = Int.random(in: 1...9999)) async {
+        showWindowPicker = false
+        SimulatorWindow.show(service: service)
+        try? await Task.sleep(for: .milliseconds(600))   // on screen before it can be listed
+        do {
+            let (list, byID) = try await capturableWindows()
+            windows = list; scWindows = byID; needsPermission = false
+        } catch {
+            windows = []; needsPermission = true; showWindowPicker = true
+            SimulatorWindow.close()
+            return
+        }
+        guard let w = windows.first(where: \.isSimulator) else {
+            error = "The simulator window did not appear."; SimulatorWindow.close(); return
+        }
+        await startLive(w, simulate: seed)
+    }
+
     private func open(_ body: [String: JSONValue]) async {
         if body["source"]?.string != "stream" { await stopLive() }
         do {
@@ -138,6 +163,7 @@ final class CollimateStore {
 
     func close() async {
         await stopLive()
+        SimulatorWindow.close()
         poller?.cancel(); poller = nil
         _ = try? await service.postData("api/collimate/close", [:])
         await refresh()
@@ -212,7 +238,33 @@ final class CollimateStore {
 
     // MARK: live window (7b)
 
-    var isLive: Bool { streamer != nil }
+    var isLive: Bool { streamer != nil || usingCamera }
+
+    /// Collimate from the camera itself: raw frames a few times a second, measured as data
+    /// (no preview crop or display stretch), while the Capture tab can keep showing the preview.
+    func startCamera(id: String? = nil) async {
+        guard let capture else { return }
+        SimulatorWindow.close()
+        await open(["source": .string("stream")])
+        guard state?.source == "stream" else { return }
+        await capture.acquire("collimate", camera: id)
+        guard capture.isRunning else {
+            error = capture.error ?? "The camera did not open"
+            await close(); return
+        }
+        usingCamera = true
+        let service = self.service, gate = PushGate(), name = capture.info?.name ?? "camera"
+        capture.setTap(0.2) { frame in
+            guard gate.enter() else { return }
+            let g = greyFrame(frame)
+            Task {
+                _ = try? await service.postData("api/collimate/push", [
+                    "width": .number(Double(g.width)), "height": .number(Double(g.height)),
+                    "data": .string(g.data.base64EncodedString()), "name": .string(name), "camera": .bool(true)])
+                gate.leave()
+            }
+        }
+    }
 
     /// List windows to capture; asks for Screen Recording the first time.
     func chooseWindow() async {
@@ -227,10 +279,12 @@ final class CollimateStore {
         showWindowPicker = true
     }
 
-    func startLive(_ w: CaptureWindow, logFolder: String? = nil) async {
+    func startLive(_ w: CaptureWindow, logFolder: String? = nil, simulate: Int? = nil) async {
         guard let sc = scWindows[w.id] else { error = "That window is gone: list the windows again."; return }
+        if !w.isSimulator { SimulatorWindow.close() }
         var body: [String: JSONValue] = ["source": .string("stream")]
         if let f = logFolder { body["folder"] = .string(f) }
+        if let seed = simulate { body["simulate"] = .number(Double(seed)) }
         await open(body)
         guard state?.source == "stream" else { return }
         let s = makeStreamer(name: w.app)
@@ -265,6 +319,11 @@ final class CollimateStore {
     }
 
     func stopLive() async {
+        if usingCamera {
+            usingCamera = false
+            capture?.setTap(0, nil)
+            await capture?.release("collimate")
+        }
         guard let s = streamer else { return }
         streamer = nil; liveWindow = nil; regionMode = false
         await s.stop()
@@ -308,7 +367,10 @@ struct CollimateView: View {
         } detail: {
             VStack(spacing: 0) {
                 ImageStage(image: store.image, pixelSize: store.imageSize, camera: store.camera, fitRect: store.donutRect) { cam in
-                    if let r = store.state?.last, r.ok, !store.regionMode { DonutOverlay(r: r, camera: cam) }
+                    if let r = store.state?.last, !store.regionMode {
+                        if let a = r.area, a.count == 4 { AreaOverlay(area: a, camera: cam) }
+                        if r.ok { DonutOverlay(r: r, camera: cam) }
+                    }
                 }
                 .overlay { if store.regionMode { RegionDragLayer() } }
                 .overlay {
@@ -316,11 +378,14 @@ struct CollimateView: View {
                         ContentUnavailableView {
                             Label("Collimate", systemImage: "scope")
                         } description: {
-                            Text("Read ASICap's preview window live, watch the folder it saves snapshots to, or practise on the simulator. Defocus a bright star and centre it.")
+                            Text("Read the camera directly, read ASICap's preview window live, watch the folder it saves snapshots to, or practise on the simulator. Defocus a bright star and centre it.")
                         } actions: {
                             HStack {
-                                Button("Live window…") { Task { await store.chooseWindow() } }
+                                Button("Camera") { Task { await store.startCamera() } }
                                     .buttonStyle(.glassProminent)
+                                    .help("Read the camera directly (close ASICap first)")
+                                Button("Live window…") { Task { await store.chooseWindow() } }
+                                    .buttonStyle(.glass)
                                 Button("Watch folder…") { if let d = chooseFolder(prompt: "Watch") { Task { await store.openFolder(d) } } }
                                     .buttonStyle(.glass)
                                 Button("Simulator") { Task { await store.openSimulator() } }.buttonStyle(.glass)
@@ -370,6 +435,10 @@ struct CollimateView: View {
         .navigationSubtitle(subtitle)
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
+                Button { Task { await store.startCamera() } } label: {
+                    Label("Camera", systemImage: "camera.aperture")
+                }
+                .help("Read the camera directly (the Capture tab's camera; close ASICap first)")
                 Button { Task { await store.chooseWindow() } } label: {
                     Label("Live window", systemImage: "macwindow.badge.plus")
                 }
@@ -406,7 +475,10 @@ struct CollimateView: View {
     private var subtitle: String {
         guard let s = store.state, !s.source.isEmpty else { return "" }
         if s.source == "simulator" { return "Simulator" }
-        if s.source == "stream" { return store.liveWindow.map { "Live · \($0.app)" } ?? "Live" }
+        if s.source == "stream" {
+            if store.usingCamera { return "Camera · \(store.capture?.info?.name ?? "")" }
+            return store.liveWindow.map { "Live · \($0.app)" } ?? "Live"
+        }
         return s.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
     }
 }
@@ -431,6 +503,24 @@ struct OffsetHUD: View {
             .glassEffect(.regular, in: .rect(cornerRadius: 14))
             .help("Secondary shadow offset from the disc centre, as a fraction of the disc radius (average of the newest frames, ± standard error)")
         }
+    }
+}
+
+/// The part of a captured window searched for the star (its preview), dashed.
+struct AreaOverlay: View {
+    let area: [Int]
+    let camera: StageCamera
+
+    var body: some View {
+        let t = camera.xform
+        Canvas { ctx, _ in
+            let p0 = t.toView(Double(area[0]) - 0.5, Double(area[1]) - 0.5)
+            let p1 = t.toView(Double(area[0] + area[2]) - 0.5, Double(area[1] + area[3]) - 0.5)
+            ctx.stroke(Path(CGRect(x: p0.x, y: p0.y, width: p1.x - p0.x, height: p1.y - p0.y)),
+                       with: .color(Theme.astroOnPlate.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
+        }
+        .allowsHitTesting(false)
+        .help("Searched for the star: the capture program's preview (its panels are left out)")
     }
 }
 
@@ -503,7 +593,7 @@ struct CollimateSidebar: View {
             if let s = store.state, !s.source.isEmpty {
                 Section("Source") {
                     Label(s.source == "simulator" ? "Simulator (hidden rig)"
-                          : s.source == "stream" ? (store.liveWindow?.label ?? "Live window")
+                          : s.source == "stream" ? (store.usingCamera ? (store.capture?.info?.name ?? "Camera") : (store.liveWindow?.label ?? "Live window"))
                           : (s.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""),
                           systemImage: s.source == "simulator" ? "cube.transparent" : s.source == "stream" ? "macwindow" : "folder")
                         .lineLimit(2)
@@ -564,7 +654,14 @@ struct CollimateInspector: View {
         @Bindable var store = store
         Form {
             if let s = store.state, !s.source.isEmpty {
-                if s.source == "stream" {
+                if s.source == "stream", store.usingCamera {
+                    Section("Camera") {
+                        Text(store.capture?.info?.name ?? "Camera").font(.callout)
+                        Text("Frames come straight from the camera (raw levels, no window capture). Set exposure and gain in the Capture tab: keep the donut's brightest part below 80 %.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("Stop the camera", systemImage: "stop.circle") { Task { await store.close() } }
+                    }
+                } else if s.source == "stream" {
                     Section("Live window") {
                         if let w = store.liveWindow {
                             Text(w.label).font(.callout).lineLimit(2)
@@ -740,7 +837,7 @@ struct WindowPickerSheet: View {
             Text("Live window").font(Theme.brand(18, .semibold))
             if store.needsPermission {
                 Label("AlachAstroSoft needs Screen Recording permission to read another app's window.", systemImage: "lock.shield")
-                Text("Allow it in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen AlachAstroSoft. Rebuilt test versions may ask again.")
+                Text("Allow it in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen AlachAstroSoft. If AlachAstroSoft is already switched on there, that permission belongs to an earlier build: remove it with −, reopen the app and allow it again.")
                     .font(.callout).foregroundStyle(.secondary)
                 HStack {
                     Button("Open Privacy Settings") { ScreenAccess.openSettings() }
@@ -753,7 +850,7 @@ struct WindowPickerSheet: View {
             } else {
                 Text("Choose the capture program's preview window. It keeps the camera; this app reads the picture a few times a second.")
                     .font(.callout).foregroundStyle(.secondary)
-                List(store.windows, selection: $pick) { w in
+                List(store.windows.filter { !$0.isSimulator }, selection: $pick) { w in
                     HStack {
                         Image(systemName: w.preferred ? "camera.aperture" : "macwindow").foregroundStyle(w.preferred ? Theme.astro : .secondary)
                         VStack(alignment: .leading) {
@@ -768,6 +865,12 @@ struct WindowPickerSheet: View {
                 .frame(minHeight: 220)
             }
             HStack {
+                Button("Practise on a simulator window") {
+                    dismiss()
+                    Task { await store.openSimulatorWindow() }
+                }
+                .help("A simulated telescope in a window of this app, read through the same live capture as ASICap")
+                .disabled(store.needsPermission)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Start") {
@@ -812,4 +915,12 @@ struct RegionDragLayer: View {
                 start = nil; end = nil
             })
     }
+}
+
+/// Lets one frame at a time through to the service; others are skipped.
+final class PushGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var busy = false
+    func enter() -> Bool { lock.withLock { if busy { return false }; busy = true; return true } }
+    func leave() { lock.withLock { busy = false } }
 }

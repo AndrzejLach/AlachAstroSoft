@@ -7,6 +7,7 @@ let package = Package(
     name: "AlachAstroMac",
     platforms: [.macOS("26.0")],
     targets: [
-        .executableTarget(name: "AlachAstroMac", path: "Sources/AlachAstroMac")
+        .target(name: "CZWO", path: "Sources/CZWO"),
+        .executableTarget(name: "AlachAstroMac", dependencies: ["CZWO"], path: "Sources/AlachAstroMac")
     ]
 )

@@ -68,13 +68,20 @@ def resolve_rules(
     user_file: Path | None = None,
 ) -> dict[str, Any]:
     """The flat rule set for one session: defaults -> user file -> planet -> profile (and the
-    profile's planet section) -> the session's derot.toml [recommend]."""
+    profile's planet section) -> the session's derot.toml [recommend]. Without a profile, the
+    session's equipment setup is used when a profile has its name."""
     shipped = _shipped()
     uf = user_file or (support_dir() / USER_RULES_NAME)
     user = yaml.safe_load(uf.read_text()) if uf.exists() else {}
     full = merge(shipped, user or {})
     sess = session_overrides(folder)
     profile = sess.pop("profile", None) or profile
+    if not profile:
+        from derot.core.equipment import session_optics
+
+        o = session_optics(folder)
+        if o is not None and o.setup in (full.get("profiles") or {}):
+            profile = o.setup
     rules = merge(full.get("defaults", {}), full.get("planets", {}).get(planet, {}))
     if profile:
         prof = full.get("profiles", {}).get(profile)
