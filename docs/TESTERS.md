@@ -43,6 +43,11 @@ Started…):
   program's preview window). Everything else works without it.
 - Permissions stay granted when you install a newer test build.
 
+## Licence
+AlachAstroSoft is free software under the Mozilla Public License 2.0. The licences of the
+components it bundles are inside the app: right-click it → Show Package Contents →
+Contents/Resources/licenses.
+
 ## Reporting problems
 Please send:
 - what you did and what happened (a screenshot helps),

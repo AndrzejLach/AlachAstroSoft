@@ -437,3 +437,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   until the user adds it (`load_equipment` -> empty; `example_equipment()` for tests); a first-launch Getting Started sheet
   (equipment, capture folder, site; app menu reopens it; never in self-tests/snapshots); install guide docs/TESTERS.md
   (right-click Open / Open Anyway / xattr). The clean-env self-test starts as a new user and sets equipment up itself.
+- 2026-12-04: Licence MPL-2.0 (owner; over MIT/GPL-3: file-level copyleft, fine with the closed ZWO SDK and the App Store).
+  LICENSE = the standard text; pyproject `license = "MPL-2.0"`. Every build writes Contents/Resources/licenses/
+  (LICENSE-AlachAstroSoft.txt + THIRD-PARTY-NOTICES.txt from scripts/third_party_notices.py over the build env + ZWO,
+  libusb) and the About box copyright line.

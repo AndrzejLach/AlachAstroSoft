@@ -30,6 +30,11 @@ if [[ -f native/vendor/zwo/libASICamera2.dylib ]]; then
 else
   echo "warning: no ZWO SDK (run scripts/fetch_zwo_sdk.sh): the app offers only the simulated camera"
 fi
+# our licence (MPL-2.0) + every bundled component's licence (Python runtime and packages, native libs)
+mkdir -p "$APP/Contents/Resources/licenses"
+cp LICENSE "$APP/Contents/Resources/licenses/LICENSE-AlachAstroSoft.txt"
+UV_PROJECT_ENVIRONMENT=.venv-build uv run -q --no-group dev --group build \
+  python scripts/third_party_notices.py "$APP/Contents/Resources/licenses/THIRD-PARTY-NOTICES.txt"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -44,6 +49,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Andrzej Lach. Mozilla Public License 2.0; third-party notices in Contents/Resources/licenses.</string>
 </dict></plist>
 PLIST
 
