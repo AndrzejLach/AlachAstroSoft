@@ -169,6 +169,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Capture checks: `DEROT_SNAPSHOT_TAB=capture DEROT_SNAPSHOT_CAMERA=zwo|sim:planet [DEROT_SNAPSHOT_STATS=10]
   [DEROT_SNAPSHOT_EXPOSURE=5 DEROT_SNAPSHOT_GAIN=275 DEROT_SNAPSHOT_ROI=480] [DEROT_SNAPSHOT_RECORD=60 DEROT_SNAPSHOT_ROOT=out/capture-rec]`
   on the app binary (prints fps / dropped per second; records N seconds)
+- ADC setup helper: Capture tab → ADC section ("Set up the ADC"; practice on the simulated planet camera);
+  service `/api/adc/open|push|baseline|turned|save|close`, `GET /api/adc/state|predict`; lever log
+  `adc-settings.jsonl` in Application Support; screenshot: `DEROT_SNAPSHOT_TAB=capture DEROT_SNAPSHOT_ADC=1`
 - Observing site: app Settings (⌘,) → Site, or `~/Library/Application Support/derot/config.toml` `[site] lat/lon/elevation_m`
   (`$DEROT_SITE=lat,lon[,elev]` overrides); service `GET/POST /api/site`
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
@@ -217,6 +220,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     self-test on SimCamera. Still to try on the sky: a real planet night captured, stacked and derotated without ASICap
 - [x] Equipment (2026-12-03): scopes, cameras, setups (barlow, ADC); image-scale check + measured barlow, ADC dispersion
   check, collimation obstruction check, SER header; Settings pane + setup menu (docs/design/equipment.md, docs/validation/equipment.md)
+- [x] ADC setup helper (2026-12-04): live R-B meter from the camera, baseline -> rotate -> open/close advice, prediction
+  from the site, lever log; simulated ADC set up to < 1 px in the self-test (docs/design/adc.md, docs/validation/phase-8.md)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -409,3 +414,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-12-03: Phase 8b: our SER files are named after the UT start like ASICap's (not mid-capture); frame time = host
   arrival minus half the exposure; the sidecar `<capture>.ser.capture.json` holds every setting. Ingest needs nothing new:
   SER per-frame timestamps are its first time source.
+- 2026-12-04: ADC helper (owner left the questions open): any ADC, optional typed lever value, camera only, inside the Capture
+  tab. R-B by least squares with Fourier shifts on Bayer cells (phase correlation was off by up to 0.5 px with 1 % noise).
+  Vectors are blue minus red in sensor px; the baseline (ADC at no correction) gives the atmosphere's axis; rotation advice
+  from the axis error, its cw/ccw sense learned from the first turn. Simulator saves are never logged.
+- 2026-12-04: The release "clean environment" self-test is not clean for preferences: UserDefaults go through cfprefsd by
+  user, not $HOME, so it reads and writes the owner's AlachAstroSoft settings. Every capture test starts from
+  CameraSettings() and restores what it changes. Choosing a smaller ROI (or a preset) after full sensor re-centres it.

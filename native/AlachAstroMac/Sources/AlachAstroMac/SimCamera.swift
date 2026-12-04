@@ -20,6 +20,8 @@ final class SimCamera: CameraDevice, @unchecked Sendable {
     private let drift = (0.004, -0.002)
     /// Collimation offset of the shadow as a fraction of the radius (settable for tests).
     var donutOffset = (0.06, -0.03)
+    /// Atmospheric dispersion and a hidden ADC (practice + self-test of the ADC helper); nil = none.
+    private var adc: SimADC?
 
     init(scene: Scene = .planet) {
         self.scene = scene
@@ -42,6 +44,16 @@ final class SimCamera: CameraDevice, @unchecked Sendable {
     }
 
     func close() { lock.withLock { running = false } }
+
+    /// Turns the atmosphere and a hidden ADC on (random from `seed`) or off (nil).
+    func simulateADC(seed: UInt64?) { lock.withLock { adc = seed.map(SimADC.init(seed:)) } }
+    /// Turns the simulated ADC body (positive = clockwise seen from behind the camera).
+    func turnADC(degrees: Double) { lock.withLock { adc?.turn(degrees) } }
+    /// Opens (+) or closes (-) the simulated prisms; 1 = fully open.
+    func moveADCLever(_ delta: Double) { lock.withLock { if let l = adc?.lever { adc?.lever = min(max(l + delta, 0), 1) } } }
+    /// Blue-minus-red left after the simulated ADC (sensor px), for the self-test.
+    var adcResidual: (Double, Double)? { lock.withLock { adc?.residual } }
+    var adcLever: Double? { lock.withLock { adc?.lever } }
 
     func setControl(_ c: CamControl, _ value: Int) throws {
         lock.withLock {
@@ -121,6 +133,7 @@ final class SimCamera: CameraDevice, @unchecked Sendable {
         let readNoise = 0.006 * pow(10, Double(gain - 300) / 400)
         let full = raw16 ? 65535.0 : 255.0
         let off = Double(offset) / 255 * 0.08
+        let res = adc?.residual ?? (0, 0)
         let n = w * h
         guard size >= n * (raw16 ? 2 : 1) else { return }
         let p8 = buffer.assumingMemoryBound(to: UInt8.self)
@@ -130,12 +143,37 @@ final class SimCamera: CameraDevice, @unchecked Sendable {
             for x in 0..<w {
                 let sx = Double(x0 + x)
                 let ch = ((x0 + x) & 1) + ((y0 + y) & 1)   // RGGB: 0 R, 1 G, 2 B
-                var v = sceneValue(sx - cx - jx, sy - cy - jy, blur, ch) * scale
+                // dispersion: red at -res/2 and blue at +res/2 of where green is
+                let k = ch == 0 ? -0.5 : ch == 2 ? 0.5 : 0
+                var v = sceneValue(sx - cx - jx - k * res.0, sy - cy - jy - k * res.1, blur, ch) * scale
                 v += off + readNoise * rng.gauss() + sqrt(max(v, 0) * 0.002) * rng.gauss()
                 let q = min(max(v, 0), 1) * full
                 if raw16 { p16[y * w + x] = UInt16(q) } else { p8[y * w + x] = UInt8(q) }
             }
         }
+    }
+}
+
+/// The atmosphere's red-blue spread (toward the "zenith", px) and an ADC whose prisms correct up to
+/// `strength` px along the body's angle. Turning clockwise moves that angle by `parity` x the turn.
+struct SimADC: Sendable {
+    var atmosphere: (Double, Double)
+    var angle: Double            // radians, direction of the ADC's correction in the image
+    var lever = 0.0              // 0 = prisms cancelling, 1 = fully open
+    let strength: Double
+    let parity: Double
+
+    init(seed: UInt64) {
+        var r = SplitMix(seed: seed)
+        let a = r.unit() * 2 * .pi, m = 2.5 + 2.5 * r.unit()
+        atmosphere = (m * cos(a), m * sin(a))
+        angle = r.unit() * 2 * .pi
+        strength = 9
+        parity = r.unit() < 0.5 ? 1 : -1
+    }
+    mutating func turn(_ degrees: Double) { angle += parity * degrees * .pi / 180 }
+    var residual: (Double, Double) {
+        (atmosphere.0 - strength * lever * cos(angle), atmosphere.1 - strength * lever * sin(angle))
     }
 }
 

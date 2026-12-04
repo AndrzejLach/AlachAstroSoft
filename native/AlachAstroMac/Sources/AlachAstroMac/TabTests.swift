@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -451,6 +451,7 @@ extension TabTests {
             CapturePreset.save(saved.2)
         }
         c.presets = [:]
+        c.settings = CameraSettings()   // the app's saved settings are the owner's (the self-test shares them)
         c.target = "Saturn"; c.target = "Jupiter"
         check(c.settings.exposureUs == 8000 && c.limitKind == "seconds", "capture plan: Jupiter defaults applied")
         c.settings.gain = 333; c.rememberPreset()
@@ -471,7 +472,7 @@ extension TabTests {
         let mean = vs.reduce(0, +) / Double(max(vs.count, 1))
         let sd = (vs.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(max(vs.count, 1))).squareRoot()
         check(vs.count >= 60 && mean > 0 && sd / mean > 0.03 && c.seeingNow != nil,
-              "capture plan: seeing trace \(vs.count) points, varies \(String(format: "%.0f", sd / max(mean, 1e-9) * 100)) %")
+              "capture plan: seeing trace \(vs.count) points, varies \(String(format: "%.0f", sd / max(mean, 1e-9) * 100)) % (\(c.info?.id ?? "-") \(c.stats.width)x\(c.stats.height) \(String(format: "%.0f", c.stats.fps)) fps, frames \(c.stats.frames), peak \(String(format: "%.0f", c.stats.peakPct)) %, target \(c.stats.target.map { String(format: "r %.0f", $0.radius) } ?? "none"), exp \(c.settings.exposureUs) gain \(c.settings.gain) raw16 \(c.settings.raw16) \(c.error ?? ""))")
         await c.release(all: true)
         await c.pickHighest()
         check(c.planets?.site == true ? (c.error == nil || c.error!.contains("10°")) : (c.error ?? "").contains("site"),
@@ -480,6 +481,57 @@ extension TabTests {
     }
 
     /// Collimate fed by the camera (simulated defocused star, shadow 6 % right, 3 % up).
+    /// ADC helper on the simulated camera: a random hidden ADC and atmosphere; following only the
+    /// advice (as a person at the telescope would) brings red and blue within 1 px.
+    static func captureADC(_ app: AppModel, _ folder: String) async {
+        let a = app.adc, cap = app.capture
+        let saved = (cap.settings, cap.follow)
+        defer { (cap.settings, cap.follow) = saved }
+        await cap.refresh()
+        cap.follow = false
+        cap.settings = CameraSettings()
+        cap.selectedID = "sim:planet"
+        a.interval = 0.1
+        await a.open(seed: 20261204)
+        guard a.isOpen, let sim = a.sim else {
+            check(false, "adc: session open on the simulated camera (\(a.error ?? "no session"))"); return
+        }
+        await SelfTest.waitFor(20) { a.state?.current != nil }
+        let atm = sim.adcResidual.map { hypot($0.0, $0.1) } ?? 0
+        let first = a.state?.current?.px ?? 0
+        check(abs(first - atm) < 0.4, "adc: atmosphere measured \(String(format: "%.2f", first)) px (truth \(String(format: "%.2f", atm)))")
+        await a.baseline()
+        var steps = 0, phase = ""
+        let end = Date().addingTimeInterval(120)
+        while Date() < end {
+            try? await Task.sleep(for: .milliseconds(1300))   // the median of the last readings settles
+            guard let adv = a.state?.advice else { continue }
+            phase = adv.phase
+            if phase == "done" { break }
+            steps += 1
+            switch phase {
+            case "open": sim.moveADCLever(0.1)
+            case "separate":
+                let d = max(0.01, abs(adv.alongPx ?? 0) / 9 * 0.7)
+                sim.moveADCLever(adv.separate == "open" ? d : -d)
+            case "rotate":
+                let dir = adv.rotate ?? "cw"
+                let deg = adv.rotate == nil ? 6 : min(abs(adv.axisErrorDeg ?? 6), 40) * 0.8
+                sim.turnADC(degrees: dir == "cw" ? deg : -deg)
+                await a.turned(dir)
+            default: break
+            }
+        }
+        let left = sim.adcResidual.map { hypot($0.0, $0.1) } ?? 99
+        check(phase == "done" && left < 1.0,
+              "adc: set up in \(steps) steps, hidden residual \(String(format: "%.2f", left)) px of \(String(format: "%.1f", atm)) (\(phase); rotation learned \(a.state?.cwLearned == true))")
+        a.lever = "4.5"
+        await a.save()
+        check(a.state?.saved?.lever == 4.5 && a.state?.saved?.practice == true, "adc: lever setting shown, practice not logged")
+        await a.close()
+        check(!a.isOpen && !cap.isRunning, "adc: helper closed, camera released")
+    }
+
     static func collimateCamera(_ app: AppModel, _ folder: String) async {
         let c = app.collimate
         await app.capture.refresh()
@@ -526,6 +578,16 @@ extension TabTests {
                 print(String(format: "capture %2d: %.1f fps, frames %d, dropped %d, timeouts %d, restarts %d, peak %.0f %%, %@ °C %@",
                              k, s.fps, s.frames, s.dropped, s.timeouts, s.restarts, s.peakPct,
                              s.temperature.map { String(format: "%.1f", $0) } ?? "-", c.error ?? "")); fflush(stdout)
+            }
+            if env["DEROT_SNAPSHOT_ADC"] == "1" {   // ADC helper mid-way on the simulated ADC
+                let a = app.adc
+                c.follow = false
+                await a.open(seed: 7)
+                await SelfTest.waitFor(15) { a.state?.current != nil }
+                await a.baseline()
+                a.sim?.moveADCLever(0.3)
+                a.sim?.turnADC(degrees: 10)
+                try? await Task.sleep(for: .seconds(2))
             }
             if let r = c.recordings.first {
                 print("recorded: \(r.path) frames \(r.frames) dropped \(r.dropped) seconds \(String(format: "%.2f", r.seconds)) \(String(format: "%.1f", r.mbPerSecond)) MB/s \(r.error ?? "ok")"); fflush(stdout)

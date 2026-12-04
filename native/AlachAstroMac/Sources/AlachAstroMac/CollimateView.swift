@@ -254,7 +254,7 @@ final class CollimateStore {
         }
         usingCamera = true
         let service = self.service, gate = PushGate(), name = capture.info?.name ?? "camera"
-        capture.setTap(0.2) { frame in
+        capture.setTap("collimate", 0.2) { frame in
             guard gate.enter() else { return }
             let g = greyFrame(frame)
             Task {
@@ -321,7 +321,7 @@ final class CollimateStore {
     func stopLive() async {
         if usingCamera {
             usingCamera = false
-            capture?.setTap(0, nil)
+            capture?.setTap("collimate", 0, nil)
             await capture?.release("collimate")
         }
         guard let s = streamer else { return }

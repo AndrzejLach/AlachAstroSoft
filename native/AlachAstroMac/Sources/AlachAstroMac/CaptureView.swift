@@ -11,7 +11,9 @@ final class CaptureStore {
     var sdkNote: String?
     var selectedID: String?
     var settings = CameraSettings.load() {
-        didSet { controller?.update(settings); settings.save() }
+        didSet {
+            controller?.update(settings); settings.save()
+        }
     }
     var stretch = false { didSet { controller?.stretch = stretch } }
     private(set) var controller: CameraController?
@@ -130,6 +132,7 @@ final class CaptureStore {
     func applyPreset(_ t: String) {
         guard let p = presets[t] ?? CapturePreset.defaults[t] else { return }
         var st = settings
+        if st.width >= (info?.maxWidth ?? 1936), p.width < st.width { st.centerX = 0.5; st.centerY = 0.5 }   // from full sensor: start in the middle
         st.exposureUs = p.exposureUs; st.gain = p.gain; st.width = p.width; st.height = p.height; st.raw16 = p.raw16
         settings = st
         limitKind = p.limitKind; limitFrames = p.limitFrames; limitSeconds = p.limitSeconds
@@ -238,10 +241,9 @@ final class CaptureStore {
         } catch { ingestNotes[path] = "ingest failed: \(error.localizedDescription)" }
     }
 
-    /// Frames for another consumer (Collimate) at most every `interval` seconds.
-    func setTap(_ interval: Double, _ tap: (@Sendable (RawFrame) -> Void)?) {
-        controller?.tapInterval = interval
-        controller?.tap = tap
+    /// Frames for another consumer ("collimate", "adc") at most every `interval` seconds; nil removes it.
+    func setTap(_ key: String, _ interval: Double, _ tap: (@Sendable (RawFrame) -> Void)?) {
+        controller?.setTap(key, interval: interval, tap)
     }
 
     private func startPolling() {
@@ -276,6 +278,8 @@ final class CaptureStore {
     /// ROI follow: re-centre when the planet has drifted more than ~6 % of the frame (at most every 0.7 s).
     private func followTarget() {
         guard follow, let t = stats.target, stats.width > 0, Date().timeIntervalSince(lastMove) > 0.7 else { return }
+        // only a target seen after the last move took effect: a stale one moved the ROI twice and ran it into a corner
+        guard let seen = stats.targetTime, seen.timeIntervalSince(lastMove) > 0.25 else { return }
         let limit = max(12, 0.06 * Double(min(stats.width, stats.height)))
         guard abs(t.x - Double(stats.width) / 2) > limit || abs(t.y - Double(stats.height) / 2) > limit else { return }
         lastMove = Date()
@@ -289,8 +293,9 @@ final class CaptureStore {
         let sw = Double(info.maxWidth / settings.bin), sh = Double(info.maxHeight / settings.bin)
         // a flipped frame runs the other way across the sensor
         let fx = settings.flip & 1 != 0 ? -1.0 : 1.0, fy = settings.flip & 2 != 0 ? -1.0 : 1.0
-        settings.centerX = min(max(settings.centerX + fx * (t.x - Double(stats.width) / 2) / sw, 0), 1)
-        settings.centerY = min(max(settings.centerY + fy * (t.y - Double(stats.height) / 2) / sh, 0), 1)
+        // an axis the ROI already spans has nothing to move (a full-sensor frame used to push the centre to 0)
+        if Double(settings.width) < sw { settings.centerX = min(max(settings.centerX + fx * (t.x - Double(stats.width) / 2) / sw, 0), 1) }
+        if Double(settings.height) < sh { settings.centerY = min(max(settings.centerY + fy * (t.y - Double(stats.height) / 2) / sh, 0), 1) }
     }
 }
 
@@ -298,6 +303,7 @@ final class CaptureStore {
 
 struct CaptureView: View {
     @Environment(CaptureStore.self) private var store
+    @Environment(AdcStore.self) private var adc
     @Environment(AppModel.self) private var app
     @State private var showInspector = true
 
@@ -331,7 +337,9 @@ struct CaptureView: View {
                 .overlay(alignment: .top) {
                     if let e = store.error { ErrorBanner(text: e) { store.error = nil }.padding(.horizontal, 80) }
                 }
-                if store.isRunning {
+                if store.isRunning, adc.isOpen {
+                    AdcPanel().frame(height: 180).padding(.horizontal, 16).padding(.vertical, 10)
+                } else if store.isRunning {
                     HStack(alignment: .top, spacing: 20) {
                         HistogramView(hist: store.stats.histogram, peakPct: store.stats.peakPct, saturatedPct: store.stats.saturatedPct)
                         SeeingTrace(points: store.seeing, now: store.seeingNow)
@@ -363,7 +371,7 @@ struct CaptureView: View {
                         .disabled(store.selectedID == nil || store.opening)
                 }
                 if store.isRunning {
-                    Button { Task { await store.release(all: true) } } label: { Label("Stop", systemImage: "stop.circle") }
+                    Button { Task { if adc.isOpen { await adc.close() }; await store.release(all: true) } } label: { Label("Stop", systemImage: "stop.circle") }
                         .help("Stop the preview and release the camera")
                 } else {
                     Button { Task { await store.acquire("capture") } } label: { Label("Preview", systemImage: "play.circle") }
@@ -672,6 +680,7 @@ struct CaptureInspector: View {
                     .help("When a recording ends, find and grade the planet in every frame (like the Stack tab's Analyse), ready to stack")
             }
             .disabled(store.isRecording)
+            AdcSection()
             Section("Exposure") {
                 LabeledContent("Exposure") {
                     HStack {
@@ -702,7 +711,11 @@ struct CaptureInspector: View {
             Section("Frame") {
                 if store.isRecording { Text("Frame size and bit depth are fixed while recording.").font(.caption).foregroundStyle(.secondary) }
                 Picker("ROI", selection: Binding(get: { RoiPreset.of(store.settings, store.info) },
-                                                 set: { p in let s = p.size(store.info); store.settings.width = s.0; store.settings.height = s.1 })) {
+                                                 set: { p in
+                                                     let s = p.size(store.info)
+                                                     if RoiPreset.of(store.settings, store.info) == .full { store.settings.centerX = 0.5; store.settings.centerY = 0.5 }
+                                                     store.settings.width = s.0; store.settings.height = s.1
+                                                 })) {
                     ForEach(RoiPreset.allCases) { Text($0.label).tag($0) }
                 }
                 .help("Region of interest: smaller = faster. 480 × 480 fits Saturn and Jupiter at your scale")
