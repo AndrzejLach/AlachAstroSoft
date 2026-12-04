@@ -146,7 +146,13 @@ def test_ingest_centres_and_rejects_with_reasons(tmp_path: Path) -> None:
     assert back.rejected_counts == r.rejected_counts and len(back.frames) == 80
 
 
-def test_crops_are_centred_and_bayer_is_debayered(tmp_path: Path) -> None:
+def test_crops_are_centred_and_bayer_is_debayered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from derot.core.equipment import example_equipment, save_equipment
+
+    monkeypatch.setenv("DEROT_SUPPORT_DIR", str(tmp_path / "support"))
+    save_equipment(example_equipment())  # the SER header names the active setup's camera
     frames, _ = planet_frames(6)
     p = write_avi(tmp_path / "2026-11-27-2008_6-Saturn.AVI", frames)
     r = ingest(p, IngestOptions(crop=64))

@@ -8,6 +8,8 @@ planetary imager uses day to day, with a modern UI and bulk processing.
   Python core embedded as a local service. Build it with `./scripts/build_native_app.sh` (the only
   build script; it runs the app's self-test in a clean environment). Tabs: Night, Measure,
   Derotate, Process, Ephemeris.
+- Testers: the build is not signed with an Apple Developer ID. Send the zip from `dist/` together
+  with [docs/TESTERS.md](docs/TESTERS.md) (install, first launch, permissions, reporting problems).
 - CLI: `uv run derot --help` (the package and command are called `derot`)
 - Development: `uv sync`, then `uv run pytest`. Tests that need the owner's images (`testdata/`) or
   the JPL kernels (`uv run derot kernels download`) skip when those are missing; CI runs

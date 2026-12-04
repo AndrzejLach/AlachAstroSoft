@@ -42,6 +42,22 @@ final class AppModel {
         settingsTab = tab
         settingsRequest += 1
     }
+
+    /// The Getting Started sheet: on the first launch (not in self-tests or snapshots) or from the app menu.
+    var showWelcome = false
+
+    static var automated: Bool {
+        ProcessInfo.processInfo.environment.keys.contains { $0 == "DEROT_SELFTEST" || $0.hasPrefix("DEROT_SNAPSHOT") }
+    }
+
+    func welcomeIfFirstLaunch() {
+        if !Self.automated && !UserDefaults.standard.bool(forKey: "welcomeDone") { showWelcome = true }
+    }
+
+    func finishWelcome() {
+        UserDefaults.standard.set(true, forKey: "welcomeDone")
+        showWelcome = false
+    }
     /// Red-on-black display for the observing site (keeps dark adaptation).
     var nightVision = false { didSet { NightVision.apply(nightVision) } }
 
@@ -89,6 +105,10 @@ struct RootView: View {
         }
         .id(app.tab)  // each tab brings its own split view, toolbar and inspector
         .onChange(of: app.settingsRequest) { openSettings() }
+        .sheet(isPresented: Binding(get: { app.showWelcome }, set: { app.showWelcome = $0 })) {
+            WelcomeSheet().environment(app)
+        }
+        .task { app.welcomeIfFirstLaunch() }
     }
 }
 

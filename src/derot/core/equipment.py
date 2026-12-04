@@ -185,11 +185,16 @@ def optics(scope: Scope, camera: Camera, setup: Setup) -> Optics:
     )
 
 
-# --- the owner's equipment (testdata notes) until the file is saved --------------------------
+# --- an example set (the testdata nights' equipment): tests and "Start from an example" ---------
 
-OWNER_SCOPE = Scope('GSO 8" Classical Cassegrain', 203.0, 2436.0, "classical-cassegrain")
-OWNER_CAMERA = Camera("ZWO ASI462MC", 2.9, 1936, 1096, "RGGB", 12)
-OWNER_SETUP = Setup("C8 CC + ASI462MC", OWNER_SCOPE.name, OWNER_CAMERA.name, 1.5, True)
+EXAMPLE_SCOPE = Scope('GSO 8" Classical Cassegrain', 203.0, 2436.0, "classical-cassegrain")
+EXAMPLE_CAMERA = Camera("ZWO ASI462MC", 2.9, 1936, 1096, "RGGB", 12)
+EXAMPLE_SETUP = Setup("C8 CC + ASI462MC", EXAMPLE_SCOPE.name, EXAMPLE_CAMERA.name, 1.5, True)
+
+
+NO_EQUIPMENT = (
+    "no equipment set up yet: add a telescope, a camera and a setup in Settings -> Equipment"
+)
 
 
 @dataclass
@@ -220,6 +225,8 @@ class Equipment:
                 return s
         if not name and self.setups:
             return self.setups[0]
+        if not self.setups:
+            raise EquipmentError(NO_EQUIPMENT)
         raise EquipmentError(f"no setup named {name!r}")
 
     def optics(self, name: str | None = None, **override: Any) -> Optics:
@@ -303,15 +310,16 @@ def equipment_path() -> Path:
     return support_dir() / EQUIPMENT_FILE
 
 
-def default_equipment() -> Equipment:
-    return Equipment([OWNER_SCOPE], [OWNER_CAMERA], [OWNER_SETUP], OWNER_SETUP.name)
+def example_equipment() -> Equipment:
+    """An 8" Cassegrain + ASI462MC set: for tests and as a starting point, never a default."""
+    return Equipment([EXAMPLE_SCOPE], [EXAMPLE_CAMERA], [EXAMPLE_SETUP], EXAMPLE_SETUP.name)
 
 
 def load_equipment(path: Path | None = None) -> Equipment:
-    """The saved equipment, or the owner's setup when nothing is saved yet."""
+    """The saved equipment; empty until the user sets some up (Settings -> Equipment)."""
     p = path or equipment_path()
     if not p.exists():
-        return default_equipment()
+        return Equipment()
     try:
         eq = Equipment.from_json(tomllib.loads(p.read_text()))
     except (tomllib.TOMLDecodeError, OSError) as e:

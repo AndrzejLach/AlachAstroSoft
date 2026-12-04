@@ -56,6 +56,9 @@ struct AlachAstroMacApp: App {
     var body: some Scene {
         Settings { EquipmentSettings().environment(delegate.app) }
             .commands {
+                CommandGroup(after: .appSettings) {
+                    Button("Getting Started…") { delegate.app.showWelcome = true }
+                }
                 CommandGroup(after: .newItem) {
                     Button("Open Session…") { delegate.measure.chooseFolder() }
                         .keyboardShortcut("o")

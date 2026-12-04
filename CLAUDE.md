@@ -403,7 +403,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   Recording grant to one build. An app launched from a terminal/Claude borrows the parent's permission: verify grants by
   opening the app from Finder.
 - 2026-12-03: Equipment lives in Application Support equipment.toml (setups = scope + camera + barlow + ADC, one active;
-  derot.toml [equipment] pins one per night). Until saved, the owner's setup from the notes is used. The nominal barlow is
+  derot.toml [equipment] pins one per night). Until saved, the owner's setup from the notes is used (until 2026-12-04). The nominal barlow is
   only a check (12 % tolerance): measured scales teach the real factor. The camera's colour is NOT a Bayer fallback (it
   debayered mono captures). Tests use a private DEROT_SUPPORT_DIR (tests/conftest.py). The app escapes "+" in queries.
 - 2026-12-03: Phase 8 (owner): replace ASICap. Capture root stays ~/ASICAP (same layout), SER only, RAW8 default with
@@ -432,3 +432,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   correlation: on soft Saturn frames phase correlation threw 10 %+ of frames 10-4000 px off, which doubled the glow
   ("2x sky noise" vs AS!3) and dropped half the AP matches. Now glow = AS!3's, raw noise 1.1x, APs dropped 1 %.
   `StackOptions.global_align` keeps "ls" (same result, 5x slower) and "phase".
+
+- 2026-12-04: Testers (owner chose unsigned builds, no Developer ID): nothing about the owner's machine is assumed. No equipment
+  until the user adds it (`load_equipment` -> empty; `example_equipment()` for tests); a first-launch Getting Started sheet
+  (equipment, capture folder, site; app menu reopens it; never in self-tests/snapshots); install guide docs/TESTERS.md
+  (right-click Open / Open Anyway / xattr). The clean-env self-test starts as a new user and sets equipment up itself.

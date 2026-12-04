@@ -32,7 +32,9 @@ def list_cmd() -> None:
         _fail(e)
         return
     p = equipment_path()
-    typer.echo(f"{p}{'' if p.exists() else ' (not saved yet: built-in owner setup)'}")
+    typer.echo(f"{p}{'' if p.exists() else ' (not saved yet)'}")
+    if not eq.setups:
+        typer.echo("No equipment yet: add it in the app (Settings -> Equipment).")
     for st in eq.setups:
         o = eq.optics(st.name)
         barlow = f"barlow {o.barlow:g}x" if o.barlow > 1 else "no barlow"

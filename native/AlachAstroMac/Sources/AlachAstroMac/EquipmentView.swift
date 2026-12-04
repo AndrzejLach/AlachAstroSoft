@@ -53,6 +53,8 @@ struct EqState: Decodable, Sendable {
     let measured: [String: EqMeasured?]
     let path: String
     let saved: Bool
+    /// At least one setup exists (a new user has none: nothing is assumed).
+    let configured: Bool?
     let kinds: [String]
     let colours: [String]
 }
@@ -176,8 +178,11 @@ struct SetupMenu: View {
             Divider()
             SettingsLink { Text("Edit Equipment…") }
         } label: {
-            Label(eq.state?.active ?? "Equipment", systemImage: "scope")
-                .labelStyle(.titleAndIcon)
+            if eq.state?.configured == false {
+                Label("Set up equipment", systemImage: "exclamationmark.triangle").labelStyle(.titleAndIcon)
+            } else {
+                Label(eq.state?.active ?? "Equipment", systemImage: "scope").labelStyle(.titleAndIcon)
+            }
         }
         .menuIndicator(.visible)
         .fixedSize()
@@ -186,7 +191,9 @@ struct SetupMenu: View {
     }
 
     private var helpText: String {
-        guard let s = app.equipment.state, let o = s.optics[s.active] else { return "Telescope, camera, barlow and ADC" }
+        guard let s = app.equipment.state, let o = s.optics[s.active] else {
+            return "No equipment yet: add a scope, a camera and a setup (image scale, expected disc, ADC checks)"
+        }
         return String(format: "Active setup: f/%.1f, %.4f\"/px%@%@", o.fRatio, o.arcsecPerPx,
                       o.barlow > 1 ? String(format: ", barlow %gx", o.barlow) : ", no barlow", o.adc ? ", ADC" : ", no ADC")
     }
@@ -219,7 +226,7 @@ struct EquipmentSettings: View {
                 Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.run).font(.callout).padding(.top, 6)
             }
             HStack {
-                Text(eq.state.map { $0.saved ? $0.path : "Not saved yet: your setup from the notes is shown" } ?? "")
+                Text(eq.state.map { $0.saved ? $0.path : "Nothing saved yet: add a scope, a camera, then a setup that combines them" } ?? "")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Button("Revert") { eq.revert() }.disabled(!eq.dirty)
