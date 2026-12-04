@@ -34,6 +34,13 @@ final class AppModel {
     let capture: CaptureStore
     /// Bumped to open Settings -> Equipment from code (snapshots, "set up your equipment" links).
     var settingsRequest = 0
+    /// Settings tab to show (setups, scopes, cameras, site).
+    var settingsTab = "setups"
+
+    func openSettings(_ tab: String) {
+        settingsTab = tab
+        settingsRequest += 1
+    }
     /// Red-on-black display for the observing site (keeps dark adaptation).
     var nightVision = false { didSet { NightVision.apply(nightVision) } }
 

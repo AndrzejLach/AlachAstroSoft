@@ -169,6 +169,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Capture checks: `DEROT_SNAPSHOT_TAB=capture DEROT_SNAPSHOT_CAMERA=zwo|sim:planet [DEROT_SNAPSHOT_STATS=10]
   [DEROT_SNAPSHOT_EXPOSURE=5 DEROT_SNAPSHOT_GAIN=275 DEROT_SNAPSHOT_ROI=480] [DEROT_SNAPSHOT_RECORD=60 DEROT_SNAPSHOT_ROOT=out/capture-rec]`
   on the app binary (prints fps / dropped per second; records N seconds)
+- Observing site: app Settings (⌘,) → Site, or `~/Library/Application Support/derot/config.toml` `[site] lat/lon/elevation_m`
+  (`$DEROT_SITE=lat,lon[,elev]` overrides); service `GET/POST /api/site`
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 

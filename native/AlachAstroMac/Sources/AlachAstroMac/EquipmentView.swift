@@ -200,11 +200,21 @@ struct EquipmentSettings: View {
     var body: some View {
         let eq = app.equipment
         VStack(spacing: 0) {
-            TabView {
-                SetupsPane().tabItem { Label("Setups", systemImage: "square.stack.3d.up") }
-                ScopesPane().tabItem { Label("Scopes", systemImage: "scope") }
-                CamerasPane().tabItem { Label("Cameras", systemImage: "camera") }
+            TabView(selection: Binding(get: { app.settingsTab }, set: { app.settingsTab = $0 })) {
+                SetupsPane().tabItem { Label("Setups", systemImage: "square.stack.3d.up") }.tag("setups")
+                ScopesPane().tabItem { Label("Scopes", systemImage: "scope") }.tag("scopes")
+                CamerasPane().tabItem { Label("Cameras", systemImage: "camera") }.tag("cameras")
+                SitePane().tabItem { Label("Site", systemImage: "location") }.tag("site")
             }
+            if app.settingsTab != "site" { equipmentBar(eq) }
+        }
+        .padding(20)
+        .frame(width: 820, height: 600)
+        .task { await eq.load() }
+    }
+
+    @ViewBuilder private func equipmentBar(_ eq: EquipmentStore) -> some View {
+        VStack(spacing: 0) {
             if let e = eq.error {
                 Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.run).font(.callout).padding(.top, 6)
             }
@@ -218,9 +228,78 @@ struct EquipmentSettings: View {
             }
             .padding(.top, 10)
         }
-        .padding(20)
-        .frame(width: 820, height: 600)
-        .task { await eq.load() }
+    }
+}
+
+// MARK: - Settings → Site
+
+struct SiteState: Decodable, Sendable {
+    let lat: Double?; let lon: Double?; let elevationM: Double?; let source: String; let path: String
+}
+
+/// Observing site: altitudes ("Highest" in Capture), the ADC dispersion check, airmass and parallactic angle.
+private struct SitePane: View {
+    @Environment(AppModel.self) private var app
+    @State private var state: SiteState?
+    @State private var lat = ""
+    @State private var lon = ""
+    @State private var elev = ""
+    @State private var error: String?
+    @State private var saved = false
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Latitude (°, north +)", text: $lat, prompt: Text("e.g. 54.56"))
+                TextField("Longitude (°, east +)", text: $lon, prompt: Text("e.g. 18.54"))
+                TextField("Elevation (m)", text: $elev, prompt: Text("e.g. 20"))
+            } header: {
+                Text("Observing site")
+            } footer: {
+                Text("Used for planet altitudes (Capture → Highest), the ADC dispersion check, airmass and the parallactic angle in the session analysis. Decimal degrees: south and west are negative.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if state?.source == "env" {
+                Label("DEROT_SITE is set in the environment and overrides this.", systemImage: "info.circle").font(.caption)
+            }
+            if let e = error { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.run).font(.callout) }
+            HStack {
+                Text(state.map { $0.source == "none" ? "No site yet" : $0.path } ?? "")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(Theme.astro).font(.callout) }
+                Button("Clear") { Task { await save(clear: true) } }.disabled(state?.source != "config")
+                Button("Save") { Task { await save(clear: false) } }
+                    .keyboardShortcut("s").buttonStyle(.borderedProminent)
+                    .disabled(Double(lat) == nil || Double(lon) == nil)
+            }
+        }
+        .formStyle(.grouped)
+        .task { await load() }
+        .onChange(of: lat) { saved = false }
+        .onChange(of: lon) { saved = false }
+        .onChange(of: elev) { saved = false }
+    }
+
+    private func show(_ s: SiteState) {
+        state = s
+        lat = s.lat.map { String(format: "%g", $0) } ?? ""
+        lon = s.lon.map { String(format: "%g", $0) } ?? ""
+        elev = s.elevationM.map { String(format: "%g", $0) } ?? ""
+    }
+
+    private func load() async {
+        do { show(try await app.service.getJSON("api/site")) } catch { self.error = error.localizedDescription }
+    }
+
+    private func save(clear: Bool) async {
+        do {
+            let body: [String: JSONValue] = clear ? ["clear": .bool(true)]
+                : ["lat": .number(Double(lat) ?? 0), "lon": .number(Double(lon) ?? 0), "elevation_m": .number(Double(elev) ?? 0)]
+            let s: SiteState = try await app.service.postJSON("api/site", body)
+            show(s); error = nil; saved = true
+            await app.capture.loadPlanets(force: true)
+        } catch { self.error = error.localizedDescription }
     }
 }
 

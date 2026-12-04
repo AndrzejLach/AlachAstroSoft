@@ -164,7 +164,7 @@ final class CaptureStore {
     /// The highest planet above 10° (needs the observing site); nil and a note otherwise.
     func pickHighest() async {
         await loadPlanets(force: true)
-        guard planets?.site == true else { error = "Set your observing site (derot config, DEROT_SITE) to pick by altitude."; return }
+        guard planets?.site == true else { error = "No observing site yet: set it in Settings → Site to pick by altitude."; return }
         guard let best = planets?.planets.filter({ ($0.altitudeDeg ?? -90) > 10 }).max(by: { ($0.altitudeDeg ?? -90) < ($1.altitudeDeg ?? -90) })
         else { error = "No planet is more than 10° up now."; return }
         target = best.planet.prefix(1).uppercased() + best.planet.dropFirst()
@@ -604,6 +604,7 @@ struct CaptureSidebar: View {
 
 struct CaptureInspector: View {
     @Environment(CaptureStore.self) private var store
+    @Environment(AppModel.self) private var app
 
     private func range(_ c: CamControl, _ lo: Int, _ hi: Int) -> ClosedRange<Double> {
         let r = store.ranges[c]
@@ -620,6 +621,13 @@ struct CaptureInspector: View {
                     }
                     Button("Highest") { Task { await store.pickHighest() } }
                         .help("Pick the planet highest in the sky now (needs your observing site)")
+                }
+                if store.planets?.site == false {
+                    HStack {
+                        Text("No observing site: altitudes unknown").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Set site…") { app.openSettings("site") }.controlSize(.small)
+                    }
                 }
                 if let p = store.planets?.planets.first(where: { $0.planet == store.target.lowercased() }) {
                     Text(String(format: "%.1f″ → %.0f px across", p.diameterArcsec, p.discPx / Double(max(store.settings.bin, 1)))
