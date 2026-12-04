@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.ephemeris, firstRun), (.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -34,7 +34,30 @@ import AppKit
 }
 
 extension TabTests {
-    /// Settings -> Equipment: the owner's setup and its optics; bad sets are refused, nothing is saved.
+    /// A new user (the release self-test runs with an empty HOME): no equipment is assumed, the setup
+    /// menu asks for it, and a scope + camera + setup made in the store (as Settings does) work.
+    static func firstRun(_ app: AppModel, _ folder: String) async {
+        let eq = app.equipment
+        await eq.load()
+        guard eq.state?.saved == false else {
+            check(true, "first run: equipment already saved here (not a clean environment)")
+            return
+        }
+        check(eq.state?.configured == false && eq.setups.isEmpty && eq.state?.optics.isEmpty == true,
+              "first run: no equipment assumed (\(eq.setups.map(\.name)))")
+        check(!AppModel.automated || !app.showWelcome, "first run: Getting Started not shown in self-tests")
+        eq.scopes = [EqScope(name: "8in CC", apertureMm: 203, focalMm: 2436, kind: "classical-cassegrain", obstruction: 0.34)]
+        eq.cameras = [EqCamera(name: "ASI462MC", pixelUm: 2.9, widthPx: 1936, heightPx: 1096, colour: "RGGB", bitDepth: 12)]
+        eq.setups = [EqSetup(name: "My setup", scope: "8in CC", camera: "ASI462MC", barlow: 1.5, adc: true)]
+        eq.active = "My setup"
+        await eq.save()
+        let o = eq.state?.optics["My setup"]
+        check(eq.error == nil && eq.state?.saved == true && eq.state?.configured == true
+              && abs((o?.arcsecPerPx ?? 0) - 0.1637) < 0.0005,
+              "first run: equipment set up and saved (\(eq.error ?? o.map { String(format: "%.4f\"/px", $0.arcsecPerPx) } ?? "no optics"))")
+    }
+
+    /// Settings -> Equipment: the active setup and its optics; bad sets are refused, nothing is saved.
     static func equipment(_ app: AppModel, _ folder: String) async {
         let eq = app.equipment
         await eq.load()

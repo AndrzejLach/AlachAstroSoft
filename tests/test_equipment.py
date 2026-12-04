@@ -13,9 +13,9 @@ from derot.core.equipment import (
     EquipmentError,
     Scope,
     Setup,
-    default_equipment,
     dispersion_arcsec,
     dispersion_check,
+    example_equipment,
     load_equipment,
     measured_barlow,
     measured_summary,
@@ -28,7 +28,7 @@ from derot.core.equipment import (
 
 
 def test_owner_optics_by_hand() -> None:
-    o = default_equipment().optics()
+    o = example_equipment().optics()
     # GSO 8" CC f/12 (2436 mm) x 1.5 barlow, 2.9 um pixels
     assert o.efl_mm == pytest.approx(3654.0)
     assert o.f_ratio == pytest.approx(3654 / 203)
@@ -46,7 +46,7 @@ def test_owner_optics_by_hand() -> None:
     assert scale_check(o, 0.1565) is None  # within tolerance of the nominal barlow
     w = scale_check(o, 0.1637 * 1.5)
     assert w is not None and "coarser" in w and "1.00x" in w
-    no_barlow = default_equipment().optics(barlow=0)
+    no_barlow = example_equipment().optics(barlow=0)
     assert no_barlow.barlow == 1 and no_barlow.efl_mm == 2436
 
 
@@ -58,7 +58,7 @@ def test_sampling_words() -> None:
 
 
 def test_save_load_round_trip_and_checks(tmp_path: Path) -> None:
-    eq = default_equipment()
+    eq = example_equipment()
     eq.scopes.append(Scope('Name with "quotes" ł', 127, 1500, "maksutov", 0.3))
     eq.cameras.append(Camera("Mono", 3.75, 1280, 960, "mono", 12))
     eq.setups.append(Setup("Mak + mono", eq.scopes[1].name, "Mono", 0, False))
@@ -78,11 +78,11 @@ def test_save_load_round_trip_and_checks(tmp_path: Path) -> None:
         Camera("x", 0.1).check()
     with pytest.raises(EquipmentError, match="two scopes"):
         Equipment([eq.scopes[0], eq.scopes[0]], eq.cameras, []).check()
-    assert load_equipment(tmp_path / "missing.toml") == default_equipment()
+    assert load_equipment(tmp_path / "missing.toml") == Equipment()  # nothing assumed
 
 
 def test_folder_pins_setup_and_barlow(tmp_path: Path) -> None:
-    eq = default_equipment()
+    eq = example_equipment()
     eq.setups.append(Setup("no barlow", eq.setups[0].scope, eq.setups[0].camera, 0, False))
     night = tmp_path / "saturn" / "2026-11-27"
     night.mkdir(parents=True)
@@ -95,7 +95,7 @@ def test_folder_pins_setup_and_barlow(tmp_path: Path) -> None:
 
 
 def test_measured_scales_summary(tmp_path: Path) -> None:
-    o = default_equipment().optics()
+    o = example_equipment().optics()
     f = tmp_path / "m.jsonl"
     for k, s in enumerate([0.1560, 0.1565, 0.1570]):
         record_scale(o, s, f"night{k}", f)
@@ -117,7 +117,7 @@ def test_refractivity_and_dispersion() -> None:
 
 
 def test_dispersion_check_with_and_without_adc() -> None:
-    eq = default_equipment()
+    eq = example_equipment()
     o = eq.optics()  # ADC on
     alt = [25.0, 26.0, 27.0]
     pred_px = dispersion_arcsec(26.0) / o.arcsec_per_px
@@ -134,8 +134,16 @@ def test_dispersion_check_with_and_without_adc() -> None:
     )
 
 
-def test_rules_profile_follows_the_setup(tmp_path: Path) -> None:
+def _save_example(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """This test's own support folder with the example set saved (as a user would)."""
+    monkeypatch.setenv("DEROT_SUPPORT_DIR", str(tmp_path / "support"))
+    save_equipment(example_equipment())
+
+
+def test_rules_profile_follows_the_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from derot.core.recommend.rules import resolve_rules
+
+    _save_example(tmp_path, monkeypatch)
 
     user = tmp_path / "rules.yaml"
     user.write_text('profiles:\n  "C8 CC + ASI462MC":\n    selection: {min_score_pct: 77}\n')
@@ -158,7 +166,7 @@ def test_collimation_obstruction_check() -> None:
     assert any("defocus more" in w for w in s.warnings())
 
 
-def test_planets_disc_and_altitude(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_planets_disc_and_altitude(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Capture tab: expected disc in px and altitude (checked against Skyfield's own alt/az)."""
     from skyfield.api import wgs84
 
@@ -170,11 +178,12 @@ def test_planets_disc_and_altitude(monkeypatch: pytest.MonkeyPatch) -> None:
     except KernelMissing:
         pytest.skip("JPL kernels not downloaded")
 
+    _save_example(tmp_path, monkeypatch)
     monkeypatch.setenv("DEROT_SITE", "52.23,21.01")
     d = planets(None, "2026-11-08T20:45:50")
     assert d["site"]
     sat = next(p for p in d["planets"] if p["planet"] == "saturn")
-    o = default_equipment().optics()
+    o = example_equipment().optics()
     assert sat["disc_px"] == pytest.approx(sat["diameter_arcsec"] / o.arcsec_per_px, abs=0.1)
     ts = timescale()
     here = eph["earth"] + wgs84.latlon(52.23, 21.01)
@@ -206,3 +215,15 @@ def test_save_site_keeps_other_settings(tmp_path: Path, monkeypatch: pytest.Monk
     assert save_site_api({"clear": True})["source"] == "none" and "[more]" in cfg.read_text()
     monkeypatch.setenv("DEROT_SITE", "10,20")
     assert site_state()["source"] == "env" and site_state()["lat"] == 10
+
+
+def test_no_equipment_until_set_up(tmp_path: Path) -> None:
+    """A new user starts with no equipment: nothing about anyone's setup is assumed."""
+    from derot.core.equipment import NO_EQUIPMENT
+
+    eq = load_equipment(tmp_path / "equipment.toml")
+    assert eq.setups == [] and eq.active == ""
+    with pytest.raises(EquipmentError, match="Settings -> Equipment"):
+        eq.optics()
+    assert NO_EQUIPMENT.startswith("no equipment")
+    assert session_optics(tmp_path, eq) is None

@@ -49,6 +49,7 @@ def state(eq: Equipment | None = None) -> dict[str, Any]:
         "measured": measured,
         "path": str(p),
         "saved": p.exists(),
+        "configured": bool(eq.setups),
         "kinds": SCOPE_KINDS,
         "colours": COLOURS,
     }
