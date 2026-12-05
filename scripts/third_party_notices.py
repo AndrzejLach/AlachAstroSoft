@@ -16,13 +16,18 @@ from pathlib import Path
 SKIP = {"derot"}  # our own package (MPL-2.0, LICENSE)
 LICENCE_FILE = re.compile(r"(^|/)(LICEN[CS]E|COPYING|NOTICE|AUTHORS)[^/]*$", re.I)
 
-NATIVE = """\
-Native components (their licence texts are in this folder):
-- ZWO ASI camera SDK (libASICamera2.dylib) - LICENSE-ZWO.txt
-- libusb 1.0 (libusb-1.0.0.dylib), LGPL-2.1, a separate replaceable library - LICENSE-libusb.txt
-- Geist and Geist Mono fonts (Vercel), SIL Open Font License 1.1 - Resources/fonts/OFL.txt
-- JPL ephemerides (DE440s, jup365, sat441, ura111, nep097): public domain (NASA/JPL)
-"""
+
+def native() -> str:
+    """Native components; camera SDKs = what scripts/camera_sdks.py bundles on this machine."""
+    from camera_sdks import notice_lines  # scripts/ is on sys.path when run as a script
+
+    lines = [
+        "Native components (their licence texts are in this folder):",
+        *notice_lines(),
+        "- Geist and Geist Mono fonts (Vercel), SIL Open Font License 1.1 - fonts/OFL.txt",
+        "- JPL ephemerides (DE440s, jup365, sat441, ura111, nep097): public domain (NASA/JPL)",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def licence_of(d: md.Distribution) -> str:
@@ -65,7 +70,7 @@ def main(out: Path) -> None:
         "AlachAstroSoft itself is licensed under the Mozilla Public License 2.0 (see LICENSE).",
         "It bundles the components below, each under its own licence.",
         "",
-        NATIVE,
+        native(),
         f"Python runtime and components ({len(dists)} packages), bundled by PyInstaller:",
         "",
     ]

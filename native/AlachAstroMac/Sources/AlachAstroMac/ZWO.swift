@@ -27,7 +27,7 @@ enum ZWOSDK {
             if tried { return loadError }
             tried = true
             guard let path = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
-                loadError = "ZWO camera SDK not installed (run scripts/fetch_zwo_sdk.sh)"
+                loadError = "ZWO camera SDK not installed (run: uv run python scripts/camera_sdks.py fetch zwo)"
                 return loadError
             }
             var buf = [CChar](repeating: 0, count: 512)

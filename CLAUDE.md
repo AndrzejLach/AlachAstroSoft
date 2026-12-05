@@ -165,7 +165,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   DEROT_SERVICE_URL + DEROT_SERVICE_TOKEN from its handshake
 - Equipment (scope, camera, barlow, ADC): `uv run derot equipment list|show [setup]|use <setup>|set [--barlow 2|0] [--adc/--no-adc]`;
   in the app: Settings (⌘,) and the setup menu beside the tabs; per night: derot.toml `[equipment] setup/barlow/adc`
-- ZWO camera SDK (Capture tab; once, git-ignored): `./scripts/fetch_zwo_sdk.sh` → `native/vendor/zwo/` (needs `brew install libusb`)
+- Camera SDKs (Capture tab; once, git-ignored): `uv run python scripts/camera_sdks.py fetch [zwo touptek playerone qhy svbony|all]`
+  → `native/vendor/<vendor>/` (pinned indi-3rdparty + SHA-256, arm64; needs `brew install libusb`); `... camera_sdks.py list` shows
+  which get bundled (licence cleared + driver); `./scripts/fetch_zwo_sdk.sh` = `fetch zwo`
 - Capture checks: `DEROT_SNAPSHOT_TAB=capture DEROT_SNAPSHOT_CAMERA=zwo|sim:planet [DEROT_SNAPSHOT_STATS=10]
   [DEROT_SNAPSHOT_EXPOSURE=5 DEROT_SNAPSHOT_GAIN=275 DEROT_SNAPSHOT_ROI=480] [DEROT_SNAPSHOT_RECORD=60 DEROT_SNAPSHOT_ROOT=out/capture-rec]`
   on the app binary (prints fps / dropped per second; records N seconds)
@@ -225,6 +227,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [ ] Phase 9 — Cameras beyond ZWO (ToupTek family incl. Altair, Player One, QHY, SVBONY; no DSLRs): design docs/design/cameras.md
   - [x] 9a (2026-12-05): vendor-neutral CamControl / CameraInfo / CameraError, CameraDriver + CameraRegistry (ZWO, simulator),
     settings and presets per vendor + model, camera contract checks in the self-test
+  - [x] 9b (2026-12-05): scripts/camera_sdks.py (pinned fetch, arm64 thinning, licence gate, bundling + notices); ZWO
+    fetched byte-identical; QHY and SVBONY wait for licence texts
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log

@@ -22,14 +22,11 @@ cp native/AlachAstroMac/.build/release/AlachAstroMac "$APP/Contents/MacOS/AlachA
 cp packaging/AlachAstroSoft.icns "$APP/Contents/Resources/AlachAstroSoft.icns"
 ditto native/AlachAstroMac/Resources/fonts "$APP/Contents/Resources/fonts"  # Geist (SIL OFL)
 ditto build/native-service/derot-service "$APP/Contents/Resources/derot-service"
-# ZWO camera SDK (Capture tab, Phase 8): loaded at run time from Contents/Frameworks
-if [[ -f native/vendor/zwo/libASICamera2.dylib ]]; then
-  mkdir -p "$APP/Contents/Frameworks" "$APP/Contents/Resources/licenses"
-  cp native/vendor/zwo/libASICamera2.dylib native/vendor/zwo/libusb-1.0.0.dylib "$APP/Contents/Frameworks/"
-  cp native/vendor/zwo/LICENSE-*.txt "$APP/Contents/Resources/licenses/"
-else
-  echo "warning: no ZWO SDK (run scripts/fetch_zwo_sdk.sh): the app offers only the simulated camera"
-fi
+# camera SDKs (Capture tab, Phases 8-9): the ones with a driver and a cleared licence, loaded at run time
+# from Contents/Frameworks (fetch with scripts/camera_sdks.py fetch)
+uv run --no-sync python scripts/camera_sdks.py bundle "$APP"
+[[ -f "$APP/Contents/Frameworks/libASICamera2.dylib" ]] || \
+  echo "warning: no ZWO SDK (run: uv run python scripts/camera_sdks.py fetch zwo): only the simulated camera"
 # our licence (MPL-2.0) + every bundled component's licence (Python runtime and packages, native libs)
 mkdir -p "$APP/Contents/Resources/licenses"
 cp LICENSE "$APP/Contents/Resources/licenses/LICENSE-AlachAstroSoft.txt"
