@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, firstRun), (.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.ephemeris, firstRun), (.capture, cameraContract), (.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -408,7 +408,7 @@ extension TabTests {
         let saved = (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow, c.presets, c.autoIngest)
         defer {
             (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow, c.presets, c.autoIngest) = saved
-            CapturePreset.save(saved.6)
+            CapturePreset.save(saved.6, for: c.settingsKey)
         }
         let root = NSTemporaryDirectory() + "derot-capture-\(UUID().uuidString.prefix(8))"
         c.root = root; c.target = "Saturn"; c.limitKind = "frames"; c.limitFrames = 300; c.follow = true; c.autoIngest = true
@@ -471,7 +471,7 @@ extension TabTests {
         let saved = (c.settings, c.target, c.presets, c.limitKind, c.limitFrames, c.limitSeconds, c.follow)
         defer {
             (c.settings, c.target, c.presets, c.limitKind, c.limitFrames, c.limitSeconds, c.follow) = saved
-            CapturePreset.save(saved.2)
+            CapturePreset.save(saved.2, for: c.settingsKey)
         }
         c.presets = [:]
         c.settings = CameraSettings()   // the app's saved settings are the owner's (the self-test shares them)

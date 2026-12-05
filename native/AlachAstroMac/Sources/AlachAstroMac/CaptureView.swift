@@ -9,10 +9,13 @@ final class CaptureStore {
     let stage = StageCamera()
     var cameras: [CameraInfo] = []
     var sdkNote: String?
-    var selectedID: String?
+    var sdks: [SDKStatus] = []
+    var selectedID: String? { didSet { if selectedID != oldValue { loadCameraSettings() } } }
+    /// Settings and presets belong to the selected camera model (`CameraInfo.settingsKey`).
+    private(set) var settingsKey: String?
     var settings = CameraSettings.load() {
         didSet {
-            controller?.update(settings); settings.save()
+            controller?.update(settings); settings.save(for: settingsKey)
         }
     }
     var stretch = false { didSet { controller?.stretch = stretch } }
@@ -73,17 +76,23 @@ final class CaptureStore {
     var isRunning: Bool { controller != nil }
     var info: CameraInfo? { controller?.device.info ?? cameras.first { $0.id == selectedID } }
 
-    /// ZWO cameras on USB, then the simulated ones.
+    /// Cameras on USB from every SDK that loads, then the simulated ones.
     func refresh() async {
-        let found = await Task.detached { (ZWOSDK.cameras(), ZWOSDK.load(), ZWOSDK.version) }.value
-        sdkNote = found.1 ?? "ZWO SDK \(found.2.replacingOccurrences(of: ", ", with: "."))"
-        cameras = found.0 + [SimCamera(scene: .planet).info, SimCamera(scene: .donut).info]
+        let found = await Task.detached { CameraRegistry.discover() }.value
+        sdks = found.sdks
+        sdkNote = found.sdks.map(\.note).joined(separator: " · ")
+        cameras = found.cameras
         if selectedID == nil || !cameras.contains(where: { $0.id == selectedID }) { selectedID = cameras.first?.id }
+        else { loadCameraSettings() }
     }
 
-    private func makeDevice(_ info: CameraInfo) -> CameraDevice {
-        if info.simulated { return SimCamera(scene: info.id.hasSuffix("donut") ? .donut : .planet) }
-        return ZWOCamera(info)
+    /// Switches settings and per-target presets to the selected camera's model (first time: before-9a settings
+    /// for ZWO and the simulator, defaults for other vendors).
+    private func loadCameraSettings() {
+        guard let info = cameras.first(where: { $0.id == selectedID }), info.settingsKey != settingsKey else { return }
+        settingsKey = info.settingsKey
+        presets = CapturePreset.load(for: info)
+        settings = CameraSettings.load(for: info)
     }
 
     /// Opens the camera for `user` ("capture", "collimate"); the first user starts video.
@@ -94,8 +103,9 @@ final class CaptureStore {
         if cameras.isEmpty { await refresh() }
         guard let info = cameras.first(where: { $0.id == selectedID }) else { error = "No camera"; users.remove(user); return }
         opening = true; defer { opening = false }
-        let dev = makeDevice(info), s = settings
+        let s = settings
         do {
+            let dev = try CameraRegistry.device(info)
             let c = try await Task.detached { try CameraController(device: dev, settings: s) }.value
             c.stretch = stretch
             c.onRecorded = { [weak self] r in Task { @MainActor in self?.recorded(r) } }
@@ -142,12 +152,12 @@ final class CaptureStore {
         presets[target] = CapturePreset(exposureUs: settings.exposureUs, gain: settings.gain, width: settings.width,
                                         height: settings.height, raw16: settings.raw16, limitKind: limitKind,
                                         limitFrames: limitFrames, limitSeconds: limitSeconds)
-        CapturePreset.save(presets)
+        CapturePreset.save(presets, for: settingsKey)
     }
 
     func resetPreset() {
         presets[target] = nil
-        CapturePreset.save(presets)
+        CapturePreset.save(presets, for: settingsKey)
         applyPreset(target)
     }
 
@@ -210,7 +220,8 @@ final class CaptureStore {
         let st = settings, info = c.device.info
         let meta: [String: Any] = [
             "software": "AlachAstroSoft", "format": "alach-capture-1",
-            "camera": info.name, "camera_simulated": info.simulated, "sdk": ZWOSDK.version.replacingOccurrences(of: ", ", with: "."),
+            "camera": info.name, "camera_vendor": info.vendor.rawValue, "camera_model": info.model,
+            "camera_simulated": info.simulated, "sdk": CameraRegistry.sdkVersion(info.vendor),
             "bayer": info.bayer ?? "mono", "pixel_um": info.pixelUm, "sensor": [info.maxWidth, info.maxHeight],
             "exposure_ms": Double(st.exposureUs) / 1000, "gain": st.gain, "offset": st.offset, "usb_limit": st.bandwidth,
             "high_speed": st.highSpeed, "bin": st.bin, "flip": ["none", "horizontal", "vertical", "both"][st.flip & 3],
@@ -808,6 +819,7 @@ struct CapturePreset: Codable, Equatable, Sendable {
     var limitFrames: Int
     var limitSeconds: Double
 
+    /// Per camera model like CameraSettings ("capturePresets.<vendor>/<model>"; the plain key is from before 9a).
     static let key = "capturePresets"
     /// Starting points for a 0.16″/px colour setup (owner's logs for Saturn); changed by recording.
     static let defaults: [String: CapturePreset] = [
@@ -820,10 +832,15 @@ struct CapturePreset: Codable, Equatable, Sendable {
         "Neptune": .init(exposureUs: 40_000, gain: 420, width: 320, height: 320, raw16: false, limitKind: "seconds", limitFrames: 5000, limitSeconds: 180),
         "Moon": .init(exposureUs: 2000, gain: 100, width: 1936, height: 1096, raw16: false, limitKind: "frames", limitFrames: 2000, limitSeconds: 30),
     ]
-    static func load() -> [String: CapturePreset] {
-        guard let d = UserDefaults.standard.data(forKey: key),
-              let p = try? JSONDecoder().decode([String: CapturePreset].self, from: d) else { return [:] }
+    static func storageKey(_ cameraKey: String?) -> String { cameraKey.map { key + "." + $0 } ?? key }
+    static func load(for info: CameraInfo? = nil) -> [String: CapturePreset] {
+        let ud = UserDefaults.standard
+        var data = ud.data(forKey: storageKey(info?.settingsKey))
+        if data == nil, let info, info.vendor == .zwo || info.simulated { data = ud.data(forKey: key) }
+        guard let d = data, let p = try? JSONDecoder().decode([String: CapturePreset].self, from: d) else { return [:] }
         return p
     }
-    static func save(_ p: [String: CapturePreset]) { UserDefaults.standard.set(try? JSONEncoder().encode(p), forKey: key) }
+    static func save(_ p: [String: CapturePreset], for cameraKey: String? = nil) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(p), forKey: storageKey(cameraKey))
+    }
 }
