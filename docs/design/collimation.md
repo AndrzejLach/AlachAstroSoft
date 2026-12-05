@@ -67,14 +67,35 @@ When the star is lost the offset, advice and level warnings disappear instead of
 value. "Practise on a simulator window" shows a hidden rig in a window of the app that is captured
 like ASICap's, so the whole live path can be practised indoors.
 
+## Telescope types (2026-12-05)
+
+The tab follows the active setup's scope type (`core/collimate/profiles.py`). The screw response is
+still learned from the two probes, so a profile changes only the words, the diagram, the side the
+turns are seen from, the probe size, the largest advised turn and the checklist:
+
+| Type | Adjusted | Seen from | Probe / largest turn | Notes |
+|---|---|---|---|---|
+| Newtonian | primary (knobs + locks) | behind | 1/8 / - | laser or Cheshire first; loosen the locks |
+| Schmidt-Cassegrain | secondary, 3 screws, no bolt | front | 1/16 / 1/8 | never loosen all three; re-centre each turn |
+| Maksutov-Cassegrain | primary push-pull | behind | 1/8 / - | many small Maks have no screws |
+| Classical Cassegrain | primary push-pull, or secondary | behind / front | 1/8 / -, 1/16 / 1/4 | "Adjust" picker |
+| Ritchey-Chrétien | secondary first, then primary | front / behind | 1/16 / 1/4, 1/8 / - | primary judged at the field edge |
+| Refractor | not supported | | | no central obstruction to measure |
+
+No setup -> the stage asks to set one up (button to Settings -> Scopes); a refractor or "other" ->
+the reason and the same button. The expected obstruction comes from the scope, else the type's
+typical value. Session log version 2 records the profile and element.
+
 ## Service
 
-`/api/collimate/*` (see `service/collimate_api.py`): open a source, poll state, record turns
+`/api/collimate/*` (see `service/collimate_api.py`): `GET profile` (telescope + readiness), open a source
+(409 with the reason when the setup is missing or unsupported), `POST element`, poll state, record turns
 (probe or applied advice), undo, reset, PNG of the last frame. Session log:
 `<folder>/collimation/<UT>.collimate.json`.
 
 ## UI
 
 Collimate tab: live stage with fitted circles and a 5x offset arrow, trail of recent offsets,
-cell diagram seen from behind with per-screw advice, calibration steps, convergence chart,
+Telescope section (setup, type, Adjust picker, hardware, "Before you start"), cell diagram seen
+from the element's side with per-screw advice, calibration steps, convergence chart,
 night-vision red mode.

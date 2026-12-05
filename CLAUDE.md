@@ -164,6 +164,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   record pushed live frames: `DEROT_COLLIMATE_RECORD=out/<dir> uv run derot serve`, attach the app with
   DEROT_SERVICE_URL + DEROT_SERVICE_TOKEN from its handshake
 - Equipment (scope, camera, barlow, ADC): `uv run derot equipment list|show [setup]|use <setup>|set [--barlow 2|0] [--adc/--no-adc]`;
+  camera catalog: `uv run derot equipment cameras [brand] [--find X]`;
   in the app: Settings (⌘,) and the setup menu beside the tabs; per night: derot.toml `[equipment] setup/barlow/adc`
 - Camera SDKs (Capture tab; once, git-ignored): `uv run python scripts/camera_sdks.py fetch [zwo touptek playerone qhy svbony|all]`
   → `native/vendor/<vendor>/` (pinned indi-3rdparty + SHA-256, arm64; needs `brew install libusb`); `... camera_sdks.py list` shows
@@ -222,6 +223,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     follow; real ASI462MC 60 s at 480x480 / 5 ms: 8569 frames, 0 dropped, read by derot info / ingest (docs/validation/phase-8.md)
   - [x] 8c (2026-12-03): per-target presets, seeing trace, expected disc, "Highest" planet (needs a site), auto-ingest;
     self-test on SimCamera. Still to try on the sky: a real planet night captured, stacked and derotated without ASICap
+- [x] Camera catalog + collimation per telescope type (2026-12-05): add cameras from the supported brands' catalog, from
+  the connected camera or custom; Collimate follows the setup's scope type (Newtonian, SCT, Maksutov, CC, RC), asks for a
+  setup when none, refuses refractors (docs/design/equipment.md, docs/design/collimation.md, docs/validation/equipment.md)
 - [x] Equipment (2026-12-03): scopes, cameras, setups (barlow, ADC); image-scale check + measured barlow, ADC dispersion
   check, collimation obstruction check, SER header; Settings pane + setup menu (docs/design/equipment.md, docs/validation/equipment.md)
 - [x] ADC setup helper (2026-12-04): live R-B meter from the camera, baseline -> rotate -> open/close advice, prediction
@@ -474,3 +478,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   SHA-256 at install and before every load, and keeps it in Application Support/AlachAstroSoft/CameraSDKs. They link
   @rpath/libusb with no rpath: the app's libusb is dlopen'ed RTLD_GLOBAL first. QHY firmware is built into its SDK
   (OSXInitQHYCCDFirmwareArray), so nothing else is downloaded.
+
+- 2026-12-05: Camera catalog (owner): nominal specs of the supported brands' planetary cameras in core/camera_catalog.json;
+  cameras can still be custom. A connected camera's SDK values win over the catalog (a differing saved camera is flagged).
+  Collimation is driven by the active setup's scope type (core/collimate/profiles.py): profiles change words, side seen
+  from, probe size, turn cap and checklist only; the response is still learned from probes. No setup -> ask to set one up;
+  refractors (no obstruction) and "other" are refused with the reason.
