@@ -33,10 +33,30 @@ Started…):
   ADC prediction.
 
 ## What works with which camera
-- **ZWO cameras** are controlled directly in the Capture tab (preview, recording SER, ADC helper,
-  collimation from the live image).
+- **Controlled directly in the Capture tab** (preview, recording SER, ADC helper, collimation from
+  the live image):
+  - **ZWO** (ASI cameras)
+  - **ToupTek family**: ToupTek, **Altair Astro**, Omegon, OGMA, StarShootG (Orion), Mallincam and
+    other ToupTek-made cameras.
+  - **Player One** (Mars, Neptune, Uranus, Saturn, Apollo, Ares, Poseidon...).
+  - **QHY** (QHY5III, QHY462C, QHY678...) and **SVBONY** (SV305, SV705C, SV905C...): the first time the camera is
+    plugged in, the Capture tab downloads the maker's driver library (QHY 15 MB, SVBONY 10 MB) from GitHub, checks
+    it and keeps it in `~/Library/Application Support/AlachAstroSoft/CameraSDKs`. Needs the internet once.
+  - *ToupTek-family, Player One, QHY and SVBONY support is new and not yet tried on a real camera: please test (below).*
 - **Any other camera**: record with its own software (SER or AVI), then use the Night or Stack
   tab. Stacking, measuring, derotation and processing work on any capture or stacked image.
+
+## Testing a camera (ToupTek, Altair, Player One, QHY, SVBONY)
+1. Quit the camera maker's own program (it keeps the camera busy), plug the camera in, open the
+   **Capture** tab. The camera appears in the list under its brand and model (QHY / SVBONY: after the
+   one-time download shown under the camera list).
+2. Start the preview: check the image, the histogram and the frame rate at 480 × 480 with a
+   short exposure (5 ms); try exposure, gain, offset, ROI size, 8/16 bit and flip.
+3. Record 30 seconds of a bright target (a planet, the Moon, or a distant lamp in daylight) and
+   open the SER in the **Stack** tab (or in SER Player / AutoStakkert!).
+4. Please report: camera model, the fps shown in the app (and in the maker's program at the same
+   settings if you can), dropped frames, whether colours look right (Bayer pattern), and any error
+   message, with a screenshot.
 
 ## Permissions macOS may ask for
 - **Screen Recording**: only for the Collimate tab's "live window" source (reading another

@@ -10,6 +10,10 @@ final class CaptureStore {
     var cameras: [CameraInfo] = []
     var sdkNote: String?
     var sdks: [SDKStatus] = []
+    /// Camera SDKs downloaded for the user (QHY, SVBONY): progress or outcome per vendor.
+    var sdkDownloads: [CameraVendor: String] = [:]
+    private var downloading: Set<CameraVendor> = []
+    private var usbSeen: Set<Int> = []
     var selectedID: String? { didSet { if selectedID != oldValue { loadCameraSettings() } } }
     /// Settings and presets belong to the selected camera model (`CameraInfo.settingsKey`).
     private(set) var settingsKey: String?
@@ -76,14 +80,46 @@ final class CaptureStore {
     var isRunning: Bool { controller != nil }
     var info: CameraInfo? { controller?.device.info ?? cameras.first { $0.id == selectedID } }
 
-    /// Cameras on USB from every SDK that loads, then the simulated ones.
+    /// Cameras on USB from every SDK that loads, then the simulated ones. A QHY or SVBONY camera whose SDK is
+    /// missing gets it downloaded first (CameraSDKInstaller).
     func refresh() async {
+        await installMissingSDKs()
         let found = await Task.detached { CameraRegistry.discover() }.value
         sdks = found.sdks
         sdkNote = found.sdks.map(\.note).joined(separator: " · ")
         cameras = found.cameras
         if selectedID == nil || !cameras.contains(where: { $0.id == selectedID }) { selectedID = cameras.first?.id }
         else { loadCameraSettings() }
+    }
+
+    func installMissingSDKs() async {
+        let (usb, missing) = await Task.detached { () -> (Set<Int>, [CameraSDKDownloads.Item]) in
+            let u = CameraSDKInstaller.usbVendors()
+            return (u, CameraSDKInstaller.missing(usb: u))
+        }.value
+        usbSeen = usb
+        for item in missing where !downloading.contains(item.vendor) {
+            downloading.insert(item.vendor)
+            defer { downloading.remove(item.vendor) }
+            let mb = String(format: "%.0f MB", Double(item.bytes) / 1e6)
+            sdkDownloads[item.vendor] = "\(item.vendor.displayName) camera found: downloading the \(item.title) (\(mb))…"
+            do {
+                try await CameraSDKInstaller.install(item)
+                sdkDownloads[item.vendor] = "\(item.title) installed (downloaded from github.com/indilib/indi-3rdparty, checksum verified)"
+            } catch {
+                sdkDownloads[item.vendor] = "\(item.vendor.displayName) camera found, but its SDK could not be downloaded: \(error.localizedDescription). Connect to the internet and press Find cameras."
+            }
+        }
+    }
+
+    /// Looks for cameras again when something is plugged in or out (USB vendor ids change), while idle.
+    func watchUSB() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(3))
+            guard !isRunning, !opening, downloading.isEmpty else { continue }
+            let now = await Task.detached { CameraSDKInstaller.usbVendors() }.value
+            if now != usbSeen { usbSeen = now; await refresh() }
+        }
     }
 
     /// Switches settings and per-target presets to the selected camera's model (first time: before-9a settings
@@ -402,6 +438,7 @@ struct CaptureView: View {
         .task {
             if store.cameras.isEmpty { await store.refresh() }
             await store.loadPlanets()
+            await store.watchUSB()
         }
     }
 }
@@ -587,6 +624,9 @@ struct CaptureSidebar: View {
                         }
                     }
                     .buttonStyle(.plain)
+                }
+                ForEach(store.sdkDownloads.sorted { $0.key.rawValue < $1.key.rawValue }, id: \.key) { _, note in
+                    Label(note, systemImage: "arrow.down.circle").font(.caption).foregroundStyle(.secondary)
                 }
                 if let n = store.sdkNote { Text(n).font(.caption).foregroundStyle(.secondary) }
             }

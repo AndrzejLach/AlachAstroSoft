@@ -167,7 +167,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   in the app: Settings (⌘,) and the setup menu beside the tabs; per night: derot.toml `[equipment] setup/barlow/adc`
 - Camera SDKs (Capture tab; once, git-ignored): `uv run python scripts/camera_sdks.py fetch [zwo touptek playerone qhy svbony|all]`
   → `native/vendor/<vendor>/` (pinned indi-3rdparty + SHA-256, arm64; needs `brew install libusb`); `... camera_sdks.py list` shows
-  which get bundled (licence cleared + driver); `./scripts/fetch_zwo_sdk.sh` = `fetch zwo`
+  which get bundled (licence cleared + driver); `./scripts/fetch_zwo_sdk.sh` = `fetch zwo`; QHY / SVBONY are downloaded by
+  the app instead (`... camera_sdks.py swift` regenerates CameraSDKDownloads.swift after a pin change; network check of
+  that path: `DEROT_CONTRACT_DOWNLOAD=1 DEROT_CAMERA_SDK_DIR=out/sdk-dl DEROT_SELFTEST=1 DEROT_SELFTEST_ONLY=capture` on the app binary)
 - Capture checks: `DEROT_SNAPSHOT_TAB=capture DEROT_SNAPSHOT_CAMERA=zwo|sim:planet [DEROT_SNAPSHOT_STATS=10]
   [DEROT_SNAPSHOT_EXPOSURE=5 DEROT_SNAPSHOT_GAIN=275 DEROT_SNAPSHOT_ROI=480] [DEROT_SNAPSHOT_RECORD=60 DEROT_SNAPSHOT_ROOT=out/capture-rec]`
   on the app binary (prints fps / dropped per second; records N seconds)
@@ -229,6 +231,12 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     settings and presets per vendor + model, camera contract checks in the self-test
   - [x] 9b (2026-12-05): scripts/camera_sdks.py (pinned fetch, arm64 thinning, licence gate, bundling + notices); ZWO
     fetched byte-identical; QHY and SVBONY wait for licence texts
+  - [x] 9c (2026-12-05): ToupTek family driver (CToupcam shim, 7 brand libraries, RAW 8/16 bit MSB-aligned, ROI, binning,
+    seq-gap drops), fake SDK (TestSupport/fake_toupcam.c) in the contract checks; bundled (+59 MB). Real cameras: testers
+  - [x] 9d (2026-12-05): Player One driver (CPlayerOne shim, SDK 3.11.0, ZWO-like: ROI width % 4, RAW8/16, dropped count),
+    fake SDK (TestSupport/fake_playerone.c); bundled (< 1 MB); release self-test 160 checks. Real cameras: testers
+  - [x] 9e/9f (2026-12-05): QHY (live mode, built-in firmware) and SVBONY drivers; SDKs not bundled but downloaded by the
+    app when such a camera is on USB (pinned URL + SHA-256, Application Support); fakes fake_qhy.c / fake_svbony.c. Real cameras: testers
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -453,3 +461,16 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   ~80 MB; offline at the telescope, no quarantined downloads), pinned from indi-3rdparty like ZWO's, each only after its licence is
   read. Colleagues test the real cameras. Capture settings and per-target presets are stored per vendor + model
   (`captureSettings.<vendor>/<model>`); ZWO and the simulator start from the pre-9a keys, other vendors from defaults.
+
+- 2026-12-05: Phase 9c: ToupTek-family SDK calls that enumerate, open or close run on the main thread: the SDKs schedule
+  USB/HID hot-plug watching on the calling thread's run loop and a worker thread's dead run loop crashed Altaircam_EnumV2.
+  Frames come in RAW mode only (no SDK colour processing); 16-bit data is MSB-aligned like ZWO's (zero-padding option, else
+  shifted). The Bayer pattern and bit depth are read when the camera opens (CameraInfo is updated by the device). Fake vendor
+  SDKs live in native/AlachAstroMac/TestSupport and are built only for the self-test (DEROT_TOUPTEK_FAKE), never bundled.
+
+- 2026-12-05: Phases 9e/9f (owner): QHY and SVBONY publish no redistribution terms and the owner will not ask, so their SDKs
+  are never bundled: when their USB vendor id (0x1618 / 0xF266) shows up, the app downloads the vendor's library from the
+  pinned indi-3rdparty URL (camera_sdks.py is the single source; CameraSDKDownloads.swift is generated from it), checks
+  SHA-256 at install and before every load, and keeps it in Application Support/AlachAstroSoft/CameraSDKs. They link
+  @rpath/libusb with no rpath: the app's libusb is dlopen'ed RTLD_GLOBAL first. QHY firmware is built into its SDK
+  (OSXInitQHYCCDFirmwareArray), so nothing else is downloaded.

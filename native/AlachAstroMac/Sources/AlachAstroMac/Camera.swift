@@ -158,7 +158,7 @@ struct SDKStatus: Sendable {
 
 /// Every driver the app knows, in menu order (real cameras first, the simulator last).
 enum CameraRegistry {
-    static let drivers: [any CameraDriver] = [ZWODriver(), SimDriver()]
+    static let drivers: [any CameraDriver] = [ZWODriver(), ToupTekDriver(), PlayerOneDriver(), QHYDriver(), SVBonyDriver(), SimDriver()]
 
     static func driver(_ vendor: CameraVendor) -> (any CameraDriver)? { drivers.first { $0.vendor == vendor } }
 

@@ -154,3 +154,54 @@ Effort guess: 9a 1–2 days, 9b 0.5, each SDK 1–2 days (QHY 2–3).
 - Licence gate: ZWO (MIT-style), ToupTek family (LGPL-2.1) and Player One (permissive) are cleared. **QHY and SVBONY
   have no licence text in INDI's copy**: their terms must be obtained (vendor SDK download or by asking) before 9e/9f
   can bundle them. Until a driver exists an SDK is fetched but not bundled.
+- Licence check (2026-12-05): neither vendor publishes terms. QHY's download page offers no macOS SDK ("Mac users
+  need no driver"), only Windows packs, with no licence text; SVBONY's support/driver pages list no SDK terms. Both
+  stay `bundle_ok=False`. The owner chose not to ask (2026-12-05): the app downloads them for the user instead (§10).
+
+## 8. 9c result (2026-12-05)
+- `CToupcam` shim resolves `<Prefix>_Xxx` per brand library (several loaded at once); `ToupTek.swift` lists cameras
+  from every brand (specific brands before ToupTek's own library, duplicates by SDK id dropped) and drives them with
+  `WaitImageV3` (blocking reads, no callback threading), RAW mode, `put_Roi` (even values, binning applied after it),
+  `OPTION_BITDEPTH`, `OPTION_BINNING` (average), black level in 8-bit units, flips, bandwidth when the camera has it.
+- Dropped frames come from gaps in the frame sequence numbers.
+- Enumerate / open / close run on the main thread (hot-plug run loop; see CLAUDE.md decision).
+- Fake SDK `TestSupport/fake_toupcam.c` (1920 × 1080, GBRG, 12-bit LSB-aligned, no zero-padding option) runs the
+  contract checks, the Bayer/bit-depth/MSB checks and a Capture-tab preview in the release self-test (151 checks).
+- Not yet tried on a real ToupTek-family camera: testers (docs/TESTERS.md "Testing a camera").
+
+## 9. 9d result (2026-12-05)
+- `CPlayerOne` shim loads the SDK into a function table, so the fake SDK (self-test) loads beside the real one; camera ids
+  are `playerone:<sdk|Fake>:<cameraID>`.
+- The SDK is ZWO-like: ROI size (width % 4, height % 2) and start position in binned pixels, `POASetImageBin`,
+  `POASetImageFormat` (RAW8 / RAW16, full 16-bit range), video mode with `POAGetImageData` (timeout -> no frame), dropped
+  frames from the SDK. Controls from `POAGetConfigAttributes`: exposure, gain, offset, USB bandwidth, temperature (float),
+  flips as four configs. Frame-rate limit set to 0 (none).
+- Release self-test 160 checks: the real SDK 3.11.0 loads from the bundle (with the shared libusb) and the fake camera passes
+  the contract and a Capture-tab preview (GRBG).
+
+## 10. 9e / 9f result: QHY and SVBONY, downloaded on connect (2026-12-05)
+- Owner (2026-12-05): no vendor emails; when a QHY or SVBONY camera is detected the app downloads its SDK for the user.
+  Nothing of theirs ships in the app: the user's Mac fetches the vendor's own library from the public indi-3rdparty copy.
+- `CameraSDKInstaller.swift`: IOKit lists USB vendor ids (QHY 0x1618, SVBONY 0xF266, no SDK needed); a vendor on USB
+  without its SDK -> download from the pinned URL (same commit c5a9de2 + SHA-256 as `camera_sdks.py fetch`), checked,
+  kept in `~/Library/Application Support/AlachAstroSoft/CameraSDKs/<vendor>/` (QHY 15.5 MB, SVBONY 10.5 MB, the
+  universal file as published; dyld picks arm64). The hash is checked again before every load; a changed file is
+  deleted. `CameraSDKDownloads.swift` is generated from the manifest (`camera_sdks.py swift`; a pytest keeps it in step).
+- The Capture tab downloads on refresh and watches USB every 3 s while idle (any plug/unplug -> Find cameras), with a
+  note per vendor ("downloading ...", "installed ...", or why not and "connect to the internet").
+- Both SDKs link `@rpath/libusb-1.0.0.dylib` with no rpath: the app's own libusb is loaded first (global), then dyld
+  resolves it by install name. No code signing or quarantine work needed (the app has no hardened runtime; downloads
+  made by the app carry no quarantine flag).
+- QHY (`CQHY` shim, `QHY.swift`): live mode (`SetQHYCCDStreamMode(1)`, `BeginQHYCCDLive`, polled `GetQHYCCDLiveFrame`
+  into an SDK-sized buffer, copied out when the size matches), `SetQHYCCDResolution` in binned pixels (moving the ROI
+  restarts live), 8/16-bit, bins from `CAM_BINxMODE`, Bayer from `CAM_COLOR`, actual bits from `OutputDataActualBits`,
+  temperature from `CONTROL_CURTEMP`. Firmware for cameras that need an upload is built into the SDK
+  (`OSXInitQHYCCDFirmwareArray`, called before each scan; a camera that just took firmware is rescanned after 3 s), so
+  no firmware download. Details need an open camera: read once per camera and cached. Logs silenced.
+- SVBONY (`CSVBony` shim, `SVBony.swift`): ZWO-like; `SVBSetROIFormat` (start + size + bin, width % 8), RAW8 / RAW16
+  (Y8 / Y16 for mono), video mode with `SVBGetVideoData` (timeout -> no frame), gain, exposure, black level (offset),
+  flip, temperature (0.1 °C), dropped frames; auto-save of parameters off. Pixel size needs an open camera (cached).
+- Fake SDKs `TestSupport/fake_qhy.c` (QHY462C, RGGB) and `fake_svbony.c` (SV705C, BGGR) run the contract, the listing
+  checks and a Capture-tab preview; the installer is checked with a file URL (good hash installs, wrong hash refused,
+  a changed install removed). Opt-in network check: `DEROT_CONTRACT_DOWNLOAD=1 DEROT_CAMERA_SDK_DIR=<empty dir>`.
+- Not yet tried on a real QHY or SVBONY camera: testers.

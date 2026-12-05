@@ -359,13 +359,21 @@ extension TabTests {
 }
 
 extension TabTests {
+    /// Selects the simulated planet camera first, so settings saved, reset and restored by a test are its own
+    /// (settings are per camera model; another camera, e.g. the fake ToupTek one, may be first in the list).
+    static func useSimulator(_ c: CaptureStore) async {
+        await c.refresh()
+        if c.isRunning, c.selectedID != "sim:planet" { await c.release(all: true) }
+        c.selectedID = "sim:planet"
+    }
+
     /// Capture tab on the simulated camera: preview, rate, histogram, controls, ROI, bit depth, release.
     static func capture(_ app: AppModel, _ folder: String) async {
         let c = app.capture
+        await useSimulator(c)
         let saved = (c.settings, c.follow)
         defer { (c.settings, c.follow) = saved }
         c.follow = false
-        await c.refresh()
         check(c.cameras.contains { $0.id == "sim:planet" }, "capture: cameras listed (\(c.cameras.map(\.name)); \(c.sdkNote ?? ""))")
         c.settings = CameraSettings()
         await c.acquire("capture", camera: "sim:planet")
@@ -405,6 +413,7 @@ extension TabTests {
     /// ASICap-style name, then the service ingests it with the SER times.
     static func captureRecord(_ app: AppModel, _ folder: String) async {
         let c = app.capture
+        await useSimulator(c)
         let saved = (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow, c.presets, c.autoIngest)
         defer {
             (c.settings, c.root, c.target, c.limitKind, c.limitFrames, c.follow, c.presets, c.autoIngest) = saved
@@ -468,6 +477,7 @@ extension TabTests {
     /// 8c on the simulated camera: per-target presets, expected disc, seeing trace, highest planet.
     static func capturePlan(_ app: AppModel, _ folder: String) async {
         let c = app.capture
+        await useSimulator(c)
         let saved = (c.settings, c.target, c.presets, c.limitKind, c.limitFrames, c.limitSeconds, c.follow)
         defer {
             (c.settings, c.target, c.presets, c.limitKind, c.limitFrames, c.limitSeconds, c.follow) = saved
@@ -508,12 +518,11 @@ extension TabTests {
     /// advice (as a person at the telescope would) brings red and blue within 1 px.
     static func captureADC(_ app: AppModel, _ folder: String) async {
         let a = app.adc, cap = app.capture
+        await useSimulator(cap)
         let saved = (cap.settings, cap.follow)
         defer { (cap.settings, cap.follow) = saved }
-        await cap.refresh()
         cap.follow = false
         cap.settings = CameraSettings()
-        cap.selectedID = "sim:planet"
         a.interval = 0.1
         await a.open(seed: 20261204)
         guard a.isOpen, let sim = a.sim else {
