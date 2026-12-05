@@ -79,7 +79,7 @@ protocol CameraDriver {                 // one per SDK family
   passed via `OSXInitQHYCCDFirmwareArray` / env from Contents/Resources/qhy-firmware.
 
 ### 3.3 SDK sourcing (scripts)
-- Generalise `scripts/fetch_zwo_sdk.sh` → `scripts/fetch_camera_sdks.sh [zwo|playerone|qhy|toupcam|svbony|all]`:
+- Generalise `scripts/fetch_zwo_sdk.sh` → `scripts/camera_sdks.py fetch [zwo|touptek|playerone|qhy|svbony|all]` (done in 9b):
   every SDK from **indi-3rdparty at one pinned commit + SHA-256 per file**, into
   `native/vendor/<vendor>/` (git-ignored). Same reasoning as ZWO: vendor sites do not offer stable
   macOS downloads.
@@ -145,3 +145,12 @@ Effort guess: 9a 1–2 days, 9b 0.5, each SDK 1–2 days (QHY 2–3).
      the other ToupTek brands 2.5–5 MB each, Player One < 1 MB, SVBONY a few MB) on top of ~300 MB.
    - If size matters later: ToupTek's own SDK may open the OEM brands' cameras too; if a test confirms it,
      drop the duplicate brand dylibs.
+
+## 7. 9b result (2026-12-05)
+- `scripts/camera_sdks.py` holds the manifest (indi-3rdparty commit c5a9de2 for the new SDKs, ZWO's pin unchanged)
+  and fetches, bundles and lists. ZWO comes out byte-identical to the old script's copy.
+- Fetched sizes (arm64): ToupTek family 59 MB (7 brands), QHY 15 MB, SVBONY 5 MB, ZWO 3 MB, Player One 0.7 MB.
+- ToupTek-family libraries need no libusb; ZWO, Player One, QHY and SVBONY share one libusb.
+- Licence gate: ZWO (MIT-style), ToupTek family (LGPL-2.1) and Player One (permissive) are cleared. **QHY and SVBONY
+  have no licence text in INDI's copy**: their terms must be obtained (vendor SDK download or by asking) before 9e/9f
+  can bundle them. Until a driver exists an SDK is fetched but not bundled.
