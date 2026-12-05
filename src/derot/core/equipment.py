@@ -314,7 +314,15 @@ def equipment_path() -> Path:
 
 def example_equipment() -> Equipment:
     """An 8" Cassegrain + ASI462MC set: for tests and as a starting point, never a default."""
-    return Equipment([EXAMPLE_SCOPE], [EXAMPLE_CAMERA], [EXAMPLE_SETUP], EXAMPLE_SETUP.name)
+    from copy import deepcopy
+
+    # copies: callers edit the result, and the constants must not change with it
+    return Equipment(
+        [deepcopy(EXAMPLE_SCOPE)],
+        [deepcopy(EXAMPLE_CAMERA)],
+        [deepcopy(EXAMPLE_SETUP)],
+        EXAMPLE_SETUP.name,
+    )
 
 
 def load_equipment(path: Path | None = None) -> Equipment:
