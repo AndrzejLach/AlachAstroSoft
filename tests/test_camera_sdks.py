@@ -40,3 +40,14 @@ def test_only_cleared_sdks_with_a_driver_are_bundled(monkeypatch):
     lines = sdks.notice_lines()
     assert any("libusb" in line for line in lines)
     assert all(f"LICENSE-{v}.txt" in "".join(lines) for v in names)
+
+
+def test_downloadable_sdks_match_the_app_table():
+    down = [s for s in sdks.SDKS.values() if s.downloadable]
+    assert {s.vendor for s in down} == {"qhy", "svbony"}
+    for s in down:  # downloaded by the app, never bundled
+        assert s.driver and not s.bundle_ok and s.usb_vendors, s.vendor
+        assert all(lib.size > 0 for lib in s.libs), s.vendor
+    assert sdks.SWIFT.read_text() == sdks.swift_source(), (
+        "run: uv run python scripts/camera_sdks.py swift"
+    )

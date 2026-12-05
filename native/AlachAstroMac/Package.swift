@@ -8,6 +8,11 @@ let package = Package(
     platforms: [.macOS("26.0")],
     targets: [
         .target(name: "CZWO", path: "Sources/CZWO"),
-        .executableTarget(name: "AlachAstroMac", dependencies: ["CZWO"], path: "Sources/AlachAstroMac")
+        .target(name: "CToupcam", path: "Sources/CToupcam"),
+        .target(name: "CPlayerOne", path: "Sources/CPlayerOne"),
+        .target(name: "CQHY", path: "Sources/CQHY"),
+        .target(name: "CSVBony", path: "Sources/CSVBony"),
+        .executableTarget(name: "AlachAstroMac", dependencies: ["CZWO", "CToupcam", "CPlayerOne", "CQHY", "CSVBony"],
+                          path: "Sources/AlachAstroMac")
     ]
 )

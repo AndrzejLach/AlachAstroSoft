@@ -29,7 +29,7 @@ struct WelcomeSheet: View {
                 detail: siteText, why: "Planet altitudes, the \"Highest\" planet and ADC prediction. Optional.") {
                 Button(site?.lat != nil ? "Edit…" : "Set…") { app.openSettings("site") }
             }
-            Text("Cameras: ZWO cameras are controlled directly in the Capture tab. With any other camera, record with its own software and start from the Night or Stack tab.")
+            Text("Cameras: ZWO, Player One, ToupTek-family (ToupTek, Altair, Omegon, OGMA, StarShootG, Mallincam), QHY and SVBONY cameras are controlled directly in the Capture tab (for QHY and SVBONY the maker's driver is downloaded once, when the camera is first plugged in). With any other camera, record with its own software and start from the Night or Stack tab.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()

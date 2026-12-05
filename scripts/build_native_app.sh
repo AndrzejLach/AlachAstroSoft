@@ -77,7 +77,14 @@ env -i HOME="$CLEAN" PATH=/usr/bin:/bin \
   "$APP/Contents/Resources/derot-service/derot-service" measure "$SESSION" | tail -2
 LOG="$ROOT/out/native_selftest.log"
 mkdir -p "$ROOT/out"
-env -i HOME="$CLEAN" PATH=/usr/bin:/bin DEROT_SELFTEST=1 \
+# fake vendor SDKs for the camera contract checks (TestSupport/, never bundled)
+clang -dynamiclib -O2 -o "$CLEAN/libfaketoupcam.dylib" native/AlachAstroMac/TestSupport/fake_toupcam.c
+clang -dynamiclib -O2 -o "$CLEAN/libfakeplayerone.dylib" native/AlachAstroMac/TestSupport/fake_playerone.c
+clang -dynamiclib -O2 -o "$CLEAN/libfakeqhy.dylib" native/AlachAstroMac/TestSupport/fake_qhy.c
+clang -dynamiclib -O2 -o "$CLEAN/libfakesvbony.dylib" native/AlachAstroMac/TestSupport/fake_svbony.c
+env -i HOME="$CLEAN" PATH=/usr/bin:/bin DEROT_SELFTEST=1 DEROT_TOUPTEK_FAKE="$CLEAN/libfaketoupcam.dylib" \
+  DEROT_PLAYERONE_FAKE="$CLEAN/libfakeplayerone.dylib" DEROT_QHY_FAKE="$CLEAN/libfakeqhy.dylib" \
+  DEROT_SVBONY_FAKE="$CLEAN/libfakesvbony.dylib" \
   "$APP/Contents/MacOS/AlachAstroSoft" "$SESSION" | tee "$LOG"
 if grep -q "^FAIL" "$LOG" || ! grep -q "^PASS" "$LOG"; then
   echo "SELFTEST FAILED (see $LOG)"; exit 1
