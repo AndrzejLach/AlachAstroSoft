@@ -96,6 +96,8 @@ class Camera:
     height_px: int = 0
     colour: str = "mono"  # Bayer pattern or "mono"
     bit_depth: int = 12
+    brand: str | None = None  # from the catalog or the connected camera (None = typed in)
+    model: str | None = None
 
     @property
     def bayer(self) -> str | None:

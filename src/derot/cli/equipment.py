@@ -107,3 +107,24 @@ def set_cmd(
         _fail(e)
         return
     show_cmd(new.name)
+
+
+@equipment_app.command("cameras")
+def cameras_cmd(
+    brand: Annotated[
+        str | None, typer.Argument(help="ZWO, Player One, QHY, SVBONY or Altair")
+    ] = None,
+    find: Annotated[str, typer.Option("--find", help="Part of the model or sensor, e.g. 462")] = "",
+) -> None:
+    """Cameras in the catalog (Settings -> Equipment -> Cameras -> Add from the catalog)."""
+    from derot.core.camera_catalog import brands
+    from derot.core.camera_catalog import find as find_cameras
+
+    rows = find_cameras(brand, find)
+    if not rows:
+        _fail(EquipmentError(f"no catalog camera matches; brands: {', '.join(brands())}"))
+    for c in rows:
+        typer.echo(
+            f"{c.name:28} {c.sensor:12} {c.pixel_um:5.2f} um {c.width_px:5d} x {c.height_px:<5d}"
+            f" {c.colour:5} {c.bit_depth} bit"
+        )

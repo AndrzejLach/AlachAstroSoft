@@ -18,6 +18,55 @@ struct EqCamera: Codable, Hashable, Sendable {
     var heightPx: Int
     var colour: String
     var bitDepth: Int
+    /// From the catalog or the connected camera; nil = typed in.
+    var brand: String? = nil
+    var model: String? = nil
+}
+
+/// One entry of core/camera_catalog.json (`/api/equipment/catalog`).
+struct EqCatalogCamera: Decodable, Hashable, Sendable, Identifiable {
+    let brand: String
+    let vendor: String
+    let model: String
+    let name: String
+    let sensor: String
+    let pixelUm: Double
+    let widthPx: Int
+    let heightPx: Int
+    let colour: String
+    let bitDepth: Int
+    var id: String { name }
+
+    var camera: EqCamera {
+        EqCamera(name: name, pixelUm: pixelUm, widthPx: widthPx, heightPx: heightPx, colour: colour, bitDepth: bitDepth,
+                 brand: brand, model: model)
+    }
+}
+
+struct EqCatalog: Decodable, Sendable { let brands: [String]; let cameras: [EqCatalogCamera] }
+
+extension EqCamera {
+    /// Exact values from a camera the app drives (its SDK).
+    init(connected c: CameraInfo) {
+        self.init(name: c.name, pixelUm: c.pixelUm, widthPx: c.maxWidth, heightPx: c.maxHeight, colour: c.bayer ?? "mono",
+                  bitDepth: min(max(c.bitDepth, 8), 16), brand: c.vendor.displayName, model: c.model)
+    }
+
+    /// Model names compared without spaces, case or a brand prefix ("ZWO ASI462MC" = "ASI462MC").
+    static func modelKey(_ s: String) -> String {
+        var k = s.lowercased().replacingOccurrences(of: " ", with: "")
+        for p in ["zwo", "playerone", "svbony", "altair", "touptek"] where k.hasPrefix(p) && k.count > p.count { k.removeFirst(p.count) }
+        return k
+    }
+
+    /// The connected camera of the same model, if its sensor values differ from these.
+    func differs(from cams: [CameraInfo]) -> String? {
+        guard let model, let c = cams.first(where: { !$0.simulated && Self.modelKey($0.model) == Self.modelKey(model) }) else { return nil }
+        var d: [String] = []
+        if abs(c.pixelUm - pixelUm) > 0.005 { d.append(String(format: "pixel %.2f µm", c.pixelUm)) }
+        if c.maxWidth != widthPx || c.maxHeight != heightPx { d.append("sensor \(c.maxWidth) × \(c.maxHeight)") }
+        return d.isEmpty ? nil : "The connected \(c.name) reports " + d.joined(separator: ", ")
+    }
 }
 
 struct EqSetup: Codable, Hashable, Sendable {
@@ -73,6 +122,7 @@ final class EquipmentStore {
     var active = ""
     var planets: EqPlanets?
     var error: String?
+    var catalog: EqCatalog?
 
     init(service: DerotService) { self.service = service }
 
@@ -93,6 +143,18 @@ final class EquipmentStore {
         state = s
         scopes = s.scopes; cameras = s.cameras; setups = s.setups; active = s.active
         error = nil
+    }
+
+    func loadCatalog() async {
+        if catalog == nil { catalog = try? await service.getJSON("api/equipment/catalog") }
+    }
+
+    /// Adds a camera (a unique name if taken); returns its index.
+    @discardableResult func addCamera(_ c: EqCamera) -> Int {
+        var c = c
+        c.name = unique(c.name, in: cameras.map(\.name))
+        cameras.append(c)
+        return cameras.count - 1
     }
 
     func loadPlanets() async {
@@ -127,7 +189,8 @@ final class EquipmentStore {
             "cameras": .array(cameras.map { .object([
                 "name": .string($0.name), "pixel_um": .number($0.pixelUm), "width_px": .number(Double($0.widthPx)),
                 "height_px": .number(Double($0.heightPx)), "colour": .string($0.colour),
-                "bit_depth": .number(Double($0.bitDepth))]) }),
+                "bit_depth": .number(Double($0.bitDepth)),
+                "brand": $0.brand.map { .string($0) } ?? .null, "model": $0.model.map { .string($0) } ?? .null]) }),
             "setups": .array(setups.map { .object([
                 "name": .string($0.name), "scope": .string($0.scope), "camera": .string($0.camera),
                 "barlow": .number($0.barlow), "adc": .bool($0.adc)]) }),
@@ -482,6 +545,7 @@ private struct ScopesPane: View {
 private struct CamerasPane: View {
     @Environment(AppModel.self) private var app
     @State private var sel: Int? = 0
+    @State private var picking = false
 
     var body: some View {
         @Bindable var eq = app.equipment
@@ -492,11 +556,21 @@ private struct CamerasPane: View {
                 }
                 .frame(width: 220)
                 HStack {
-                    Button {
-                        eq.cameras.append(EqCamera(name: eq.unique("New camera", in: eq.cameras.map(\.name)), pixelUm: 2.9,
-                                                   widthPx: 1920, heightPx: 1080, colour: "RGGB", bitDepth: 12))
-                        sel = eq.cameras.count - 1
+                    Menu {
+                        Button("From the catalog…") { picking = true }
+                        let connected = app.capture.cameras.filter { !$0.simulated }
+                        Section("Connected camera (exact values)") {
+                            ForEach(connected) { c in Button(c.name) { sel = eq.addCamera(EqCamera(connected: c)) } }
+                            if connected.isEmpty { Button("Find connected cameras") { Task { await app.capture.refresh() } } }
+                        }
+                        Divider()
+                        Button("Custom camera") {
+                            sel = eq.addCamera(EqCamera(name: "New camera", pixelUm: 2.9, widthPx: 1920, heightPx: 1080,
+                                                        colour: "RGGB", bitDepth: 12))
+                        }
                     } label: { Image(systemName: "plus") }
+                    .menuIndicator(.hidden).fixedSize()
+                    .help("Add a camera: pick a model from the catalog, take it from the connected camera, or type it in")
                     Button {
                         guard let i = sel, eq.cameras.indices.contains(i) else { return }
                         eq.cameras.remove(at: i); sel = 0
@@ -509,6 +583,20 @@ private struct CamerasPane: View {
             if let i = sel, eq.cameras.indices.contains(i) {
                 let c = eq.cameras[i]
                 Form {
+                    if let b = c.brand, let m = c.model {
+                        LabeledContent("Model") { Text("\(b) \(m)") }
+                    } else {
+                        LabeledContent("Model") { Text("Custom").foregroundStyle(.secondary) }
+                    }
+                    if let d = c.differs(from: app.capture.cameras) {
+                        Label(d, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.run)
+                        Button("Use the connected camera's values") {
+                            if let info = app.capture.cameras.first(where: { !$0.simulated && EqCamera.modelKey($0.model) == EqCamera.modelKey(c.model ?? "") }) {
+                                let x = EqCamera(connected: info)
+                                eq.cameras[i].pixelUm = x.pixelUm; eq.cameras[i].widthPx = x.widthPx; eq.cameras[i].heightPx = x.heightPx
+                            }
+                        }
+                    }
                     TextField("Name", text: Binding(get: { c.name }, set: { eq.renameCamera(i, to: $0) }))
                     TextField("Pixel size (µm)", value: $eq.cameras[i].pixelUm, format: .number)
                     TextField("Sensor width (px)", value: $eq.cameras[i].widthPx, format: .number)
@@ -524,5 +612,55 @@ private struct CamerasPane: View {
                 .formStyle(.grouped)
             }
         }
+        .sheet(isPresented: $picking) {
+            CameraCatalogPicker { picked in sel = eq.addCamera(picked.camera); picking = false } cancel: { picking = false }
+        }
+    }
+}
+
+/// Brand -> model picker over the camera catalog.
+struct CameraCatalogPicker: View {
+    @Environment(AppModel.self) private var app
+    let pick: (EqCatalogCamera) -> Void
+    let cancel: () -> Void
+    @State private var brand = "ZWO"
+    @State private var query = ""
+    @State private var chosen: EqCatalogCamera.ID?
+
+    var body: some View {
+        let cat = app.equipment.catalog
+        let q = query.lowercased().replacingOccurrences(of: " ", with: "")
+        let rows = (cat?.cameras ?? []).filter {
+            $0.brand == brand && (q.isEmpty || ($0.name + $0.sensor).lowercased().replacingOccurrences(of: " ", with: "").contains(q))
+        }
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Add a camera from the catalog").font(Theme.brand(17, .semibold))
+            HStack {
+                Picker("Brand", selection: $brand) { ForEach(cat?.brands ?? ["ZWO"], id: \.self) { Text($0).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden()
+                TextField("Search model or sensor", text: $query).textFieldStyle(.roundedBorder).frame(width: 200)
+            }
+            Table(rows, selection: $chosen) {
+                TableColumn("Model", value: \.name)
+                TableColumn("Sensor", value: \.sensor).width(90)
+                TableColumn("Pixel") { Text(String(format: "%.2f µm", $0.pixelUm)).monospacedDigit() }.width(70)
+                TableColumn("Sensor size") { Text("\($0.widthPx) × \($0.heightPx)").monospacedDigit() }.width(100)
+                TableColumn("Colour") { Text($0.colour == "mono" ? "Mono" : "Colour") }.width(60)
+            }
+            .contextMenu(forSelectionType: EqCatalogCamera.ID.self) { _ in } primaryAction: { ids in
+                if let id = ids.first, let c = rows.first(where: { $0.id == id }) { pick(c) }
+            }
+            Text("Sizes are nominal (makers report slightly different areas). With the camera plugged in, \"Connected camera\" gives exact values.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { cancel() }.keyboardShortcut(.cancelAction)
+                Button("Add") { if let c = rows.first(where: { $0.id == chosen }) { pick(c) } }
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).disabled(!rows.contains { $0.id == chosen })
+            }
+        }
+        .padding(20)
+        .frame(width: 640, height: 480)
+        .task { await app.equipment.loadCatalog() }
     }
 }
