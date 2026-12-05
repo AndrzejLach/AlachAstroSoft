@@ -41,6 +41,22 @@ struct CollOptions: Decodable, Hashable, Sendable {
 }
 struct CollSim: Decodable, Hashable, Sendable { let trueOffX: Double; let trueOffY: Double }
 
+/// What is adjusted and how (core/collimate/profiles.py).
+struct CollElement: Decodable, Hashable, Sendable {
+    let key: String; let title: String; let view: String; let diagram: String; let hardware: String
+    let eachTurn: String; let probeSixteenths: Int; let maxSixteenths: Int?; let pushPull: Bool; let locks: Bool
+    let note: String; let seenFrom: String
+}
+struct CollProfile: Decodable, Hashable, Sendable {
+    let kind: String; let title: String; let supported: Bool; let elements: [CollElement]; let before: [String]
+    let obstruction: Double?; let reason: String
+}
+/// The active setup's telescope, from `/api/collimate/profile`: ready, or why collimation cannot start.
+struct CollTelescope: Decodable, Hashable, Sendable {
+    let ready: Bool; let message: String; let setup: String?; let scope: String?; let kind: String?
+    let profile: CollProfile?; let obstruction: Double?
+}
+
 struct CollState: Decodable, Sendable {
     let started: Double
     let segments: [CollSegment]
@@ -62,6 +78,11 @@ struct CollState: Decodable, Sendable {
     let errors: [String]
     let log: String?
     let simulator: CollSim?
+    let profile: CollProfile?
+    let element: String?
+    let equipment: CollTelescope?
+
+    var adjusted: CollElement? { profile?.elements.first { $0.key == element } ?? profile?.elements.first }
 }
 
 /// Amber = clockwise (tighten), blue = counter-clockwise: direction is colour-coded, not only glyphs.
@@ -93,6 +114,8 @@ final class CollimateStore {
     var image: NSImage?
     var imageSize: CGSize = .zero
     var error: String?
+    /// One-line note (e.g. the setup changed and the session restarted for the new telescope).
+    var notice: String?
     var busy = false
     // manual turn entry
     var manualScrew = 0
@@ -116,7 +139,32 @@ final class CollimateStore {
     private var shownSeq = -1
     private var fitted = false
 
+    /// The active setup's telescope; collimation starts only when it is `ready`.
+    var telescope: CollTelescope?
+
     init(service: DerotService) { self.service = service }
+
+    func loadTelescope() async {
+        telescope = try? await service.getJSON("api/collimate/profile")
+    }
+
+    /// The active setup (or its telescope type) changed: a running session starts again for the new
+    /// telescope on the same source (the learned response belongs to the old screws); a setup that
+    /// cannot be collimated stops it, and the stage says why.
+    func setupChanged() async {
+        let before = telescope
+        await loadTelescope()
+        guard isOpen, before?.setup != telescope?.setup || before?.kind != telescope?.kind
+                || before?.obstruction != telescope?.obstruction else { return }
+        if telescope?.ready == true {
+            do {
+                state = try await service.postJSON("api/collimate/telescope", [:])
+                notice = "Setup changed to \(telescope?.setup ?? "?") (\(telescope?.profile?.title ?? "")): calibration starts again."
+            } catch { self.error = error.localizedDescription }
+        } else {
+            await close()
+        }
+    }
 
     var isOpen: Bool { state?.running == true }
     var donutRect: CGRect? {
@@ -154,6 +202,8 @@ final class CollimateStore {
 
     private func open(_ body: [String: JSONValue]) async {
         if body["source"]?.string != "stream" { await stopLive() }
+        await loadTelescope()
+        guard telescope?.ready == true else { return }   // the stage shows what to set up
         do {
             image = nil; shownSeq = -1; fitted = false
             state = try await service.postJSON("api/collimate/open", body)
@@ -166,6 +216,7 @@ final class CollimateStore {
         SimulatorWindow.close()
         poller?.cancel(); poller = nil
         _ = try? await service.postData("api/collimate/close", [:])
+        image = nil; shownSeq = -1; fitted = false
         await refresh()
     }
 
@@ -184,7 +235,7 @@ final class CollimateStore {
             let s: CollState = try await service.getJSON("api/collimate/state")
             state = s
             if let r = s.last { follow(r) }
-            if s.seq != shownSeq, s.seq > 0 {
+            if s.running, s.seq != shownSeq, s.seq > 0 {   // a stopped session shows the start screen
                 shownSeq = s.seq
                 let data = try await service.getData("api/collimate/frame")
                 if let img = NSImage(data: data) {
@@ -243,6 +294,8 @@ final class CollimateStore {
     /// Collimate from the camera itself: raw frames a few times a second, measured as data
     /// (no preview crop or display stretch), while the Capture tab can keep showing the preview.
     func startCamera(id: String? = nil) async {
+        await loadTelescope()
+        guard telescope?.ready == true else { return }
         guard let capture else { return }
         SimulatorWindow.close()
         await open(["source": .string("stream")])
@@ -268,6 +321,8 @@ final class CollimateStore {
 
     /// List windows to capture; asks for Screen Recording the first time.
     func chooseWindow() async {
+        await loadTelescope()
+        guard telescope?.ready == true else { return }
         if !ScreenAccess.granted { ScreenAccess.request() }
         do {
             let (list, byID) = try await capturableWindows()
@@ -374,11 +429,24 @@ struct CollimateView: View {
                 }
                 .overlay { if store.regionMode { RegionDragLayer() } }
                 .overlay {
-                    if store.state == nil || (store.image == nil && !store.isOpen) {
+                    if let t = store.telescope, !t.ready, !store.isOpen {
+                        ContentUnavailableView {
+                            Label(t.setup == nil ? "Set up your telescope" : "\(t.profile?.title ?? "This telescope") is not supported",
+                                  systemImage: t.setup == nil ? "scope" : "nosign")
+                        } description: {
+                            Text(t.message)
+                        } actions: {
+                            Button(t.setup == nil ? "Open Equipment settings" : "Change the telescope") {
+                                app.openSettings("scopes")
+                            }
+                            .buttonStyle(.glassProminent)
+                        }
+                    } else if !store.isOpen {
                         ContentUnavailableView {
                             Label("Collimate", systemImage: "scope")
                         } description: {
-                            Text("Read the camera directly, read ASICap's preview window live, watch the folder it saves snapshots to, or practise on the simulator. Defocus a bright star and centre it.")
+                            Text((store.telescope?.setup.map { "\($0): \(store.telescope?.profile?.title ?? ""), adjusting the \(store.telescope?.profile?.elements.first?.title.lowercased() ?? "mirror"). " } ?? "")
+                                 + "Read the camera directly, read ASICap's preview window live, watch the folder it saves snapshots to, or practise on the simulator. Defocus a bright star and centre it.")
                         } actions: {
                             HStack {
                                 Button("Camera") { Task { await store.startCamera() } }
@@ -411,7 +479,14 @@ struct CollimateView: View {
                                 .padding(.horizontal, 12).padding(.vertical, 6)
                                 .glassEffect(.regular.tint(Theme.run.opacity(0.3)), in: .capsule)
                         }
-                        if let r = store.state?.last, !r.ok {
+                        if let n = store.notice {
+                            Label(n, systemImage: "scope").font(.callout).lineLimit(2)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .glassEffect(.regular.tint(Theme.astro.opacity(0.25)), in: .capsule)
+                                .onTapGesture { store.notice = nil }
+                                .task(id: n) { try? await Task.sleep(for: .seconds(8)); if store.notice == n { store.notice = nil } }
+                        }
+                        if let r = store.state?.last, !r.ok, store.isOpen {
                             Label(r.error, systemImage: "eye.slash").font(.callout)
                                 .padding(.horizontal, 12).padding(.vertical, 6)
                                 .glassEffect(.regular.tint(Theme.run.opacity(0.3)), in: .capsule)
@@ -433,6 +508,9 @@ struct CollimateView: View {
         }
         .navigationTitle("Collimate")
         .navigationSubtitle(subtitle)
+        .task(id: app.equipment.revision) {
+            await store.setupChanged()
+        }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Button { Task { await store.startCamera() } } label: {
@@ -682,8 +760,28 @@ struct CollimateInspector: View {
                             .disabled(!store.isLive)
                     }
                 }
+                if let p = s.profile, let el = s.adjusted {
+                    Section("Telescope") {
+                        LabeledContent(s.equipment?.setup ?? "Setup") { Text(p.title) }
+                        if p.elements.count > 1 {
+                            Picker("Adjust", selection: Binding(get: { el.key }, set: { k in Task { await store.post("element", ["element": .string(k)]) } })) {
+                                ForEach(p.elements, id: \.key) { Text($0.title).tag($0.key) }
+                            }
+                            .help("Which mirror you collimate now (starts the calibration over)")
+                        } else {
+                            LabeledContent("Adjust") { Text(el.title) }
+                        }
+                        Text(el.hardware + ". " + el.eachTurn).font(.caption).foregroundStyle(.secondary)
+                        DisclosureGroup("Before you start") {
+                            ForEach(Array(p.before.enumerated()), id: \.offset) { i, b in
+                                Text("\(i + 1). \(b)").font(.caption).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
                 Section("Advice") {
-                    CellDiagram(advice: s.advice).frame(height: 190).frame(maxWidth: .infinity)
+                    CellDiagram(advice: s.advice, element: s.adjusted).frame(height: 190).frame(maxWidth: .infinity)
+                    if let el = s.adjusted, !el.note.isEmpty { Text(el.note).font(.caption).foregroundStyle(.secondary) }
                     if let a = s.advice {
                         ForEach(a.turns, id: \.screw) { ScrewRow(t: $0, collimated: a.collimated) }
                         Text(a.reason).font(.caption).foregroundStyle(.secondary)
@@ -692,7 +790,7 @@ struct CollimateInspector: View {
                         }
                         .buttonStyle(.glassProminent).tint(Theme.astro)
                         .disabled(a.collimated || store.busy)
-                        .help("Record the advised turns as made. Turn each screw as shown first; in push–pull pairs, back off the opposing screw before tightening.")
+                        .help("Record the advised turns as made (directions \(s.adjusted?.seenFrom ?? "seen from behind the telescope")). \(s.adjusted?.eachTurn ?? "")")
                     } else {
                         Text(s.guide.text).font(.callout)
                         if let p = s.guide.probe, let i = p.firstIndex(where: { $0 != 0 }) {
@@ -701,7 +799,7 @@ struct CollimateInspector: View {
                             }
                             .buttonStyle(.glassProminent).tint(TurnColor.clockwise)
                             .disabled(store.busy)
-                            .help("Turn the screw clockwise (seen from behind) first, then record it. Two probes (A, then B) teach the app your telescope: no camera angle or mirror count needed.")
+                            .help("Turn the screw clockwise (\(s.adjusted?.seenFrom ?? "seen from behind the telescope")) first, then record it. Two probes (A, then B) teach the app your telescope: no camera angle or mirror count needed.")
                         }
                     }
                 }
@@ -733,7 +831,7 @@ struct CollimateInspector: View {
                         Button("Start over") { Task { await store.post("reset") } }
                     }
                 }
-                .help("Any turn you made that the app did not suggest. + = clockwise seen from behind the telescope.")
+                .help("Any turn you made that the app did not suggest. Clockwise = \(s.adjusted?.seenFrom ?? "seen from behind the telescope").")
                 Section("Settings") {
                     Picker("Average", selection: Binding(get: { s.options.window }, set: { v in Task { await store.setOption("window", Double(v)) } })) {
                         ForEach([3, 5, 10, 20, 40], id: \.self) { Text("\($0) frames").tag($0) }
@@ -754,6 +852,15 @@ struct CollimateInspector: View {
                     }
                 }
             } else {
+                if let t = store.telescope, let p = t.profile, t.ready {
+                    Section("Telescope") {
+                        LabeledContent(t.setup ?? "Setup") { Text(p.title) }
+                        LabeledContent("Adjust") { Text(p.elements.map(\.title).joined(separator: " or ")) }
+                        ForEach(Array(p.before.enumerated()), id: \.offset) { i, b in
+                            Text("\(i + 1). \(b)").font(.caption).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
                 Section("How it works") {
                     Text("1. Defocus a bright star until the secondary's shadow shows clearly; centre it.\n2. Save snapshots from ASICap into the watched folder (or capture short AVIs).\n3. Record two probe turns (A, then B): the app learns your telescope.\n4. Make the advised turns; repeat until collimated.")
                         .font(.callout)
@@ -788,6 +895,7 @@ struct ScrewRow: View {
 /// advised turn of each (amber = clockwise, blue = counter-clockwise).
 struct CellDiagram: View {
     let advice: CollAdvice?
+    var element: CollElement? = nil
 
     var body: some View {
         Canvas { ctx, size in
@@ -816,9 +924,10 @@ struct CellDiagram: View {
                     ctx.draw(Text(t.label).font(.system(size: 10).monospacedDigit()).foregroundStyle(col), at: lbl)
                 }
             }
-            ctx.draw(Text("seen from behind").font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: c.x, y: size.height - 6))
+            ctx.draw(Text(element?.diagram ?? "Primary cell seen from behind").font(.caption2).foregroundStyle(.secondary),
+                     at: CGPoint(x: c.x, y: size.height - 6))
         }
-        .help("The mirror cell seen from behind the telescope. Mark your screws A (top), B, C going counter-clockwise; any labelling works if you keep it.")
+        .help("\(element?.diagram ?? "The mirror cell seen from behind the telescope"). Mark your screws A (top), B, C going counter-clockwise as you see them; any labelling works if you keep it.")
     }
 }
 

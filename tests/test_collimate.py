@@ -300,7 +300,7 @@ def test_session_log_saved(tmp_path: Path) -> None:
     _feed(sess, Rig(), 3)
     p = sess.save(tmp_path)
     d = json.loads(p.read_text())
-    assert p.parent.name == "collimation" and d["version"] == 1 and len(d["readings"]) == 3
+    assert p.parent.name == "collimation" and d["version"] == 2 and len(d["readings"]) == 3
 
 
 # --- sources --------------------------------------------------------------------------------------
@@ -341,10 +341,16 @@ def test_read_frames_png_and_fits(tmp_path: Path) -> None:
 
 
 @pytest.fixture
-def http() -> Any:
+def http(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The service with the example setup (8" Classical Cassegrain) saved: collimation needs one."""
     import threading
 
+    from derot.core.equipment import example_equipment, save_equipment
     from derot.service.server import make_server
+
+    monkeypatch.setenv("DEROT_SUPPORT_DIR", str(tmp_path / "support"))
+    (tmp_path / "support").mkdir()
+    save_equipment(example_equipment())
 
     srv = make_server(0, token="t")
     th = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -377,6 +383,45 @@ def _wait_for(call: Any, cond: Any, timeout: float = 20.0) -> dict[str, Any]:
         time.sleep(0.1)
         st = call("state")
     return st
+
+
+def test_service_needs_a_supported_setup(http: Any, tmp_path: Path) -> None:
+    import urllib.error
+
+    from derot.core.equipment import Equipment, example_equipment, save_equipment
+
+    prof = http("profile")
+    assert prof["ready"] and prof["kind"] == "classical-cassegrain" and prof["obstruction"] == 0.33
+    eq = example_equipment()
+    eq.scopes[0].kind = "refractor"
+    save_equipment(eq)
+    assert not http("profile")["ready"] and "not supported" in http("profile")["message"]
+    with pytest.raises(urllib.error.HTTPError) as e:
+        http("open", {"source": "simulator"})
+    assert e.value.code == 409
+    save_equipment(Equipment())
+    assert "Set up your telescope" in http("profile")["message"]
+    eq.scopes[0].kind = "schmidt-cassegrain"
+    save_equipment(eq)
+    st = http("open", {"source": "simulator", "seed": 2})
+    assert st["profile"]["kind"] == "schmidt-cassegrain" and st["element"] == "secondary"
+    assert st["options"]["probe_sixteenths"] == 1
+    eq.scopes[0].kind = "classical-cassegrain"
+    save_equipment(eq)
+    http("open", {"source": "simulator", "seed": 2})
+    st = http("element", {"element": "secondary"})
+    assert st["element"] == "secondary" and st["options"]["probe_sixteenths"] == 1
+    # the setup changes while running: a new session for the new telescope on the same source
+    eq.scopes[0].kind = "newtonian"
+    save_equipment(eq)
+    st = http("telescope", {})
+    assert st["running"] and st["source"] == "simulator"
+    assert st["profile"]["kind"] == "newtonian" and st["element"] == "primary"
+    assert st["options"]["probe_sixteenths"] == 2 and len(st["segments"]) == 1
+    eq.scopes[0].kind = "refractor"
+    save_equipment(eq)
+    st = http("telescope", {})
+    assert not st["running"] and st["source"] == "" and not st["equipment"]["ready"]
 
 
 def test_service_simulator_loop(http: Any) -> None:

@@ -1,8 +1,11 @@
 """Service endpoints of the Collimate tab (Phase 7a). One collimation session at a time, fed by a
 watched folder (snapshots from ASICap / FireCapture) or by the simulator (practice + self-test).
 
+    GET  /api/collimate/profile  ?folder=: the telescope profile from the active setup (or why
+                                 collimation cannot start: no equipment, refractor, type "other")
     POST /api/collimate/open     {source: folder|simulator, folder?, include_existing?, seed?,
-                                  options?}
+                                  options?, element?}  (409 without a usable setup)
+    POST /api/collimate/element  {element: primary|secondary}: adjust the other part (starts over)
     POST /api/collimate/close
     GET  /api/collimate/state    session state + source info (poll it)
     GET  /api/collimate/frame    PNG of the newest frame (full frame, stretched)
@@ -34,6 +37,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from derot.core.collimate.measure import MeasureOptions, Reading, luma, measure
+from derot.core.collimate.profiles import NO_SETUP, Profile, profile_for
 from derot.core.collimate.session import CollimationSession, SessionOptions
 from derot.core.collimate.sources import FolderWatcher, read_frames
 from derot.core.collimate.synth import Rig, random_rig
@@ -67,26 +71,30 @@ class Controller:
         self._live = False  # a pushed (stream) source is open
         self._pushed = 0
         self._recorded = 0
+        self.equipment: dict[str, Any] | None = None
 
     # --- lifecycle ----------------------------------------------------------------------------
 
     def open(self, body: dict[str, Any]) -> dict[str, Any]:
         self.close()
         src = str(body.get("source", "folder"))
-        opts = _options(SessionOptions(), body.get("options") or {})
-        if src != "simulator":  # the simulator's scope is not the owner's
-            from derot.core.equipment import session_optics
-
-            folder = Path(str(body["folder"])).expanduser() if body.get("folder") else None
-            o = session_optics(folder)
-            opts.expected_obstruction = o.scope.obstruction if o else None
+        folder = Path(str(body["folder"])).expanduser() if body.get("folder") else None
+        info = telescope(folder)
+        if not info["ready"]:
+            raise ApiError(409, str(info["message"]))
+        prof = profile_for(str(info["kind"]))
+        element = prof.element(body.get("element"))
+        opts = SessionOptions(probe_sixteenths=element.probe_sixteenths)
+        opts = _options(opts, body.get("options") or {})
+        opts.expected_obstruction = info["obstruction"]
         with self.lock:
-            self.session = CollimationSession(opts)
+            self.equipment = info
+            self.session = CollimationSession(opts, profile=prof, element=element.key)
             self.seq, self.frame, self.frame_name, self.files, self.errors = 0, None, "", 0, []
             self.log, self._saved = None, 0.0
             if src == "simulator":
                 self.source, self.folder = "simulator", None
-                self.rig = random_rig(int(body.get("seed", 1)))
+                self.rig = _rig(int(body.get("seed", 1)), info)
                 target = self._simulate
                 watcher = None
             elif src == "folder":
@@ -101,7 +109,7 @@ class Controller:
             elif src == "stream":
                 self.source, self.folder = "stream", None
                 sim = body.get("simulate")
-                self.rig = random_rig(int(sim)) if sim is not None else None
+                self.rig = _rig(int(sim), info) if sim is not None else None
                 d = Path(str(body.get("folder") or "")).expanduser() if body.get("folder") else None
                 if d is not None and d.is_dir():
                     self.folder = d  # where the session log goes
@@ -256,11 +264,40 @@ class Controller:
             self._save(force=True)
         return self.state()
 
-    def reset(self) -> dict[str, Any]:
+    def reset(self, element: str | None = None) -> dict[str, Any]:
         with self.lock:
             self._save(force=True)
-            self.session = CollimationSession(self.session.opts)
+            old = self.session
+            el = old.profile.element(element or old.element.key)
+            if el.key != old.element.key:
+                old.opts.probe_sixteenths = el.probe_sixteenths
+            self.session = CollimationSession(old.opts, profile=old.profile, element=el.key)
             self.log = None
+        return self.state()
+
+    def retarget(self) -> dict[str, Any]:
+        """The active setup changed: start a new session for its telescope on the running source
+        (a learned response belongs to the old screws), or stop when it cannot be collimated."""
+        if not self.source:
+            return self.state()
+        info = telescope(self.folder)
+        if not info["ready"]:
+            self.close()
+            with self.lock:
+                self.equipment = info
+            return self.state()
+        prof = profile_for(str(info["kind"]))
+        element = prof.element()
+        with self.lock:
+            self._save(force=True)
+            opts = self.session.opts
+            opts.probe_sixteenths = element.probe_sixteenths
+            opts.expected_obstruction = info["obstruction"]
+            self.equipment = info
+            self.session = CollimationSession(opts, profile=prof, element=element.key)
+            self.log, self._saved = None, 0.0
+            if self.rig is not None and info.get("obstruction"):
+                self.rig.spec.obstruction = float(info["obstruction"])
         return self.state()
 
     def options(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -272,6 +309,7 @@ class Controller:
         with self.lock:
             st = self.session.state()
             st.update(
+                equipment=self.equipment,
                 source=self.source, folder=str(self.folder) if self.folder else None,
                 running=self._live or (self._thread is not None and self._thread.is_alive()),
                 seq=self.seq, frame_name=self.frame_name, files=self.files, errors=self.errors,
@@ -314,10 +352,41 @@ def _options(o: SessionOptions, d: dict[str, Any]) -> SessionOptions:
 CTRL = Controller()
 
 
+def telescope(folder: Path | None = None) -> dict[str, Any]:
+    """The collimation profile of the night's (or the active) setup; ``ready`` False with the
+    reason when there is no setup or the telescope type is not supported."""
+    from derot.core.equipment import session_optics
+
+    o = session_optics(folder)
+    if o is None:
+        return {"ready": False, "message": NO_SETUP, "setup": None, "kind": None,
+                "profile": None, "obstruction": None}  # fmt: skip
+    prof: Profile = profile_for(o.scope.kind)
+    return {
+        "ready": prof.supported,
+        "message": "" if prof.supported else prof.reason,
+        "setup": o.setup,
+        "scope": o.scope.name,
+        "kind": o.scope.kind,
+        "profile": prof.to_json(),
+        "obstruction": o.scope.obstruction or prof.obstruction,
+    }
+
+
+def _rig(seed: int, info: dict[str, Any]) -> Rig:
+    """A hidden practice telescope with the setup's obstruction."""
+    rig = random_rig(seed)
+    if info.get("obstruction"):
+        rig.spec.obstruction = float(info["obstruction"])
+    return rig
+
+
 def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> Any:
     if not path.startswith("/api/collimate"):
         return None
     c = CTRL
+    if method == "GET" and path == "/api/collimate/profile":
+        return telescope(Path(q["folder"]).expanduser() if q.get("folder") else None)
     if method == "GET" and path == "/api/collimate/state":
         return c.state()
     if method == "GET" and path == "/api/collimate/frame":
@@ -336,6 +405,10 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return c.undo()
     if path == "/api/collimate/reset":
         return c.reset()
+    if path == "/api/collimate/element":
+        return c.reset(str(body.get("element", "")) or None)
+    if path == "/api/collimate/telescope":
+        return CTRL.retarget()
     if path == "/api/collimate/options":
         return c.options(body)
     if path == "/api/collimate/push":

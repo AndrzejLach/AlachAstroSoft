@@ -73,6 +73,33 @@ extension TabTests {
         eq.revert()
         check(!eq.dirty && (eq.state?.saved ?? false) == saved, "equipment: revert, nothing written")
         eq.error = nil
+        await cameraCatalog(eq)
+    }
+
+    /// Settings -> Cameras: add from the catalog or from a connected camera (exact SDK values); a saved camera
+    /// whose connected twin reports other values is flagged. Nothing is saved.
+    static func cameraCatalog(_ eq: EquipmentStore) async {
+        await eq.loadCatalog()
+        let cat = eq.catalog
+        check((cat?.cameras.count ?? 0) >= 50 && cat?.brands == ["ZWO", "Player One", "QHY", "SVBONY", "Altair"],
+              "equipment: camera catalog (\(cat?.cameras.count ?? 0) cameras, \(cat?.brands.joined(separator: ", ") ?? "none"))")
+        if let pick = cat?.cameras.first(where: { $0.name == "ZWO ASI585MC" }) {
+            let i = eq.addCamera(pick.camera)
+            let c = eq.cameras[i]
+            check(c.brand == "ZWO" && c.model == "ASI585MC" && c.pixelUm == 2.9 && c.widthPx == 3840 && eq.dirty,
+                  "equipment: camera added from the catalog (\(c.name), \(c.pixelUm) µm, \(c.widthPx) × \(c.heightPx))")
+        } else { check(false, "equipment: ZWO ASI585MC in the catalog") }
+        let sim = SimCamera(scene: .planet).info
+        let fromSDK = EqCamera(connected: sim)
+        check(fromSDK.pixelUm == sim.pixelUm && fromSDK.widthPx == sim.maxWidth && fromSDK.colour == "RGGB" && fromSDK.model == "ASI462MC",
+              "equipment: camera taken from the connected camera's SDK values (\(fromSDK.name))")
+        let plugged = CameraInfo(id: "zwo:9", vendor: .zwo, model: "ASI462MC", name: "ZWO ASI462MC", maxWidth: 1944, maxHeight: 1096,
+                                 bayer: "RGGB", pixelUm: 2.9, bitDepth: 12, bins: [1], usb3: true, raw16: true)
+        let saved = EqCamera(name: "My 462", pixelUm: 2.9, widthPx: 1936, heightPx: 1096, colour: "RGGB", bitDepth: 12, brand: "ZWO", model: "ZWO ASI462MC")
+        var same = saved; same.widthPx = 1944
+        check(saved.differs(from: [plugged])?.contains("1944") == true && same.differs(from: [plugged]) == nil,
+              "equipment: a saved camera that differs from the connected one is flagged (\(saved.differs(from: [plugged]) ?? "no note"))")
+        eq.revert()
     }
 
     static func night(_ app: AppModel, _ folder: String) async {
@@ -277,7 +304,14 @@ extension TabTests {
     /// Collimate tab on the simulator (hidden random rig): probes -> calibration -> advice -> collimated.
     static func collimate(_ app: AppModel, _ folder: String) async {
         let c = app.collimate
+        await c.loadTelescope()
+        check(c.telescope?.ready == true && c.telescope?.kind == "classical-cassegrain" && c.telescope?.setup != nil,
+              "collimate: profile from the active setup (\(c.telescope?.setup ?? "none"): \(c.telescope?.profile?.title ?? c.telescope?.message ?? ""))")
         await c.openSimulator(seed: 4)
+        await SelfTest.waitFor(20) { c.state?.guide.phase == "probe-a" }
+        check(c.state?.profile?.kind == "classical-cassegrain" && c.state?.adjusted?.key == "primary" && c.state?.adjusted?.view == "behind"
+              && c.state?.guide.text.contains("seen from behind") == true,
+              "collimate: Classical Cassegrain primary, turns seen from behind (\(c.state?.adjusted?.diagram ?? "none"))")
         await SelfTest.waitFor(30) { c.state?.guide.phase == "probe-a" && c.image != nil }
         check(c.state?.guide.phase == "probe-a" && c.image != nil && c.state?.last?.ok == true,
               "collimate: simulator frames measured, asks for probe A (\(c.state?.guide.phase ?? "none"))")
@@ -310,6 +344,45 @@ extension TabTests {
         app.nightVision = false
         await c.close()
         check(c.state?.running == false, "collimate: stopped")
+        await collimateProfiles(app)
+    }
+
+    /// The Collimate tab follows the setup's telescope type: an SCT adjusts its secondary seen from the front
+    /// in 1/16-turn probes; a refractor is refused with the reason. The scope type is restored afterwards.
+    static func collimateProfiles(_ app: AppModel) async {
+        let eq = app.equipment, c = app.collimate
+        await eq.load()
+        guard let setup = eq.setups.first(where: { $0.name == eq.active }), let si = eq.scopes.firstIndex(where: { $0.name == setup.scope }) else {
+            check(false, "collimate profiles: an active setup"); return
+        }
+        let kind = eq.scopes[si].kind
+        defer { Task { @MainActor in eq.scopes[si].kind = kind; await eq.save(); await c.loadTelescope() } }
+        eq.scopes[si].kind = "schmidt-cassegrain"
+        await eq.save()
+        await c.openSimulator(seed: 7)
+        await SelfTest.waitFor(20) { c.state?.guide.phase == "probe-a" }
+        check(c.state?.profile?.kind == "schmidt-cassegrain" && c.state?.adjusted?.key == "secondary" && c.state?.adjusted?.view == "front"
+              && c.state?.options.probeSixteenths == 1 && c.state?.guide.text.contains("seen from the front") == true,
+              "collimate: Schmidt-Cassegrain secondary, seen from the front, 1/16-turn probe (\(c.state?.guide.text ?? "none"))")
+        // the setup changes while the simulator runs: the session follows (the view calls setupChanged)
+        eq.scopes[si].kind = "newtonian"
+        await eq.save()
+        await c.setupChanged()
+        check(c.isOpen && c.state?.profile?.kind == "newtonian" && c.state?.adjusted?.key == "primary"
+              && c.state?.segments.count == 1 && c.notice?.contains("Newtonian") == true,
+              "collimate: setup changed while running -> Newtonian session on the same source (\(c.notice ?? "no note"))")
+        eq.scopes[si].kind = "refractor"
+        await eq.save()
+        await c.setupChanged()
+        check(!c.isOpen && c.image == nil && c.telescope?.ready == false,
+              "collimate: setup changed to a refractor while running -> stopped, stage shows why")
+        await c.openSimulator(seed: 7)
+        check(c.telescope?.ready == false && c.telescope?.message.contains("not supported") == true && c.state?.running != true,
+              "collimate: refractor refused with the reason (\(c.telescope?.message.prefix(60) ?? "none"))")
+        eq.scopes[si].kind = kind
+        await eq.save()
+        await c.loadTelescope()
+        check(c.telescope?.ready == true && c.telescope?.kind == kind, "collimate: telescope type restored (\(kind))")
     }
 }
 

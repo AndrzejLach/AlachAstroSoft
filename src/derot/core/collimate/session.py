@@ -19,9 +19,10 @@ from numpy.typing import NDArray
 
 from derot.core.collimate.calibrate import SCREWS, Response, Step, fit_response, spread
 from derot.core.collimate.measure import Reading
-from derot.core.collimate.solve import Advice, advise, fraction_text
+from derot.core.collimate.profiles import Element, Profile, profile_for
+from derot.core.collimate.solve import DEADBAND, Advice, ScrewTurn, advise, fraction_text
 
-SESSION_VERSION = 1
+SESSION_VERSION = 2  # 2: telescope profile + adjusted element
 
 
 @dataclass
@@ -103,8 +104,16 @@ class SessionOptions:
 
 
 class CollimationSession:
-    def __init__(self, opts: SessionOptions | None = None, started: float | None = None) -> None:
+    def __init__(
+        self,
+        opts: SessionOptions | None = None,
+        started: float | None = None,
+        profile: Profile | None = None,
+        element: str | None = None,
+    ) -> None:
         self.opts = opts or SessionOptions()
+        self.profile = profile or profile_for("classical-cassegrain")
+        self.element: Element = self.profile.element(element)
         t = time.time() if started is None else started
         self.started = t
         self.segments: list[Segment] = [Segment(np.zeros(3), "start", t)]
@@ -204,10 +213,11 @@ class CollimationSession:
         steps = self.steps()
         probe = self.opts.probe_sixteenths
         frac = fraction_text(probe)
+        cw = f"clockwise ({self.element.seen_from})"
         if not steps:
             return {
                 "phase": "probe-a",
-                "text": f"Turn screw A {frac} turn clockwise, then record it.",
+                "text": f"Turn screw A {frac} turn {cw}, then record it.",
                 "probe": [probe / 16, 0, 0],
             }
         last = steps[-1]
@@ -221,7 +231,7 @@ class CollimationSession:
             return {
                 "phase": "probe-a" if len(steps) == 1 else "probe-b",
                 "text": f"That turn barely moved the shadow: turn {moved} another {frac} "
-                "clockwise, then record it.",
+                f"{cw}, then record it.",
                 "probe": p,
             }
         if spread(steps) < 0.3:
@@ -230,7 +240,7 @@ class CollimationSession:
             p[SCREWS.index(nxt)] = probe / 16
             return {
                 "phase": "probe-b",
-                "text": f"Turn screw {nxt} {frac} turn clockwise, then record it.",
+                "text": f"Turn screw {nxt} {frac} turn {cw}, then record it.",
                 "probe": p,
             }
         return {"phase": "wait", "text": "Fitting the response…"}
@@ -240,7 +250,7 @@ class CollimationSession:
         if resp is None or cur is None or cur.n < self.opts.min_readings:
             return None
         se = cur.se if math.isfinite(cur.se) else 0.0
-        return advise(cur.offset, resp, se, self.opts.tolerance)
+        return limit(advise(cur.offset, resp, se, self.opts.tolerance), self.element)
 
     def warnings(self) -> list[str]:
         out: list[str] = []
@@ -288,6 +298,8 @@ class CollimationSession:
             "total_turns": [round(float(t), 5) for t in self.total_turns()],
             "history": self.history[-600:],
             "options": self.opts.__dict__,
+            "profile": self.profile.to_json(),
+            "element": self.element.key,
         }
 
     # --- log --------------------------------------------------------------------------------
@@ -310,3 +322,21 @@ class CollimationSession:
         tmp.write_text(json.dumps(self.log_json(), indent=1))
         tmp.replace(p)
         return p
+
+
+def limit(a: Advice, el: Element) -> Advice:
+    """Scale the advised turns down to the element's largest safe step (an SCT secondary: 1/8 turn);
+    the rest follows after the next reading."""
+    cap = el.max_sixteenths
+    if a.collimated or cap is None or not a.turns:
+        return a
+    big = max(abs(t.turns) for t in a.turns)
+    if big * 16 <= cap + 0.5:
+        return a
+    k = cap / 16 / big
+    turns = [
+        ScrewTurn(t.screw, t.turns * k, round(t.turns * k * 16), t.degrees * k,
+                  first=t.first and abs(t.turns * k) >= DEADBAND)
+        for t in a.turns
+    ]  # fmt: skip
+    return Advice(turns, False, a.reason + f" In steps of at most {fraction_text(cap)} turn.")

@@ -6,7 +6,8 @@ can check the data against it.
 ## Model (`core/equipment.py`)
 
 - **Scope**: name, type, aperture mm, focal length mm, central obstruction (optional, ratio).
-- **Camera**: name, pixel um, sensor px, colour (Bayer pattern) or mono, bit depth.
+- **Camera**: name, pixel um, sensor px, colour (Bayer pattern) or mono, bit depth; brand + model when
+  it came from the catalog (empty = custom camera).
 - **Setup**: scope + camera + barlow (nominal factor, 0 = none) + ADC yes/no. Several setups, one
   active. A night folder can pin a setup, or change its barlow / ADC, in `derot.toml [equipment]`.
 - Stored in `<Application Support>/AlachAstroSoft/equipment.toml`. Until it is saved, the owner's
@@ -36,3 +37,18 @@ be debayered into false colour; captures keep taking the pattern from the log, S
 
 Settings (Cmd-,) -> Setups / Scopes / Cameras; setup menu next to the tab picker in every tab;
 `derot equipment list|show|use|set`; `/api/equipment` (GET, POST, /active, /planets).
+
+## Camera catalog (2026-12-05)
+
+`core/camera_catalog.json` (+ `camera_catalog.py`): the planetary cameras of the supported brands
+(ZWO, Player One, QHY, SVBONY, Altair; 56 models), with sensor, pixel size, sensor px, colour and bit
+depth from the makers' spec pages (checked 2026-12-05). Nominal values: a connected camera's SDK
+values win. Settings -> Cameras -> "+" offers three ways:
+
+- **From the catalog**: brand chips, search, double-click or Add; fills every field (still editable).
+- **Connected camera (exact values)**: from the camera the Capture tab sees now (simulator excluded).
+- **Custom camera**: empty form, as before.
+
+A saved camera whose connected twin (same model, spaces/case/brand prefix ignored) reports another
+pixel size or sensor size shows a note and "Use the connected camera's values".
+CLI: `derot equipment cameras [brand] [--find X]`; service: `GET /api/equipment/catalog?brand=&q=`.
