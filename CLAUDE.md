@@ -222,6 +222,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   check, collimation obstruction check, SER header; Settings pane + setup menu (docs/design/equipment.md, docs/validation/equipment.md)
 - [x] ADC setup helper (2026-12-04): live R-B meter from the camera, baseline -> rotate -> open/close advice, prediction
   from the site, lever log; simulated ADC set up to < 1 px in the self-test (docs/design/adc.md, docs/validation/phase-8.md)
+- [ ] Phase 9 — Cameras beyond ZWO (ToupTek family incl. Altair, Player One, QHY, SVBONY; no DSLRs): design docs/design/cameras.md
+  - [x] 9a (2026-12-05): vendor-neutral CamControl / CameraInfo / CameraError, CameraDriver + CameraRegistry (ZWO, simulator),
+    settings and presets per vendor + model, camera contract checks in the self-test
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -441,3 +444,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   LICENSE = the standard text; pyproject `license = "MPL-2.0"`. Every build writes Contents/Resources/licenses/
   (LICENSE-AlachAstroSoft.txt + THIRD-PARTY-NOTICES.txt from scripts/third_party_notices.py over the build env + ZWO,
   libusb) and the About box copyright line.
+- 2026-12-05: Phase 9 (owner): cameras from ToupTek (+ Altair, Omegon, OGMA, StarShootG, Mallincam, nncam: one driver, symbol
+  prefix per brand), Player One, QHY, SVBONY in that order; no DSLR/mirrorless. Vendor SDKs are bundled in the app (arm64 slices,
+  ~80 MB; offline at the telescope, no quarantined downloads), pinned from indi-3rdparty like ZWO's, each only after its licence is
+  read. Colleagues test the real cameras. Capture settings and per-target presets are stored per vendor + model
+  (`captureSettings.<vendor>/<model>`); ZWO and the simulator start from the pre-9a keys, other vendors from defaults.

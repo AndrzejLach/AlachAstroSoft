@@ -3,6 +3,15 @@ import Foundation
 /// A camera without hardware: a banded planet (or a defocused star for Collimate) on the
 /// owner's sensor, with seeing (jitter + varying blur), drift, shot/read noise, exposure, gain,
 /// Bayer mosaic and a frame rate limited like USB. Used by the self-test and to practise.
+/// The simulated cameras as a driver: always available, listed after the real ones.
+struct SimDriver: CameraDriver {
+    var vendor: CameraVendor { .simulator }
+    func load() -> String? { nil }
+    var sdkVersion: String { "" }
+    func cameras() -> [CameraInfo] { [SimCamera(scene: .planet).info, SimCamera(scene: .donut).info] }
+    func device(_ info: CameraInfo) -> CameraDevice { SimCamera(scene: info.id.hasSuffix("donut") ? .donut : .planet) }
+}
+
 final class SimCamera: CameraDevice, @unchecked Sendable {
     enum Scene: String, Sendable { case planet, donut }
 
@@ -25,9 +34,10 @@ final class SimCamera: CameraDevice, @unchecked Sendable {
 
     init(scene: Scene = .planet) {
         self.scene = scene
-        info = CameraInfo(id: "sim:\(scene.rawValue)", name: scene == .planet ? "Simulated ASI462MC (planet)" : "Simulated ASI462MC (star)",
+        info = CameraInfo(id: "sim:\(scene.rawValue)", vendor: .simulator, model: "ASI462MC",
+                          name: scene == .planet ? "Simulated ASI462MC (planet)" : "Simulated ASI462MC (star)",
                           maxWidth: 1936, maxHeight: 1096, bayer: "RGGB", pixelUm: 2.9, bitDepth: 12, bins: [1, 2],
-                          usb3: true, raw16: true, simulated: true)
+                          usb3: true, raw16: true)
     }
 
     func open() throws -> [CamControl: ControlRange] {
