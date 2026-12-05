@@ -411,6 +411,17 @@ def test_service_needs_a_supported_setup(http: Any, tmp_path: Path) -> None:
     http("open", {"source": "simulator", "seed": 2})
     st = http("element", {"element": "secondary"})
     assert st["element"] == "secondary" and st["options"]["probe_sixteenths"] == 1
+    # the setup changes while running: a new session for the new telescope on the same source
+    eq.scopes[0].kind = "newtonian"
+    save_equipment(eq)
+    st = http("telescope", {})
+    assert st["running"] and st["source"] == "simulator"
+    assert st["profile"]["kind"] == "newtonian" and st["element"] == "primary"
+    assert st["options"]["probe_sixteenths"] == 2 and len(st["segments"]) == 1
+    eq.scopes[0].kind = "refractor"
+    save_equipment(eq)
+    st = http("telescope", {})
+    assert not st["running"] and st["source"] == "" and not st["equipment"]["ready"]
 
 
 def test_service_simulator_loop(http: Any) -> None:

@@ -85,6 +85,10 @@ turns are seen from, the probe size, the largest advised turn and the checklist:
 No setup -> the stage asks to set one up (button to Settings -> Scopes); a refractor or "other" ->
 the reason and the same button. The expected obstruction comes from the scope, else the type's
 typical value. Session log version 2 records the profile and element.
+Changing the setup (setup menu or Settings) while a source runs starts a new session for the new
+telescope on the same source (`POST /api/collimate/telescope`; the old session's log is saved, the
+calibration starts again); a setup that cannot be collimated stops it. A stopped session always
+shows the start screen again (camera, live window, folder, simulator).
 
 ## Service
 

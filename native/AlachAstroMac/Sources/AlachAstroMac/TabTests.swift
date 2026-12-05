@@ -364,9 +364,18 @@ extension TabTests {
         check(c.state?.profile?.kind == "schmidt-cassegrain" && c.state?.adjusted?.key == "secondary" && c.state?.adjusted?.view == "front"
               && c.state?.options.probeSixteenths == 1 && c.state?.guide.text.contains("seen from the front") == true,
               "collimate: Schmidt-Cassegrain secondary, seen from the front, 1/16-turn probe (\(c.state?.guide.text ?? "none"))")
-        await c.close()
+        // the setup changes while the simulator runs: the session follows (the view calls setupChanged)
+        eq.scopes[si].kind = "newtonian"
+        await eq.save()
+        await c.setupChanged()
+        check(c.isOpen && c.state?.profile?.kind == "newtonian" && c.state?.adjusted?.key == "primary"
+              && c.state?.segments.count == 1 && c.notice?.contains("Newtonian") == true,
+              "collimate: setup changed while running -> Newtonian session on the same source (\(c.notice ?? "no note"))")
         eq.scopes[si].kind = "refractor"
         await eq.save()
+        await c.setupChanged()
+        check(!c.isOpen && c.image == nil && c.telescope?.ready == false,
+              "collimate: setup changed to a refractor while running -> stopped, stage shows why")
         await c.openSimulator(seed: 7)
         check(c.telescope?.ready == false && c.telescope?.message.contains("not supported") == true && c.state?.running != true,
               "collimate: refractor refused with the reason (\(c.telescope?.message.prefix(60) ?? "none"))")

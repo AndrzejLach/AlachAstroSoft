@@ -86,7 +86,7 @@ env -i HOME="$CLEAN" PATH=/usr/bin:/bin DEROT_SELFTEST=1 DEROT_TOUPTEK_FAKE="$CL
   DEROT_PLAYERONE_FAKE="$CLEAN/libfakeplayerone.dylib" DEROT_QHY_FAKE="$CLEAN/libfakeqhy.dylib" \
   DEROT_SVBONY_FAKE="$CLEAN/libfakesvbony.dylib" \
   "$APP/Contents/MacOS/AlachAstroSoft" "$SESSION" | tee "$LOG"
-if grep -q "^FAIL" "$LOG" || ! grep -q "^PASS" "$LOG"; then
+if grep -q "^FAIL" "$LOG" || ! grep -q "^PASS" "$LOG" || ! grep -q "^SELFTEST OK" "$LOG"; then
   echo "SELFTEST FAILED (see $LOG)"; exit 1
 fi
 echo "SELFTEST OK ($(grep -c '^PASS' "$LOG") checks)"

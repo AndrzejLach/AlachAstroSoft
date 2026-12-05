@@ -123,6 +123,8 @@ final class EquipmentStore {
     var planets: EqPlanets?
     var error: String?
     var catalog: EqCatalog?
+    /// Bumped whenever the saved equipment (or the active setup) is read back from the service.
+    var revision = 0
 
     init(service: DerotService) { self.service = service }
 
@@ -143,6 +145,7 @@ final class EquipmentStore {
         state = s
         scopes = s.scopes; cameras = s.cameras; setups = s.setups; active = s.active
         error = nil
+        revision += 1
     }
 
     func loadCatalog() async {

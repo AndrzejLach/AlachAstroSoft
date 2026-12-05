@@ -114,6 +114,8 @@ final class CollimateStore {
     var image: NSImage?
     var imageSize: CGSize = .zero
     var error: String?
+    /// One-line note (e.g. the setup changed and the session restarted for the new telescope).
+    var notice: String?
     var busy = false
     // manual turn entry
     var manualScrew = 0
@@ -144,6 +146,24 @@ final class CollimateStore {
 
     func loadTelescope() async {
         telescope = try? await service.getJSON("api/collimate/profile")
+    }
+
+    /// The active setup (or its telescope type) changed: a running session starts again for the new
+    /// telescope on the same source (the learned response belongs to the old screws); a setup that
+    /// cannot be collimated stops it, and the stage says why.
+    func setupChanged() async {
+        let before = telescope
+        await loadTelescope()
+        guard isOpen, before?.setup != telescope?.setup || before?.kind != telescope?.kind
+                || before?.obstruction != telescope?.obstruction else { return }
+        if telescope?.ready == true {
+            do {
+                state = try await service.postJSON("api/collimate/telescope", [:])
+                notice = "Setup changed to \(telescope?.setup ?? "?") (\(telescope?.profile?.title ?? "")): calibration starts again."
+            } catch { self.error = error.localizedDescription }
+        } else {
+            await close()
+        }
     }
 
     var isOpen: Bool { state?.running == true }
@@ -196,6 +216,7 @@ final class CollimateStore {
         SimulatorWindow.close()
         poller?.cancel(); poller = nil
         _ = try? await service.postData("api/collimate/close", [:])
+        image = nil; shownSeq = -1; fitted = false
         await refresh()
     }
 
@@ -214,7 +235,7 @@ final class CollimateStore {
             let s: CollState = try await service.getJSON("api/collimate/state")
             state = s
             if let r = s.last { follow(r) }
-            if s.seq != shownSeq, s.seq > 0 {
+            if s.running, s.seq != shownSeq, s.seq > 0 {   // a stopped session shows the start screen
                 shownSeq = s.seq
                 let data = try await service.getData("api/collimate/frame")
                 if let img = NSImage(data: data) {
@@ -420,7 +441,7 @@ struct CollimateView: View {
                             }
                             .buttonStyle(.glassProminent)
                         }
-                    } else if store.state == nil || (store.image == nil && !store.isOpen) {
+                    } else if !store.isOpen {
                         ContentUnavailableView {
                             Label("Collimate", systemImage: "scope")
                         } description: {
@@ -458,7 +479,14 @@ struct CollimateView: View {
                                 .padding(.horizontal, 12).padding(.vertical, 6)
                                 .glassEffect(.regular.tint(Theme.run.opacity(0.3)), in: .capsule)
                         }
-                        if let r = store.state?.last, !r.ok {
+                        if let n = store.notice {
+                            Label(n, systemImage: "scope").font(.callout).lineLimit(2)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .glassEffect(.regular.tint(Theme.astro.opacity(0.25)), in: .capsule)
+                                .onTapGesture { store.notice = nil }
+                                .task(id: n) { try? await Task.sleep(for: .seconds(8)); if store.notice == n { store.notice = nil } }
+                        }
+                        if let r = store.state?.last, !r.ok, store.isOpen {
                             Label(r.error, systemImage: "eye.slash").font(.callout)
                                 .padding(.horizontal, 12).padding(.vertical, 6)
                                 .glassEffect(.regular.tint(Theme.run.opacity(0.3)), in: .capsule)
@@ -480,8 +508,8 @@ struct CollimateView: View {
         }
         .navigationTitle("Collimate")
         .navigationSubtitle(subtitle)
-        .task(id: app.equipment.active + "\(app.equipment.state?.saved ?? false)" + (app.equipment.scopes.map(\.kind).joined())) {
-            await store.loadTelescope()
+        .task(id: app.equipment.revision) {
+            await store.setupChanged()
         }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {

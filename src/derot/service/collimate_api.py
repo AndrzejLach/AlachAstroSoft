@@ -275,6 +275,31 @@ class Controller:
             self.log = None
         return self.state()
 
+    def retarget(self) -> dict[str, Any]:
+        """The active setup changed: start a new session for its telescope on the running source
+        (a learned response belongs to the old screws), or stop when it cannot be collimated."""
+        if not self.source:
+            return self.state()
+        info = telescope(self.folder)
+        if not info["ready"]:
+            self.close()
+            with self.lock:
+                self.equipment = info
+            return self.state()
+        prof = profile_for(str(info["kind"]))
+        element = prof.element()
+        with self.lock:
+            self._save(force=True)
+            opts = self.session.opts
+            opts.probe_sixteenths = element.probe_sixteenths
+            opts.expected_obstruction = info["obstruction"]
+            self.equipment = info
+            self.session = CollimationSession(opts, profile=prof, element=element.key)
+            self.log, self._saved = None, 0.0
+            if self.rig is not None and info.get("obstruction"):
+                self.rig.spec.obstruction = float(info["obstruction"])
+        return self.state()
+
     def options(self, body: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             _options(self.session.opts, body)
@@ -382,6 +407,8 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return c.reset()
     if path == "/api/collimate/element":
         return c.reset(str(body.get("element", "")) or None)
+    if path == "/api/collimate/telescope":
+        return CTRL.retarget()
     if path == "/api/collimate/options":
         return c.options(body)
     if path == "/api/collimate/push":
