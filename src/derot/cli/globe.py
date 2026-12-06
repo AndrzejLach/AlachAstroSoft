@@ -44,9 +44,13 @@ def globe_cmd(
         str,
         typer.Option(
             "--map",
-            help="processed (the map's newest _proc version, if any) or original",
+            help="processed (newest _proc versions of the map and its rings, if any) or original",
         ),
     ] = "processed",
+    rings: Annotated[
+        str,
+        typer.Option(help="auto (Saturn with a ring map), on, or off"),
+    ] = "auto",
 ) -> None:
     """3D globe from a planet map (make one first with `derot map`)."""
     from derot.core.globe import GlobeView, find_map, make_globe
@@ -68,6 +72,8 @@ def globe_cmd(
             out_dir=out,
             progress=lambda t: typer.echo(t, err=True),
             balance=balance,
+            rings=rings,
+            processed_rings=use == "processed",
         )
     except (ValueError, OSError) as exc:
         typer.echo(str(exc), err=True)

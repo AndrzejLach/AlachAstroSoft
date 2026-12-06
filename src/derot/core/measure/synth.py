@@ -172,3 +172,55 @@ def render_textured(
     gray = (img * 65535).astype(np.uint16)
     out: NDArray[np.uint16] = np.stack([gray, gray, gray], axis=-1)
     return out
+
+
+def render_ringed(
+    m: Measurement,
+    texture: Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]],
+    ring_profile: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    system: Any,
+    opt: SynthOptions,
+) -> NDArray[np.uint16]:
+    """Saturn with rings in true 3D (tests of the ring map): the textured globe of
+    render_textured, and rings in the equatorial plane whose brightness at radius r (equatorial
+    radii) is ring_profile(r), opaque, hiding / hidden by the globe, dark in the globe's
+    shadow. Ring points are found by intersecting each pixel's line of sight with z = 0."""
+    from dataclasses import replace
+
+    from derot.core.derotate.project import frame_geometry, pixels_to_body
+    from derot.core.maps import _sun_body
+    from derot.core.ringmap import R_INNER, R_OUTER, ray_hits_spheroid
+
+    base = replace(opt, ring_b_deg=None, blur_sigma_px=0.0, noise=0.0, background=0.0)
+    globe = render_textured(m, texture, system, base)[..., 0].astype(np.float64) / 65535.0 * 1.4
+    fg = frame_geometry(m, system)
+    d = fg.body @ fg.toward_obs
+    sun = _sun_body(m, fg.body)
+    h, w = opt.height, opt.width
+    ys0, xs0 = np.mgrid[0:h, 0:w].astype(float)
+    ring_acc = np.zeros(h * w)
+    cover = np.zeros(h * w)
+    for dy in (-0.25, 0.25):
+        for dx in (-0.25, 0.25):
+            xs, ys = (xs0 + dx).ravel(), (ys0 + dy).ravel()
+            e, n = m.image_to_sky(xs, ys, m.eq_radius_px)
+            a_vec = np.outer(np.ravel(e), fg.body @ fg.east) + np.outer(
+                np.ravel(n), fg.body @ fg.north
+            )
+            b, on, _mu = pixels_to_body(fg, xs, ys)
+            t_globe = ((b - a_vec) @ d) / float(d @ d)
+            t_ring = -a_vec[:, 2] / d[2]
+            pr = a_vec + np.outer(t_ring, d)
+            rho = np.hypot(pr[:, 0], pr[:, 1])
+            ring = (rho > R_INNER) & (rho < R_OUTER) & (~on | (t_ring > t_globe))
+            lit = np.where(ray_hits_spheroid(pr, sun, fg.k), 0.03, 1.0)
+            ring_acc += np.where(ring, ring_profile(rho) * lit, 0.0)
+            cover += ring
+    cover2d = (cover / 4.0).reshape(h, w)
+    img = globe * (1 - cover2d) + (ring_acc / 4.0).reshape(h, w)
+    img = ndimage.gaussian_filter(img, opt.blur_sigma_px) if opt.blur_sigma_px > 0 else img
+    rng = np.random.default_rng(opt.seed)
+    img = np.clip((img + opt.background + rng.normal(0, opt.noise, img.shape)) / 1.4, 0, 1)
+    gray = (img * 65535).astype(np.uint16)
+    out: NDArray[np.uint16] = np.stack([gray, gray, gray], axis=-1)
+    return out

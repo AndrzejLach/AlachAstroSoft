@@ -40,6 +40,7 @@ class ProcSession:
     planet: Any
     small: dict[float, tuple[Any, Any]] = field(default_factory=dict)
     seen: Any = None  # a planet map: its seen pixels (the map is processed in map mode)
+    radius: float | None = None  # Saturn's ring map: one Saturn radius in rows (else the map's)
     lock: threading.Lock = field(default_factory=threading.Lock)
     last: Any = None  # the last rendered result (for its histogram)
 
@@ -117,9 +118,10 @@ def files(folder: str) -> dict[str, Any]:
 
 
 def open_image(path: str) -> dict[str, Any]:
+    from derot.core.ephem.bodies import Planet
     from derot.core.ephem.table import guess_planet
     from derot.core.io.images import IMAGE_SUFFIXES, read_image
-    from derot.core.postprocess import mapmode, ops
+    from derot.core.postprocess import mapmode, ops, ringmode
     from derot.core.postprocess.recipe import DISC_ONLY_STEPS
     from derot.core.postprocess.run import _map_planet, measurement_for
 
@@ -128,12 +130,21 @@ def open_image(path: str) -> dict[str, Any]:
         raise ApiError(404, f"not an image: {path}")
     data = read_image(p).data
     img, _ = ops.to_float(data)
+    is_rings = ringmode.is_ring_map(p)
     is_map = mapmode.is_map(p)
-    m = None if is_map else measurement_for(p)
+    m = None if is_map or is_rings else measurement_for(p)
     planet = m.target if m else (_map_planet(p) if is_map else guess_planet(p))
-    SESSIONS[str(p)] = ProcSession(
-        p, img, m, planet, seen=mapmode.seen_mask(data) if is_map else None
-    )
+    if is_rings:  # Saturn's ring map: map mode, every cell seen, radius in ring rows
+        planet = Planet.SATURN
+        SESSIONS[str(p)] = ProcSession(
+            p, img, None, planet, seen=ringmode.ring_seen(data),
+            radius=ringmode.ring_radius_px(p, img.shape[0]),
+        )  # fmt: skip
+        is_map = True
+    else:
+        SESSIONS[str(p)] = ProcSession(
+            p, img, m, planet, seen=mapmode.seen_mask(data) if is_map else None
+        )
     rect = None
     if m is not None:
         r = m.eq_radius_px * (2.5 if m.target.value == "saturn" else 1.25)
@@ -146,6 +157,7 @@ def open_image(path: str) -> dict[str, Any]:
         "measured": m is not None,
         "planet_rect": rect,
         "map": is_map,
+        "rings": is_rings,
         "skip_steps": list(DISC_ONLY_STEPS) if is_map else [],
     }
 
@@ -193,7 +205,7 @@ def auto(path: str | None, recipe: dict[str, Any], keep_manual: bool) -> dict[st
     if s.seen is not None:
         from derot.core.postprocess.mapmode import resolve_map
 
-        resolved, facts = resolve_map(r, s.img, s.planet, s.seen)
+        resolved, facts = resolve_map(r, s.img, s.planet, s.seen, s.radius)
     else:
         resolved, facts = resolve(r, s.img, s.meas, s.planet, s.path)
     autos = {step: getattr(r, step).auto for step in CONTROLS}
@@ -259,7 +271,8 @@ def render(path: str, recipe: dict[str, Any], scale: float = 1.0) -> bytes:
     if s.seen is not None:  # a map: m is its (scaled) seen mask
         from derot.core.postprocess.mapmode import apply_map
 
-        result = apply_map(manual, img, s.planet, s.seen if m is None else m)
+        rad = None if s.radius is None else s.radius * (scale if 0 < scale < 1 else 1.0)
+        result = apply_map(manual, img, s.planet, s.seen if m is None else m, rad)
     else:
         result = apply(manual, img, m, s.planet, s.path)
     s.last = result  # for the histogram of what is on screen

@@ -92,6 +92,9 @@ final class DerotateStore {
     /// on the stage and the globe; the original when off or when there is none.
     var mapUseProcessed = true
     var mapHasProcessed = false
+    /// Saturn's ring map TIFF (to process in the Process tab), nil without rings.
+    var mapRingsTif: String?
+    private var globeRingsKey: String?
     var mapShown: String?   // the map TIFF on the stage (original or processed)
     var mapPreviews: [String: String] = [:]   // projection -> PNG path
     var mapCoverage: String?
@@ -354,13 +357,15 @@ final class DerotateStore {
 
     // MARK: planet map
 
-    static let mapNames = ["cyl": "Cylindrical", "north": "North pole", "south": "South pole", "globe": "Globe"]
+    static let mapNames = ["cyl": "Cylindrical", "north": "North pole", "south": "South pole", "globe": "Globe",
+                           "rings": "Ring map", "rings_plan": "Rings from above"]
 
     /// The map on the 3D globe (its texture is written beside the map by the service).
     func showGlobe() async {
         guard let tif = mapTif else { return }
         do {
-            if globe.info == nil || globe.info?.map != (mapShown ?? tif) || globeBalanced != mapBalance {
+            if globe.info == nil || globe.info?.map != (mapShown ?? tif) || globeBalanced != mapBalance
+                || globeRingsKey != mapPreviews["rings"] {
                 let i: GlobeInfo = try await service.postJSON(
                     "api/globe/info", ["map": .string(tif), "balance": .bool(mapBalance),
                                        "processed": .bool(mapUseProcessed)])
@@ -368,6 +373,7 @@ final class DerotateStore {
                 globe.load(i)
                 if let keep { globe.cm = keep.0; globe.lat = keep.1 }   // colour or version change: same view
                 globeBalanced = mapBalance
+                globeRingsKey = mapPreviews["rings"]
                 mapShown = i.map
             }
             mapOnStage = "globe"
@@ -386,6 +392,7 @@ final class DerotateStore {
             "shading": .string(globeShading), "turn": .string(globeTurn),
             "frames": .number(Double(globeFrames)), "fps": .number(globeFps), "size": .number(Double(globeSize)),
             "formats": .string(fmts), "balance": .bool(mapBalance)]
+        if globe.hasRings { params["rings"] = .bool(globe.showRings) }   // else "auto"
         if globe.info != nil {   // start from the view on the stage
             params["cm"] = .number(globe.cm)
             params["lat"] = .number(globe.lat)
@@ -425,9 +432,11 @@ final class DerotateStore {
                 mapCoverage = r["coverage"]?.string
                 mapOutDir = r["out_dir"]?.string
                 mapTif = r["files"]?.array.compactMap(\.string).first {
-                    $0.hasSuffix(".tif") && !$0.hasSuffix("_north.tif") && !$0.hasSuffix("_south.tif") }
+                    $0.hasSuffix(".tif") && !$0.hasSuffix("_north.tif") && !$0.hasSuffix("_south.tif") && !$0.contains("_rings") }
                 mapShown = mapTif
                 mapHasProcessed = false   // a new map has no processed version yet
+                mapRingsTif = nil
+                await refreshMapVersion()   // ring map (Saturn) and what is processed
                 globeFiles = []
                 let n = Int(r["frames"]?.double ?? 0)
                 let pct = r["covered_pct"]?.double ?? 0
@@ -441,7 +450,9 @@ final class DerotateStore {
         } catch { self.error = error.localizedDescription; job = nil }
     }
 
-    struct MapVersions: Decodable { let map: String; let processed: Bool; let hasProcessed: Bool; let previews: [String: String] }
+    struct MapVersions: Decodable {
+        let map: String; let processed: Bool; let hasProcessed: Bool; let previews: [String: String]; let ringsTif: String?
+    }
 
     /// Original or processed map: its PNGs on the stage, and the globe from the same map.
     func refreshMapVersion() async {
@@ -449,12 +460,24 @@ final class DerotateStore {
         guard let v: MapVersions = try? await service.postJSON(
             "api/map/versions", ["map": .string(tif), "processed": .bool(mapUseProcessed)]) else { return }
         mapHasProcessed = v.hasProcessed
+        mapRingsTif = v.ringsTif
+        let ringsChanged = v.previews["rings"] != mapPreviews["rings"]   // a processed ring map
         mapPreviews = v.previews
-        guard v.map != mapShown else { return }
+        guard v.map != mapShown || ringsChanged else { return }
         mapShown = v.map
         if let p = mapOnStage {
             if p == "globe" { await showGlobe() } else { showMap(p) }
         }
+    }
+
+    /// Open Saturn's ring map in the Process tab (processed like a map; saving remakes the flat
+    /// ring maps, and the globe's rings follow).
+    func processRings(app: AppModel) {
+        guard let tif = mapRingsTif else { return }
+        outcomeFolder = URL(fileURLWithPath: tif).deletingLastPathComponent().path
+        outcomeImage = tif
+        outcomeGen += 1
+        app.select(.process)
     }
 
     /// Open the map in the Process tab (the seen part is processed as the planet).
@@ -967,7 +990,7 @@ struct MapSection: View {
             .help("Every stack in use, in the system above, into <folder>/maps: 16-bit TIFF + PNG per projection, a coverage strip and a log")
             if !store.mapPreviews.isEmpty {
                 Picker("Show", selection: Binding(get: { store.mapOnStage ?? "" }, set: { store.showMap($0) })) {
-                    ForEach(["cyl", "north", "south"].filter { store.mapPreviews[$0] != nil } + (store.mapTif != nil ? ["globe"] : []), id: \.self) {
+                    ForEach(["cyl", "north", "south", "rings", "rings_plan"].filter { store.mapPreviews[$0] != nil } + (store.mapTif != nil ? ["globe"] : []), id: \.self) {
                         Text(DerotateStore.mapNames[$0] ?? $0).tag($0)
                     }
                 }
@@ -983,9 +1006,15 @@ struct MapSection: View {
                     Label("Process map…", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity)
                 }
                 .help("Open the map in the Process tab: sharpening, colour and levels on the seen part, across longitude 0/360 without a seam. Saving remakes the polar views; the globe then uses it.")
+                if store.mapRingsTif != nil {
+                    Button { store.processRings(app: app) } label: {
+                        Label("Process rings…", systemImage: "circle.circle").frame(maxWidth: .infinity)
+                    }
+                    .help("Open Saturn's ring map in the Process tab: sharpening, colour and levels around the rings without a seam. Saving remakes the ring map pictures; the globe's rings then use it (at the original rings' brightness).")
+                }
                 if store.mapHasProcessed {
                     Toggle("Processed map", isOn: $store.mapUseProcessed)
-                        .help("Show the newest map saved in the Process tab (its own colour and levels) on the stage, the globe and its animations. Off: the map as made.")
+                        .help("Show the newest map and ring map saved in the Process tab (their own colour and levels) on the stage, the globe and its animations. Off: as made.")
                         .onChange(of: store.mapUseProcessed) { Task { await store.refreshMapVersion() } }
                 }
                 Button("Reveal in Finder", systemImage: "folder") { store.revealMap() }

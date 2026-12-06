@@ -198,6 +198,25 @@ extension TabTests {
         check(d.mapOnStage == "globe" && gi != nil && FileManager.default.fileExists(atPath: gi?.texture ?? "")
               && abs(d.globe.cm - (gi?.cm ?? -1)) < 1e-6,
               "derotate: globe on the stage (CM \(gi.map { String(format: "%.1f", $0.cm) } ?? "none"), texture written)")
+        check(gi?.rings == nil && !d.globe.hasRings && d.mapPreviews["rings"] == nil && d.mapRingsTif == nil,
+              "derotate: no rings or Rings switch for a Jupiter map")
+        if let gi {   // a Saturn-like map with a ring map: Rings switch, view widened to the rings
+            let js = """
+                {"map":"\(gi.map)","texture":"\(gi.texture)","planet":"saturn","system":"III","lon_increasing":"left",
+                 "lat_top":90,"east_positive":false,"flattening":0.098,"de":-6.5,"cm":10,"pole_pa":0,"cm_rate":1,
+                 "rings":{"texture":"\(gi.texture)","r_min":1.1,"r_max":2.4,"inner":1.24,"outer":2.27,"extent":2.32}}
+                """
+            let dec = JSONDecoder(); dec.keyDecodingStrategy = .convertFromSnakeCase
+            if let si = try? dec.decode(GlobeInfo.self, from: Data(js.utf8)) {
+                let sm = GlobeModel()
+                sm.load(si)
+                let wide = sm.cameraNode.camera?.orthographicScale ?? 0
+                sm.showRings = false
+                let narrow = sm.cameraNode.camera?.orthographicScale ?? 0
+                check(sm.hasRings && abs(wide - 1.12 * 2.32) < 1e-6 && abs(narrow - 1.12) < 1e-6,
+                      "derotate: Saturn globe has the Rings switch (view \(String(format: "%.2f", wide)) -> \(String(format: "%.2f", narrow)) without rings)")
+            } else { check(false, "derotate: Saturn globe info with rings decodes") }
+        }
         let cm0 = d.globe.cm
         d.globe.drag(dx: 40, dy: 0)
         check(abs(d.globe.cm - cm0) > 5, "derotate: dragging turns the globe (\(String(format: "%.1f", cm0)) -> \(String(format: "%.1f", d.globe.cm)))")

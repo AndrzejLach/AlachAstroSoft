@@ -45,6 +45,13 @@ def map_cmd(
             help="Neutral colour in the PNGs (the TIFFs always keep the stacks' colour)",
         ),
     ] = True,
+    rings: Annotated[
+        bool,
+        typer.Option(
+            "--rings/--no-rings",
+            help="Saturn: also a ring map (flat strip, plan view, profile) of the same stacks",
+        ),
+    ] = True,
 ) -> None:
     """Planet map (WinJUPOS-style map projection) from a night's measured stacks."""
     from derot.core.derotate.session import find_measured
@@ -71,6 +78,7 @@ def map_cmd(
             all_frames,
             progress=lambda t: typer.echo(t, err=True),
             balance=balance,
+            rings=rings,
         )
     except ValueError as exc:
         typer.echo(str(exc), err=True)

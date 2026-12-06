@@ -22,6 +22,7 @@ from derot.core.derotate.session import (
     orientation_warning,
     output_name,
 )
+from derot.core.ephem.bodies import Planet
 from derot.core.ephem.rotation import LongitudeSystem, default_systems
 from derot.core.io.images import read_image
 from derot.core.maps import (
@@ -135,6 +136,7 @@ def run_map(
     all_frames: bool = False,
     progress: Callable[[str], None] | None = None,
     balance: bool = True,
+    rings: bool = True,
 ) -> MapRun:
     """Map the measured stacks under ``paths`` (folders or images) and write the results.
     ``balance``: neutral colour in the PNGs (the TIFFs keep the stacks' colour)."""
@@ -206,9 +208,14 @@ def run_map(
             pv = polar_view(m, pole)
             seen = (pv if pv.ndim == 2 else pv.max(axis=2)) > 0
             write(pv, seen, f"{base}_{pole}", pole, False)
+    ring_note = None
+    if rings and planet is Planet.SATURN and "cyl" in projections:
+        ring_note = _write_rings(frames, m, out / f"{base}.tif", scale, gains, white, mid, progress)
+        run.paths += ring_note.pop("paths")
     log = dict(m.log)
     log.update(
         {
+            "rings": ring_note,
             "mid_time": str(mid.isot),
             "source": source,
             "display_balance": gains,
@@ -223,6 +230,45 @@ def run_map(
     js.write_text(json.dumps(log, indent=1, default=float))
     run.paths.append(js)
     return run
+
+
+def _write_rings(
+    frames: list[MapFrame],
+    m: Any,
+    map_tif: Path,
+    scale: float,
+    gains: list[float] | None,
+    white: float,
+    mid: Time,
+    progress: Callable[[str], None] | None,
+) -> dict[str, Any]:
+    """Saturn: the ring map of the same stacks, its flat pictures and log beside the map."""
+    from derot.core.ephem.geometry import planet_geometry
+    from derot.core.globe import GlobeView, render_globe, to_bgr8
+    from derot.core.ringmap import build_ring_map, write_ring_products
+
+    rm = build_ring_map(frames, progress=progress)
+    from_south = planet_geometry(Planet.SATURN, mid).de_centric_deg < 0
+    shown = m
+    if gains is not None and m.image.ndim == 3:
+        shown = PlanetMap(
+            m.image * np.asarray(gains, np.float32),
+            m.coverage,
+            m.lon,
+            m.lat,
+            m.system,
+            m.planet,
+            m.log,
+        )
+    view = GlobeView(lat=-90.0 if from_south else 90.0, size=420, shading="flat")
+    pole = to_bgr8(*render_globe(shown, view), 0.0, white)
+    paths = write_ring_products(rm, map_tif, scale, gains, white, pole, from_south)
+    return {
+        "paths": paths,
+        "seen_pct": rm.log["seen_pct"],
+        "theta_seen_pct": rm.log["theta_seen_pct"],
+        "files": [p.name for p in paths],
+    }
 
 
 __all__ = [

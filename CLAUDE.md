@@ -188,6 +188,11 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   [--turn seen|full|none] [--frames 72] [--fps 24] [--formats webp,mp4,gif,apng] [--no-balance]` → `<map>_globe.png` +
   `<map>_globe_<turn>-<fps>fps.<fmt>`; in the app: Derotate tab → Map → Show Globe (drag to turn, Export turn animation);
   screenshot: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_GLOBE=<map.tif> [DEROT_SNAPSHOT_GLOBE_CM=deg] DEROT_SNAPSHOT_DELAY=14`
+- Saturn rings (Phase 10d): `derot map` on a Saturn night also writes the ring map (`<map>_rings.tif/.png`,
+  `_rings_filled.tif`, `_rings_plan.png`, `_rings_profile.png`, `.rings.json`; `--no-rings` to skip);
+  `uv run derot globe <night> --rings auto|on|off`; in the app: Map stage "Ring map" / "Rings from above", globe "Rings" switch;
+  process the ring map: `uv run derot process <night>/maps` (map + ring map) or `<map>_rings_filled.tif` →
+  `_rings_filled_proc.tif` + PNGs, used by the globe with `--map processed`; in the app: Map → "Process rings…"
 - Process a map (globe texture follows): `uv run derot process <night>/maps [--recipe ...]` or a map .tif →
   `<map>_proc.tif` + `.map.json` + PNG + polar views; `uv run derot globe <night> --map processed|original`;
   in the app: Derotate tab → Map → Process map… (Process tab in map mode), "Processed map" switch
@@ -262,6 +267,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - [x] 10c (2026-12-06): map on a 3D globe (true spheroid, limb/flat/phase shading, unseen grey), turn animations
     (full / seen swing; webp, apng, gif, mp4), `derot globe`, SceneKit globe in the Derotate tab with export;
     synthetic globe vs truth correlation > 0.99, features within 0.5 deg (docs/validation/phase-10.md)
+  - [x] 10d (2026-12-06): Saturn ring map from the stacks (globe/shadow/moon masks, fill from the radial profile),
+    flat ring maps (strip, plan view, profile), rings on the Python and SceneKit globes (auto for Saturn, switch);
+    synthetic profile within 8 %, ring ellipse within 1.5 px (docs/validation/phase-10.md); ring-map processing
+    (map mode, "Process rings…") and rings turning with the globe
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -546,4 +555,13 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-12-06: Astro accent changed from teal to "Arctic" (owner, with alach.pl): #8ED6FF dark / #0B6E9E light, text on it
   #06283A (dark) / white (light); Theme.astro, astroOnPlate and the image outputs (chart, review overlay, map coverage
   strip). The focus ring (`sel`) stays teal. The 2026-11-28 design-system entry's accent values are superseded.
-
+- 2026-12-06: Phase 10d Saturn rings (owner approved the design): a ring map (radius x ring longitude from the observer
+  direction, prograde) built from the same stacks as the map, beside it. Cells hidden by the globe, in its shadow, against
+  the globe (C ring) or on moons are masked; unseen cells are filled from the ansa profile x a fitted azimuthal trend (no
+  invented detail). Opacity comes from the profile. The globe shows rings automatically for Saturn when a ring map exists
+  (`--rings`, app switch); the Python renderer is the reference (shadows), the SceneKit rings are a preview. Ring-map
+  processing deferred.
+- 2026-12-06: Ring-map processing + turning rings (owner): the ring map is processed in map mode (theta wraps, every cell
+  seen, radius in ring rows); the globe uses the newest processed ring map with the processed map switch, at the original
+  rings' brightness (so either may be processed alone). Ring longitude 0 is fixed to the night's mid CM, so the rings turn
+  with the globe when dragged, spun or animated (they were fixed to the view).
