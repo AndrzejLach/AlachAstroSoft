@@ -186,3 +186,41 @@ Owner: "add rings processing"; "rings should also rotate as globe itself".
 
 ### Open
 - Spokes and other azimuthal detail are averaged away (the fill uses the radial profile).
+
+## Venus in UV: cloud-top system and orientation from the lit side (2026-12-06)
+
+Venus shows no surface in visible or UV light. Its UV cloud tops super-rotate retrograde once
+in about 4 days, so the 243-day IAU spin is the wrong system for them. New system **Clouds**
+(`VENUS_CLOUDS`, W = 160.20 − 90.0 d): a 4.0-day solid-body model, zero = IAU W at J2000.
+It is Venus' default for derotation and maps; IAU is still selectable and is what the Horizons
+test checks. The real cloud period varies (4–5 days, faster at mid-latitudes), but within a night
+the model is off by at most about 0.3° per hour.
+
+**Orientation.** Venus has no moons, belts or rings, so until now its orientation stayed
+unknown at 0°. The lit side now sets it:
+- the bright-limb direction is refined by the light's centre of mass, which leans from the
+  disc centre toward the Sun;
+- the rotation is chosen so the ephemeris' bright-limb PA points that way, and the night votes;
+- the mirror state can't be seen (a mirror about the Sun line keeps the bright limb in place),
+  so it comes from derot.toml or is assumed unmirrored, with a note in the sidecar.
+
+On synthetic Venus at two rotations (tests/test_measure.py) the result is within 1°.
+
+**Owner's 2026 UV nights** (`out/venus2026`, `_conv` stacks linked; 2026-04-11 to 06-19):
+- Results:
+  - 8 nights measured and mapped, one map per night, each covering 27–36 % of longitudes:
+    the lit part of one hemisphere;
+  - after the orientation fix, 04-11 went from 9 of 10 stacks needing review to none.
+- Gaps:
+  - 2026-03-21 is left out: at a 25° phase on a 50 px disc the stacks' lit-side votes disagree;
+  - 06-19: only 2 of 8 stacks measured.
+- What the maps show:
+  - at UV resolution of ~50–70 px only the broad pattern is real: brighter polar regions and a
+    darker low-latitude band (clearest 04-24, 05-01, 05-19);
+  - finer texture is noise;
+  - several nights' stacks show a faint ghost disc beside Venus (reflection in the UV
+    filter train); it did not throw the limb fit off.
+- No multi-night mosaic: the clouds change within days, so one map per night is the honest
+  product.
+
+![Venus UV 2026: stack, map, contrast-stretched map](img/phase-10-venus-uv.png)

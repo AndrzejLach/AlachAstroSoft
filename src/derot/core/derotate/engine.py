@@ -37,7 +37,13 @@ from derot.core.ephem.bodies import MOONS, Planet
 from derot.core.ephem.geometry import planet_geometry
 from derot.core.ephem.moons import moon_positions
 from derot.core.ephem.rings import saturn_rings
-from derot.core.ephem.rotation import IAU, JUPITER_II, SATURN_III, LongitudeSystem
+from derot.core.ephem.rotation import (
+    IAU,
+    JUPITER_II,
+    SATURN_III,
+    VENUS_CLOUDS,
+    LongitudeSystem,
+)
 from derot.core.measure.model import Measurement
 
 Arr = NDArray[np.float64]
@@ -48,6 +54,8 @@ def default_derotation_system(planet: Planet) -> LongitudeSystem:
         return JUPITER_II
     if planet is Planet.SATURN:
         return SATURN_III
+    if planet is Planet.VENUS:
+        return VENUS_CLOUDS
     return IAU
 
 
