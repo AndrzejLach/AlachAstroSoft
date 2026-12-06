@@ -179,6 +179,15 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   `adc-settings.jsonl` in Application Support; screenshot: `DEROT_SNAPSHOT_TAB=capture DEROT_SNAPSHOT_ADC=1`
 - Observing site: app Settings (⌘,) → Site, or `~/Library/Application Support/derot/config.toml` `[site] lat/lon/elevation_m`
   (`$DEROT_SITE=lat,lon[,elev]` overrides); service `GET/POST /api/site`
+- Planet maps (Phase 10a): `uv run derot map <night folder> [--system II] [--proj cyl,north,south] [--res 0.25]
+  [--source conv|raw] [--lon-right] [--no-grid] [--all] [--no-balance]` → `<night>/maps/<mid UT>-<Planet>_map_<system>[_north|_south].tif/.png`
+  + `_coverage.png` + `.map.json`; in the app: Derotate tab → Map
+- Focus helper (Phase 10b): Capture tab toolbar "Focus helper" (live lucky sharpness / star HFD, focus run with
+  parabola advice); self-test `DEROT_SELFTEST_ONLY=capture` drives it on the simulated focuser
+- Globe (Phase 10c): `uv run derot globe <map.tif|night folder> [--lat de|deg] [--cm] [--shading limb|flat|phase]
+  [--turn seen|full|none] [--frames 72] [--fps 24] [--formats webp,mp4,gif,apng] [--no-balance]` → `<map>_globe.png` +
+  `<map>_globe_<turn>-<fps>fps.<fmt>`; in the app: Derotate tab → Map → Show Globe (drag to turn, Export turn animation);
+  screenshot: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_GLOBE=<map.tif> [DEROT_SNAPSHOT_GLOBE_CM=deg] DEROT_SNAPSHOT_DELAY=14`
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -241,6 +250,15 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     fake SDK (TestSupport/fake_playerone.c); bundled (< 1 MB); release self-test 160 checks. Real cameras: testers
   - [x] 9e/9f (2026-12-05): QHY (live mode, built-in firmware) and SVBONY drivers; SDKs not bundled but downloaded by the
     app when such a camera is on USB (pinned URL + SHA-256, Application Support); fakes fake_qhy.c / fake_svbony.c. Real cameras: testers
+- [ ] Phase 10 — Maps + focus (design docs/design/maps.md, docs/design/focus.md)
+  - [x] 10a (2026-12-05): cylindrical + polar maps for every planet (Minnaert limb correction, night side, moons,
+    Saturn rings + ring shadow masked), `derot map`, Derotate tab Map section; synthetic median error 0.25 %,
+    longitudes exact (docs/validation/phase-10.md). Still to compare against a WinJUPOS map
+  - [x] 10b (2026-12-05): focus helper in the Capture tab (band-pass detail / star HFD, lucky 2.5 s value, beep,
+    focus run + parabola); simulator only so far
+  - [x] 10c (2026-12-06): map on a 3D globe (true spheroid, limb/flat/phase shading, unseen grey), turn animations
+    (full / seen swing; webp, apng, gif, mp4), `derot globe`, SceneKit globe in the Derotate tab with export;
+    synthetic globe vs truth correlation > 0.99, features within 0.5 deg (docs/validation/phase-10.md)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -484,3 +502,34 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   Collimation is driven by the active setup's scope type (core/collimate/profiles.py): profiles change words, side seen
   from, probe size, turn cap and checklist only; the response is still learned from probes. No setup -> ask to set one up;
   refractors (no obstruction) and "other" are refused with the reason.
+
+- 2026-12-05: Phase 10 (owner approved the design): maps for every planet, not only Saturn. Map latitudes are planetographic,
+  longitudes in the derotation system, increasing to the left like the disc. Samples are flattened with Minnaert
+  I = I0 mu0^k mu^(k-1) (k = (p+1)/2 from each stack's own mu^p fit); weight = quality x smooth(mu) x smooth(mu0) x mu^2;
+  later stacks are gain-matched to the mosaic. Polar views are resampled from the cylindrical map (east counter-clockwise
+  in the north view, longitude 0 at the bottom). Synthetic map tests need phase shading (`SynthOptions.sun_shading`):
+  frames shaded only by mu^ld made the gains drift 7 % per stack. The focus helper stays in Swift (no HTTP per frame):
+  band-pass detail (3x3 box + spacing-2 Laplacian), since a per-pixel Laplacian was mostly noise.
+- 2026-12-06: Orientation from surface motion (core/measure/motion.py), after moons and ring shadow, before the sunlit side:
+  stacks minutes apart are reprojected onto each other (body-fixed, derotation's exact projection) for both half-turns;
+  the half-turn that lines the surface up wins (median correlation gain >= 0.02, 70 % of pairs agree; pairs need >= 4 px
+  of motion at the centre and <= 60 deg of turn). Motion cannot tell mirrored from unmirrored (that only flips latitudes):
+  the mirror state comes from derot.toml or the sunlit side, else unmirrored is assumed and noted in the sidecar.
+  Owner's report: Jupiter 2026-03-08 20:02-20:31 (23 stacks, no moon matched, phase too small for the sunlit side) was
+  measured "unknown" at -4 deg instead of 176 deg, so derotation turned the surface the wrong way (double smear). Now 176.0.
+  Derotation and maps warn when stacks have an unknown orientation.
+- 2026-12-06: Phase 10c globe (owner approved): the Python renderer (core/globe.py) is the reference and makes every
+  exported still and animation; the app's SceneKit globe is a preview only, its export runs the Python job from the
+  view on the stage. Its mesh and texture coordinates are built in Swift from the map's convention (scene = body
+  (x, z, -y)), not SceneKit's sphere mapping. One set of levels (black = no light, white = p99.8 of the seen interior)
+  for the still, every animation frame and the app's texture: the map's display black point clipped limb-dimmed areas
+  and made the app texture far too contrasty.
+- 2026-12-06: Map display colour balance (owner: "maps are blue"; the stacks were, R/G 0.82, B/G 1.08): map/polar PNGs,
+  globe outputs and the app texture get grey-world gains (green kept, seen pixels within 60 deg of the equator); the
+  TIFFs keep the stacks' colour, like derotation never changes colour. Gains in .map.json `display_balance`; on by default.
+- 2026-12-06: Map pictures use the globe's levels (black = no light, white = p99.8 of the seen interior, maps.display_white):
+  a black point at the darkest belt stretched colour differences into chocolate belts, blue zones and rainbow edges.
+- 2026-12-06: Astro accent changed from teal to "Arctic" (owner, with alach.pl): #8ED6FF dark / #0B6E9E light, text on it
+  #06283A (dark) / white (light); Theme.astro, astroOnPlate and the image outputs (chart, review overlay, map coverage
+  strip). The focus ring (`sel`) stays teal. The 2026-11-28 design-system entry's accent values are superseded.
+

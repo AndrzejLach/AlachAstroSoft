@@ -21,7 +21,7 @@ from derot.core.ephem.rings import saturn_rings
 from derot.core.measure.model import Measurement
 
 # BGR
-ASTRO = (193, 209, 51)
+ASTRO = (255, 214, 142)  # astro accent "Arctic" (BGR)
 RUN = (43, 166, 255)
 SKY_INK = (230, 209, 201)
 REVIEW = (60, 60, 230)

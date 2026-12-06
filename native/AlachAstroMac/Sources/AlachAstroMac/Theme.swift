@@ -14,14 +14,14 @@ enum Theme {
     static let line = color(.init(dark: 0x2A3036, light: 0xD9DCDE))
     static let chip = color(.init(dark: 0x232A30, light: 0xE6E8EA))
     static let sel = color(.init(dark: 0x3EE0D0, light: 0x008C8C))
-    static let astro = color(.init(dark: 0x33D1C1, light: 0x0B7F74))
-    static let onAstro = color(.init(dark: 0x062421, light: 0xFFFFFF))
+    static let astro = color(.init(dark: 0x8ED6FF, light: 0x0B6E9E))   // "Arctic" (2026-12-06; was teal)
+    static let onAstro = color(.init(dark: 0x06283A, light: 0xFFFFFF))
     static let run = color(.init(dark: 0xFFA62B, light: 0xC77700))
     /// The photo's own black and the label ink used on it (same in both themes).
     static let plate = Color.black
     static let skyInk = Color(hex: 0xC9D1E6)
     /// On the black image plate the dark-theme accents read best in both appearances.
-    static let astroOnPlate = Color(hex: 0x33D1C1)
+    static let astroOnPlate = Color(hex: 0x8ED6FF)
     static let runOnPlate = Color(hex: 0xFFA62B)
 
     static func color(_ p: Pair) -> Color {

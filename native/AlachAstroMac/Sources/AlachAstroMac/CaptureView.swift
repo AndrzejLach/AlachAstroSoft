@@ -26,6 +26,8 @@ final class CaptureStore {
     private(set) var controller: CameraController?
     private(set) var ranges: [CamControl: ControlRange] = [:]
     var stats = CaptureStats()
+    /// Focus helper (Phase 10b): lucky-peak sharpness meter and focus runs.
+    let focus = FocusMeter()
     var image: NSImage?
     var pixelSize: CGSize = .zero
     var error: String?
@@ -320,6 +322,7 @@ final class CaptureStore {
         }
         followTarget()
         noteSeeing()
+        if let t = s.targetTime { focus.add(sharpness: s.focusDetail ?? s.sharpness, starHFD: s.starHFD, at: t) }
     }
 
     /// ROI follow: re-centre when the planet has drifted more than ~6 % of the frame (at most every 0.7 s).
@@ -384,7 +387,9 @@ struct CaptureView: View {
                 .overlay(alignment: .top) {
                     if let e = store.error { ErrorBanner(text: e) { store.error = nil }.padding(.horizontal, 80) }
                 }
-                if store.isRunning, adc.isOpen {
+                if store.isRunning, store.focus.on {
+                    FocusPanel().frame(height: 150).padding(.horizontal, 16).padding(.vertical, 10)
+                } else if store.isRunning, adc.isOpen {
                     AdcPanel().frame(height: 180).padding(.horizontal, 16).padding(.vertical, 10)
                 } else if store.isRunning {
                     HStack(alignment: .top, spacing: 20) {
@@ -425,6 +430,10 @@ struct CaptureView: View {
                         .help("Open the camera and start the live preview")
                         .disabled(store.selectedID == nil || store.opening)
                 }
+                Toggle(isOn: Binding(get: { store.focus.on }, set: { store.focus.on = $0 })) {
+                    Label("Focus helper", systemImage: "scope")
+                }
+                .help("Live focus meter: the sharpest moments of the last 2.5 s, with a focus run to find the best position")
                 Toggle(isOn: Binding(get: { app.nightVision }, set: { app.nightVision = $0 })) {
                     Label("Night vision", systemImage: "moon.stars")
                 }

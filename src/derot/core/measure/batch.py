@@ -349,18 +349,43 @@ def _measure_group(
 
     if orient is None and settings.rotation_deg is None:
         # no moons: majority vote of the sunlit-side decisions (camera fixed during a night)
+        sun_orient: dict[str, Any] | None = None
         raw_votes = [r.measurement.fit.get("sunlit_half_turn") for r in free.values()]
         votes: list[dict[str, Any]] = [v for v in raw_votes if v and v["margin"] > 0.01]
         if len(votes) >= 3:
             ref_rot = float(np.median([v["rotation_deg"] for v in votes]))
             agree = [v for v in votes if abs(math.remainder(v["rotation_deg"] - ref_rot, 360)) < 30]
             if len(agree) >= 0.7 * len(votes):
-                orient = {
+                sun_orient = {
                     "mirrored": agree[0]["mirrored"],
                     "rotation_deg": ref_rot,
                     "source": "sunlit side",
                     "votes": f"{len(agree)}/{len(votes)}",
                 }
+        # the planet's own rotation between stacks decides the half-turn (Jupiter at small
+        # phase has neither moons in every frame nor a usable sunlit side); the mirror state
+        # comes from derot.toml or the sunlit side, else unmirrored is assumed
+        from derot.core.measure.motion import orientation_from_motion
+
+        paths = list(free)
+        mir = (
+            settings.mirrored
+            if settings.mirrored is not None
+            else (sun_orient or {}).get("mirrored")
+        )
+        motion = orientation_from_motion(
+            [free[p].measurement for p in paths], [lums[p] for p in paths], mir
+        )
+        if motion is not None:
+            if sun_orient is not None and motion["mirrored"] == sun_orient["mirrored"]:
+                same = (
+                    abs(math.remainder(motion["rotation_deg"] - sun_orient["rotation_deg"], 360))
+                    < 90
+                )
+                motion["sunlit_side"] = "agrees" if same else "disagrees (surface motion wins)"
+            orient = motion
+        else:
+            orient = sun_orient
     res.orientation = orient or (
         {
             "mirrored": settings.mirrored,
@@ -430,7 +455,12 @@ def _measure_group(
             "derot.toml",
             "sunlit side",
             "ring shadow",
+            "surface motion",
         )
+        if res.orientation.get("mirror_assumed"):
+            m.fit["orientation_note"] = (
+                "mirror state assumed (unmirrored): set mirrored in derot.toml if wrong"
+            )
         # this image's own moons overrule the session orientation when they clearly disagree
         # (e.g. a derotated output or a frame from another camera setup in the same folder)
         if scale:

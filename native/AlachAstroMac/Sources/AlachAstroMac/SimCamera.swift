@@ -31,6 +31,11 @@ final class SimCamera: CameraDevice, @unchecked Sendable {
     var donutOffset = (0.06, -0.03)
     /// Atmospheric dispersion and a hidden ADC (practice + self-test of the ADC helper); nil = none.
     private var adc: SimADC?
+    /// Simulated focuser (focus helper practice + self-test): position in steps; best focus is hidden.
+    private var focusPos = 0.0
+    private var focusBest = 0.0
+    /// Extra blur per step away from best focus (px).
+    let focusBlurPerStep = 1.6
 
     init(scene: Scene = .planet) {
         self.scene = scene
@@ -61,6 +66,12 @@ final class SimCamera: CameraDevice, @unchecked Sendable {
     func turnADC(degrees: Double) { lock.withLock { adc?.turn(degrees) } }
     /// Opens (+) or closes (-) the simulated prisms; 1 = fully open.
     func moveADCLever(_ delta: Double) { lock.withLock { if let l = adc?.lever { adc?.lever = min(max(l + delta, 0), 1) } } }
+    /// Puts the hidden best focus `best` steps from the current position (nil = in focus, no focuser).
+    func simulateFocuser(best: Double?) { lock.withLock { focusPos = 0; focusBest = best ?? 0 } }
+    /// Moves the simulated focuser by `steps` (any sign, fractions allowed).
+    func moveFocus(_ steps: Double) { lock.withLock { focusPos += steps } }
+    var focusPosition: Double { lock.withLock { focusPos } }
+    var focusBestPosition: Double { lock.withLock { focusBest } }
     /// Blue-minus-red left after the simulated ADC (sensor px), for the self-test.
     var adcResidual: (Double, Double)? { lock.withLock { adc?.residual } }
     var adcLever: Double? { lock.withLock { adc?.lever } }
@@ -116,7 +127,7 @@ final class SimCamera: CameraDevice, @unchecked Sendable {
             guard edge > -3 else { return 0 }
             let inside = 1 / (1 + exp(-edge * 1.7))
             let mu = sqrt(max(0, 1 - min(rr, 1)))
-            let bands = 1 - 0.22 * pow(sin(ny * 7.5), 2) * (1 - 0.4 * blur / 3) - 0.1 * pow(sin(ny * 19 + 0.6), 2) * (1 - blur / 3.2)
+            let bands = 1 - 0.22 * pow(sin(ny * 7.5), 2) * max(0, 1 - 0.4 * blur / 3) - 0.1 * pow(sin(ny * 19 + 0.6), 2) * max(0, 1 - blur / 3.2)
             let tint = [1.0, 0.86, 0.62][ch]
             return 0.95 * inside * (0.35 + 0.65 * pow(mu, 0.45)) * bands * tint
         case .donut:
@@ -137,7 +148,9 @@ final class SimCamera: CameraDevice, @unchecked Sendable {
         if abs(cy - 548) > 80 { cy = 548 }
         // seeing: jitter up to ~2 px and a blur that wanders between good and poor
         let t = Double(frameNo)
-        let blur = 0.8 + 1.3 * (0.5 + 0.5 * sin(t / 90)) + 0.4 * rng.unit()
+        let seeingBlur = 0.8 + 1.3 * (0.5 + 0.5 * sin(t / 90)) + 0.4 * rng.unit()
+        let defocus = focusBlurPerStep * abs(focusPos - focusBest)
+        let blur = (seeingBlur * seeingBlur + defocus * defocus).squareRoot()
         let jx = rng.gauss() * 0.9, jy = rng.gauss() * 0.9
         let scale = Double(exposureUs) / 20_000 * pow(10, Double(gain - 300) / 200) * 0.62
         let readNoise = 0.006 * pow(10, Double(gain - 300) / 400)

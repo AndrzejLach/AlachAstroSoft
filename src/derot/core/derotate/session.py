@@ -304,6 +304,19 @@ def parse_outputs(text: str | None) -> tuple[str, ...]:
     return out
 
 
+def orientation_warning(ms: list[Measurement]) -> str | None:
+    """Stacks measured without a known orientation: north may be 180 degrees off, and then the
+    rotation correction runs backwards (twice the smear instead of none)."""
+    unknown = [m for m in ms if m.fit.get("orientation_known") is False]
+    if not unknown:
+        return None
+    return (
+        f"orientation unknown for {len(unknown)} of {len(ms)} stacks: the rotation may be "
+        "corrected the wrong way. Measure the night again, or set mirrored and rotation_deg "
+        "in derot.toml"
+    )
+
+
 def preview_name(main_name: str) -> str:
     return main_name.removesuffix("_derot.tif") + PREVIEW_SUFFIX
 
@@ -392,6 +405,8 @@ def derotate_outputs(
         return align_stack(data, sh)
 
     want_raw, want_prev = "raw" in outputs, "preview" in outputs
+    if w := orientation_warning([mi.meas for mi in chosen]):
+        out.warnings.append(w)
     raws = [mi for mi in chosen if mi.raw is not None]
     convs = [mi for mi in chosen if mi.conv is not None]
     if want_raw and not raws:
