@@ -20,10 +20,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let host = NSHostingController(
             rootView: RootView()
                 .environment(app)
-                .tint(Theme.astro)   // switches, checkboxes, segments, sliders in the app's accent (not system blue)
                 .frame(minWidth: 980, minHeight: 600))
         host.sceneBridgingOptions = [.toolbars, .title]
-        let w = NSWindow(contentViewController: host)
+        let w = MainWindow(contentViewController: host)
+        // docs screenshots: draw as the active window even when another app has the focus
+        w.drawsActive = ProcessInfo.processInfo.environment["DEROT_SNAPSHOT"] != nil
         w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         w.toolbarStyle = .unified
         w.setContentSize(NSSize(width: 1320, height: 820))
@@ -73,4 +74,12 @@ struct AlachAstroMacApp: App {
                 }
             }
     }
+}
+
+/// The app window. For screenshots it can draw as active (key) while another app is in front, so
+/// controls show their real colours instead of the inactive grey.
+final class MainWindow: NSWindow {
+    var drawsActive = false
+    override var isKeyWindow: Bool { drawsActive || super.isKeyWindow }
+    override var isMainWindow: Bool { drawsActive || super.isMainWindow }
 }
