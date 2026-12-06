@@ -48,6 +48,7 @@ class GlobeView:
     size: int = 600  # output width = height (px)
     shading: str = "limb"
     supersample: int = 2  # anti-aliased limb
+    margin: float = 0.04  # empty space each side, fraction of the width (the globe or the rings)
 
 
 @dataclass
@@ -148,7 +149,9 @@ def render_globe(
     ss = max(1, int(view.supersample))
     n = int(view.size) * ss
     c = (n - 1) / 2.0
-    radius = 0.46 * n / (RING_EXTENT if rings is not None else 1.0)
+    if not 0.0 <= view.margin < 0.45:
+        raise ValueError("margin must be 0 to 0.45 of the width")
+    radius = (0.5 - view.margin) * n / (RING_EXTENT if rings is not None else 1.0)
     ys, xs = np.mgrid[0:n, 0:n].astype(float)
     u, v = (xs - c) / radius, (c - ys) / radius
     a = math.radians(view.axis_deg)  # north drawn at axis_deg CCW from up: un-rotate the screen
@@ -372,11 +375,13 @@ def make_globe(
     balance: bool = True,
     rings: str | bool = "auto",
     processed_rings: bool = True,
+    webp_quality: int | None = 90,
 ) -> GlobeRun:
     """Still globe (+ turn animation) beside the map: ``<map>_globe.png``,
     ``<map>_globe_<turn>-<fps>fps.<fmt>``. ``lat``: "de" (the night's tilt), or degrees.
     ``balance``: the map PNGs' neutral colour (else the stacks' own colour). ``rings``: "auto"
-    (Saturn with a ring map), "on" (an error without one) or "off"."""
+    (Saturn with a ring map), "on" (an error without one) or "off". ``webp_quality``: lossy
+    WebP 1-100 (default 90: ~10x smaller than lossless, no visible change), None = lossless."""
     from derot.core.postprocess.animate import write_animation
 
     m = load_map(tif, balance)
@@ -403,8 +408,22 @@ def make_globe(
             if progress:
                 progress(f"[{i + 1}/{len(cms)}] frame at CM {c:.1f}")
         run.cms = cms
-        run.animations = write_animation(imgs, out, f"{stem}_globe_{turn}", formats, fps, progress)
+        run.animations = write_animation(
+            imgs, out, f"{stem}_globe_{turn}", formats, fps, progress, webp_quality=webp_quality
+        )
     return run
+
+
+def webp_quality(value: object) -> int | None:
+    """A WebP quality setting: 1-100 (lossy) or "lossless" / None / > 100 (lossless)."""
+    if value is None or str(value).strip().lower() in ("", "lossless", "none"):
+        return None
+    q = int(float(str(value)))
+    if q > 100:
+        return None
+    if q < 1:
+        raise ValueError(f"WebP quality must be 1-100 or lossless, not {value}")
+    return q
 
 
 def rings_for(

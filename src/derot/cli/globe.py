@@ -31,6 +31,14 @@ def globe_cmd(
     frames: Annotated[int, typer.Option(help="Frames in the animation")] = 72,
     fps: Annotated[float, typer.Option(help="Frames per second")] = 24.0,
     formats: Annotated[str, typer.Option(help="webp, gif, apng, mp4 (comma-separated)")] = "webp",
+    margin: Annotated[
+        float,
+        typer.Option(help="Empty space on each side, fraction of the width (0.04 = tight)"),
+    ] = 0.12,
+    webp_quality: Annotated[
+        str,
+        typer.Option(help="WebP quality 1-100 (lossy, ~10x smaller at 90) or lossless"),
+    ] = "90",
     out: Annotated[
         Path | None, typer.Option(help="Output folder (default: beside the map)")
     ] = None,
@@ -54,6 +62,7 @@ def globe_cmd(
 ) -> None:
     """3D globe from a planet map (make one first with `derot map`)."""
     from derot.core.globe import GlobeView, find_map, make_globe
+    from derot.core.globe import webp_quality as wq
 
     try:
         if use not in ("processed", "original"):
@@ -62,7 +71,7 @@ def globe_cmd(
         lat_v: str | float = "de" if lat.lower() == "de" else float(lat)
         run = make_globe(
             tif,
-            GlobeView(size=size, shading=shading, axis_deg=axis),
+            GlobeView(size=size, shading=shading, axis_deg=axis, margin=margin),
             lat=lat_v,
             cm=cm,
             turn=None if turn == "none" else turn,
@@ -74,6 +83,7 @@ def globe_cmd(
             balance=balance,
             rings=rings,
             processed_rings=use == "processed",
+            webp_quality=wq(webp_quality),
         )
     except (ValueError, OSError) as exc:
         typer.echo(str(exc), err=True)

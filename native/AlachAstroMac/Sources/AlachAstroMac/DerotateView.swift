@@ -111,6 +111,8 @@ final class DerotateStore {
     var globeFps = 24.0
     var globeSize = 600
     var globeFormats: Set<String> = ["webp"]
+    var globeWebPQuality = 90   // 1-100 lossy, 101 = lossless
+    var globeMargin = 0.12      // empty space each side, fraction of the width
     var globeFiles: [String] = []
     var globeStatus = "Turn the globe on the stage, then export a turn-around animation."
     private var windowLogTask: Task<Void, Never>?
@@ -391,7 +393,8 @@ final class DerotateStore {
             "map": .string(tif), "processed": .bool(mapUseProcessed),
             "shading": .string(globeShading), "turn": .string(globeTurn),
             "frames": .number(Double(globeFrames)), "fps": .number(globeFps), "size": .number(Double(globeSize)),
-            "formats": .string(fmts), "balance": .bool(mapBalance)]
+            "formats": .string(fmts), "balance": .bool(mapBalance), "margin": .number(globeMargin),
+            "webp_quality": globeWebPQuality > 100 ? .string("lossless") : .number(Double(globeWebPQuality))]
         if globe.hasRings { params["rings"] = .bool(globe.showRings) }   // else "auto"
         if globe.info != nil {   // start from the view on the stage
             params["cm"] = .number(globe.cm)
@@ -1060,12 +1063,23 @@ struct GlobeSection: View {
             Picker("Size", selection: $store.globeSize) {
                 Text("400 px").tag(400); Text("600 px").tag(600); Text("900 px").tag(900)
             }
+            Picker("Space around", selection: $store.globeMargin) {
+                Text("Tight").tag(0.04); Text("Normal").tag(0.12); Text("Wide").tag(0.2)
+            }
+            .help("Empty space around the planet (or Saturn's rings) on each side of the exported picture")
             HStack {
                 ForEach(["webp", "mp4", "gif", "apng"], id: \.self) { f in
                     Toggle(f.uppercased(), isOn: fmt(f)).toggleStyle(.checkbox)
                 }
             }
-            .help("WebP and APNG are lossless, GIF has 256 colours, MP4 plays everywhere")
+            .help("APNG is lossless, GIF has 256 colours, MP4 plays everywhere")
+            if store.globeFormats.contains("webp") {
+                Picker("WebP quality", selection: $store.globeWebPQuality) {
+                    Text("Lossless").tag(101)
+                    Text("95").tag(95); Text("90").tag(90); Text("80").tag(80)
+                }
+                .help("90 is about 10x smaller than lossless with no visible change; 80 softens fine detail")
+            }
             Button { Task { await store.exportGlobe() } } label: {
                 Label("Export turn animation", systemImage: "film").frame(maxWidth: .infinity)
             }

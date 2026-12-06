@@ -227,6 +227,17 @@ extension TabTests {
         check(gfiles.count == 3 && gfiles.allSatisfy { FileManager.default.fileExists(atPath: $0) }
               && gfiles.contains { $0.hasSuffix(".mp4") } && gfiles.contains { $0.hasSuffix("_globe.png") },
               "derotate: globe turn animation exported (\(d.globeStatus))")
+        func fileSize(_ p: String?) -> Int {
+            guard let p else { return 0 }
+            return (try? FileManager.default.attributesOfItem(atPath: p)[.size] as? Int) ?? 0
+        }
+        let lossy = fileSize(gfiles.first { $0.hasSuffix(".webp") })
+        d.globeWebPQuality = 101; d.globeFormats = ["webp"]
+        await d.exportGlobe()
+        let lossless = fileSize(d.globeFiles.first { $0.hasSuffix(".webp") })
+        d.globeWebPQuality = 90
+        check(lossy > 0 && lossless > 2 * lossy,
+              "derotate: WebP quality 90 is smaller than lossless (\(lossy / 1024) KB vs \(lossless / 1024) KB)")
         d.showMap("cyl")
         check(d.mapOnStage == "cyl" && !d.globe.spinning, "derotate: back from the globe to the map")
         // process the map in the Process tab; the stage and the globe then use the processed map

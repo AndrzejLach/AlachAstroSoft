@@ -224,3 +224,20 @@ On synthetic Venus at two rotations (tests/test_measure.py) the result is within
   product.
 
 ![Venus UV 2026: stack, map, contrast-stretched map](img/phase-10-venus-uv.png)
+
+### WebP quality of globe turns (2026-12-06)
+
+Lossless WebP made big files: the owner's Jupiter turn (288 frames at 600 px) was 43.5 MB.
+Re-encoding the same frames:
+
+| quality | size | mean / p99 error on the planet (levels) |
+|---|---|---|
+| lossless | 43.5 MB | 0 / 0 |
+| 95 | 6.7 MB | 1.0 / 4 |
+| 90 | 4.2 MB | 1.4 / 6 |
+| 80 | 2.4 MB | 2.1 / 8 |
+| 70 | 1.8 MB | 3.0 / 13 |
+
+At 2× zoom, 95 and 90 look the same as lossless; 80 softens the festoons. Globe turns now default to 90
+(`--webp-quality`, app picker); other animations stay lossless. Tests: tests/test_globe.py
+(lossy smaller and within 2 levels), self-test (app export at 90 smaller than lossless).
