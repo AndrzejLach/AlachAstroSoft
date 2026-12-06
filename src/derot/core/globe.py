@@ -195,9 +195,12 @@ def render_globe(
 
 def levels(m: PlanetMap) -> tuple[float, float]:
     """One black / white point for every frame, the same as the map's pictures: black = no
-    light, white from the seen interior (maps.display_white)."""
+    light, white from the seen interior (maps.display_white). A processed map already has its
+    levels: shown as it is (the full 16-bit range of its TIFF)."""
     from derot.core.maps import display_white
 
+    if m.log.get("processed"):
+        return 0.0, 65535.0
     return 0.0, display_white(m)
 
 
@@ -285,15 +288,29 @@ def load_map(tif: Path, balance: bool = False) -> PlanetMap:
     return m
 
 
-def find_map(path: Path) -> Path:
-    """The newest cylindrical map TIFF in a night folder (or its maps/), or the given TIFF."""
-    if path.is_file():
-        return path
-    for d in (path / "maps", path):
-        tifs = [p for p in d.glob("*_map_*.tif") if not p.stem.endswith(("_north", "_south"))]
-        if tifs:
-            return max(tifs, key=lambda p: p.stat().st_mtime)
-    raise ValueError(f"no map in {path} (make one with derot map)")
+def find_map(path: Path, processed: bool | None = None) -> Path:
+    """The newest cylindrical map TIFF in a night folder (or its maps/), or the given TIFF.
+    ``processed``: True = its newest processed version (``<map>_proc*.tif``) when there is one,
+    False = the original map, None = as found / given."""
+    from derot.core.postprocess.mapmode import newest_processed, original_map
+
+    tif: Path | None = path if path.is_file() else None
+    if tif is None:
+        for d in (path / "maps", path):
+            tifs = [
+                p
+                for p in d.glob("*_map_*.tif")
+                if not p.stem.endswith(("_north", "_south")) and "_proc" not in p.stem
+            ]
+            if tifs:
+                tif = max(tifs, key=lambda p: p.stat().st_mtime)
+                break
+    if tif is None:
+        raise ValueError(f"no map in {path} (make one with derot map)")
+    if processed is None:
+        return tif
+    orig = original_map(tif)
+    return (newest_processed(orig) or orig) if processed else orig
 
 
 @dataclass

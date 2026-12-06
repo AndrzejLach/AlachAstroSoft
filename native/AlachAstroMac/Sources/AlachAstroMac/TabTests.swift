@@ -210,6 +210,30 @@ extension TabTests {
               "derotate: globe turn animation exported (\(d.globeStatus))")
         d.showMap("cyl")
         check(d.mapOnStage == "cyl" && !d.globe.spinning, "derotate: back from the globe to the map")
+        // process the map in the Process tab; the stage and the globe then use the processed map
+        let pm = app.process
+        await pm.loadMeta()
+        let recipe0 = pm.recipe, defaults0 = pm.defaults
+        await pm.openImage(d.mapTif ?? "")
+        await SelfTest.waitFor(30) { pm.result != nil && !pm.rendering }
+        check(pm.info?.map == true && Set(pm.info?.skipSteps ?? []) == ["background", "moons"] && pm.result != nil,
+              "process: a map opens in map mode (no Background & glow, no moons)")
+        pm.setEnabled("wavelets", true)
+        pm.edit(ProcKey(step: "wavelets", field: "gains", index: 1, part: 0), 2.0, dragging: false)
+        await pm.saveImage()
+        check(pm.status.contains("_proc.tif") && pm.error == nil, "process: map saved (\(pm.status))")
+        pm.recipe = recipe0; pm.defaults = defaults0   // the Process checks start neutral
+        d.mapUseProcessed = true
+        await d.refreshMapVersion()
+        check(d.mapHasProcessed && (d.mapShown ?? "").hasSuffix("_proc.tif") && d.mapPreviews["north"]?.hasSuffix("_proc_north.png") == true,
+              "derotate: processed map on the stage, polar views remade (\(URL(fileURLWithPath: d.mapShown ?? "").lastPathComponent))")
+        await d.showGlobe()
+        check((d.globe.info?.map ?? "").hasSuffix("_proc.tif"), "derotate: globe from the processed map")
+        d.mapUseProcessed = false
+        await d.refreshMapVersion()
+        await d.showGlobe()
+        check(d.mapShown == d.mapTif && d.globe.info?.map == d.mapTif, "derotate: Processed map off shows the original")
+        d.showMap("cyl")
     }
 }
 

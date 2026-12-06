@@ -23,7 +23,10 @@ def process_cmd(
     overwrite: Annotated[bool, typer.Option(help="Redo images processed before")] = False,
 ) -> None:
     """Colour, levels, deconvolution, wavelets, deringing and local contrast - manual or auto.
-    Writes <name>_proc.tif and <name>_proc.tif.process.json (the exact settings used)."""
+    Writes <name>_proc.tif and <name>_proc.tif.process.json (the exact settings used).
+    Planet maps (`derot map` TIFFs, or a night's maps/ folder) are processed as maps: the seen
+    part is the planet, longitude wraps, and the polar views + PNGs are remade from the result
+    (`derot globe` then uses it)."""
     try:
         r = load_recipe(recipe)
     except ValueError as exc:

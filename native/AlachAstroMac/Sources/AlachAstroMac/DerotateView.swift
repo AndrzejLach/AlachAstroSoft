@@ -88,6 +88,11 @@ final class DerotateStore {
     var mapGrid = true
     var mapBalance = true   // neutral colour in the map PNGs and the globe (the TIFFs keep the stacks' colour)
     private var globeBalanced: Bool?
+    /// Show the map's newest processed version (`<map>_proc*.tif`, saved in the Process tab)
+    /// on the stage and the globe; the original when off or when there is none.
+    var mapUseProcessed = true
+    var mapHasProcessed = false
+    var mapShown: String?   // the map TIFF on the stage (original or processed)
     var mapPreviews: [String: String] = [:]   // projection -> PNG path
     var mapCoverage: String?
     var mapOutDir: String?
@@ -355,13 +360,15 @@ final class DerotateStore {
     func showGlobe() async {
         guard let tif = mapTif else { return }
         do {
-            if globe.info?.map != tif || globeBalanced != mapBalance {
+            if globe.info == nil || globe.info?.map != (mapShown ?? tif) || globeBalanced != mapBalance {
                 let i: GlobeInfo = try await service.postJSON(
-                    "api/globe/info", ["map": .string(tif), "balance": .bool(mapBalance)])
-                let keep = globe.info?.map == tif ? (globe.cm, globe.lat) : nil
+                    "api/globe/info", ["map": .string(tif), "balance": .bool(mapBalance),
+                                       "processed": .bool(mapUseProcessed)])
+                let keep = globe.info != nil ? (globe.cm, globe.lat) : nil
                 globe.load(i)
-                if let keep { globe.cm = keep.0; globe.lat = keep.1 }   // colour change only: same view
+                if let keep { globe.cm = keep.0; globe.lat = keep.1 }   // colour or version change: same view
                 globeBalanced = mapBalance
+                mapShown = i.map
             }
             mapOnStage = "globe"
             shownFrame = nil
@@ -375,7 +382,8 @@ final class DerotateStore {
         job = j
         let fmts = ["webp", "mp4", "gif", "apng"].filter { globeFormats.contains($0) }.joined(separator: ",")
         var params: [String: JSONValue] = [
-            "map": .string(tif), "shading": .string(globeShading), "turn": .string(globeTurn),
+            "map": .string(tif), "processed": .bool(mapUseProcessed),
+            "shading": .string(globeShading), "turn": .string(globeTurn),
             "frames": .number(Double(globeFrames)), "fps": .number(globeFps), "size": .number(Double(globeSize)),
             "formats": .string(fmts), "balance": .bool(mapBalance)]
         if globe.info != nil {   // start from the view on the stage
@@ -418,6 +426,8 @@ final class DerotateStore {
                 mapOutDir = r["out_dir"]?.string
                 mapTif = r["files"]?.array.compactMap(\.string).first {
                     $0.hasSuffix(".tif") && !$0.hasSuffix("_north.tif") && !$0.hasSuffix("_south.tif") }
+                mapShown = mapTif
+                mapHasProcessed = false   // a new map has no processed version yet
                 globeFiles = []
                 let n = Int(r["frames"]?.double ?? 0)
                 let pct = r["covered_pct"]?.double ?? 0
@@ -429,6 +439,31 @@ final class DerotateStore {
             try? await Task.sleep(for: .seconds(2))
             if job === j { job = nil }
         } catch { self.error = error.localizedDescription; job = nil }
+    }
+
+    struct MapVersions: Decodable { let map: String; let processed: Bool; let hasProcessed: Bool; let previews: [String: String] }
+
+    /// Original or processed map: its PNGs on the stage, and the globe from the same map.
+    func refreshMapVersion() async {
+        guard let tif = mapTif else { return }
+        guard let v: MapVersions = try? await service.postJSON(
+            "api/map/versions", ["map": .string(tif), "processed": .bool(mapUseProcessed)]) else { return }
+        mapHasProcessed = v.hasProcessed
+        mapPreviews = v.previews
+        guard v.map != mapShown else { return }
+        mapShown = v.map
+        if let p = mapOnStage {
+            if p == "globe" { await showGlobe() } else { showMap(p) }
+        }
+    }
+
+    /// Open the map in the Process tab (the seen part is processed as the planet).
+    func processMap(app: AppModel) {
+        guard let tif = mapTif else { return }
+        outcomeFolder = URL(fileURLWithPath: tif).deletingLastPathComponent().path
+        outcomeImage = tif
+        outcomeGen += 1
+        app.select(.process)
     }
 
     func showMap(_ proj: String) {
@@ -894,6 +929,7 @@ struct RecommendationCard: View {
 /// Planet map of the whole night: projections, resolution, source; the result on the stage.
 struct MapSection: View {
     @Environment(DerotateStore.self) private var store
+    @Environment(AppModel.self) private var app
 
     private func projBinding(_ p: String) -> Binding<Bool> {
         Binding(get: { store.mapProj.contains(p) },
@@ -943,13 +979,24 @@ struct MapSection: View {
                             .clipShape(.rect(cornerRadius: 4))
                     }
                 }
+                Button { store.processMap(app: app) } label: {
+                    Label("Process map…", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity)
+                }
+                .help("Open the map in the Process tab: sharpening, colour and levels on the seen part, across longitude 0/360 without a seam. Saving remakes the polar views; the globe then uses it.")
+                if store.mapHasProcessed {
+                    Toggle("Processed map", isOn: $store.mapUseProcessed)
+                        .help("Show the newest map saved in the Process tab (its own colour and levels) on the stage, the globe and its animations. Off: the map as made.")
+                        .onChange(of: store.mapUseProcessed) { Task { await store.refreshMapVersion() } }
+                }
                 Button("Reveal in Finder", systemImage: "folder") { store.revealMap() }
             }
             Text(store.mapStatus).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
         }
+        .task { await store.refreshMapVersion() }   // a map processed in the Process tab meanwhile
         if store.mapTif != nil { GlobeSection() }
     }
 }
+
 
 /// Turn-around animation of the globe (rendered by the service, same as `derot globe`).
 struct GlobeSection: View {

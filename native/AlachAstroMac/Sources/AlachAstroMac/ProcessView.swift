@@ -31,6 +31,8 @@ struct ProcOpen: Decodable, Sendable {
     struct Rect: Decodable, Sendable { let cx: Double; let cy: Double; let r: Double }
     let path: String; let width: Int; let height: Int; let planet: String?; let measured: Bool
     let planetRect: Rect?
+    var map: Bool? = nil   // a planet map: the seen part is processed as the planet
+    var skipSteps: [String]? = nil   // steps that need a disc with sky (hidden for maps)
 }
 
 /// `GET /api/process/histogram`: counts per bin for R, G, B and luminance (decoded snake_case).
@@ -568,7 +570,10 @@ struct RecipeInspector: View {
     @AppStorage("recipeGroup") private var group = "Clean"
 
     private var groups: [String] { store.meta?.groups ?? [] }
-    private func steps(in g: String) -> [ProcStep] { (store.meta?.steps ?? []).filter { ($0.group ?? "Other") == g } }
+    private func steps(in g: String) -> [ProcStep] {
+        let skip = Set(store.info?.skipSteps ?? [])
+        return (store.meta?.steps ?? []).filter { ($0.group ?? "Other") == g && !skip.contains($0.key) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {

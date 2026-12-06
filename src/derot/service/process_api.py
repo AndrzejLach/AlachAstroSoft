@@ -39,6 +39,7 @@ class ProcSession:
     meas: Any
     planet: Any
     small: dict[float, tuple[Any, Any]] = field(default_factory=dict)
+    seen: Any = None  # a planet map: its seen pixels (the map is processed in map mode)
     lock: threading.Lock = field(default_factory=threading.Lock)
     last: Any = None  # the last rendered result (for its histogram)
 
@@ -107,38 +108,32 @@ def meta() -> dict[str, Any]:
 
 
 def files(folder: str) -> dict[str, Any]:
-    from derot.core.io.images import IMAGE_SUFFIXES
-    from derot.core.postprocess.run import PROC_SUFFIX
+    from derot.core.postprocess.run import list_images
 
     d = Path(folder).expanduser()
     if not d.is_absolute() or not d.is_dir():
         raise ApiError(404, f"not a folder: {folder}")
-    imgs = [
-        f
-        for f in sorted(d.iterdir())
-        if f.suffix.lower() in IMAGE_SUFFIXES and PROC_SUFFIX not in f.stem
-    ]
-    tiffs = {f.stem for f in imgs if f.suffix.lower() in (".tif", ".tiff")}
-    # a PNG twin of a TIFF (derotation previews) is the same image: list the TIFF only
-    return {
-        "folder": str(d),
-        "files": [str(f) for f in imgs if f.suffix.lower() != ".png" or f.stem not in tiffs],
-    }
+    return {"folder": str(d), "files": [str(f) for f in list_images(d)]}
 
 
 def open_image(path: str) -> dict[str, Any]:
     from derot.core.ephem.table import guess_planet
     from derot.core.io.images import IMAGE_SUFFIXES, read_image
-    from derot.core.postprocess import ops
-    from derot.core.postprocess.run import measurement_for
+    from derot.core.postprocess import mapmode, ops
+    from derot.core.postprocess.recipe import DISC_ONLY_STEPS
+    from derot.core.postprocess.run import _map_planet, measurement_for
 
     p = Path(path).expanduser()
     if not p.is_absolute() or not p.is_file() or p.suffix.lower() not in IMAGE_SUFFIXES:
         raise ApiError(404, f"not an image: {path}")
-    img, _ = ops.to_float(read_image(p).data)
-    m = measurement_for(p)
-    planet = m.target if m else guess_planet(p)
-    SESSIONS[str(p)] = ProcSession(p, img, m, planet)
+    data = read_image(p).data
+    img, _ = ops.to_float(data)
+    is_map = mapmode.is_map(p)
+    m = None if is_map else measurement_for(p)
+    planet = m.target if m else (_map_planet(p) if is_map else guess_planet(p))
+    SESSIONS[str(p)] = ProcSession(
+        p, img, m, planet, seen=mapmode.seen_mask(data) if is_map else None
+    )
     rect = None
     if m is not None:
         r = m.eq_radius_px * (2.5 if m.target.value == "saturn" else 1.25)
@@ -150,6 +145,8 @@ def open_image(path: str) -> dict[str, Any]:
         "planet": planet.value if planet else None,
         "measured": m is not None,
         "planet_rect": rect,
+        "map": is_map,
+        "skip_steps": list(DISC_ONLY_STEPS) if is_map else [],
     }
 
 
@@ -193,7 +190,12 @@ def auto(path: str | None, recipe: dict[str, Any], keep_manual: bool) -> dict[st
     if not keep_manual:
         for step in CONTROLS:
             getattr(r, step).auto = True
-    resolved, facts = resolve(r, s.img, s.meas, s.planet, s.path)
+    if s.seen is not None:
+        from derot.core.postprocess.mapmode import resolve_map
+
+        resolved, facts = resolve_map(r, s.img, s.planet, s.seen)
+    else:
+        resolved, facts = resolve(r, s.img, s.meas, s.planet, s.path)
     autos = {step: getattr(r, step).auto for step in CONTROLS}
     for step, a in autos.items():
         getattr(resolved, step).auto = a
@@ -210,10 +212,15 @@ def auto(path: str | None, recipe: dict[str, Any], keep_manual: bool) -> dict[st
 
 
 def _scaled(s: ProcSession, scale: float) -> tuple[Any, Any]:
+    """The image shrunk for a live preview, with its measurement (or a map's seen mask)."""
     with s.lock:
         if scale not in s.small:
             img = cv2.resize(s.img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-            m = None
+            m: Any = None
+            if s.seen is not None:
+                from derot.core.postprocess.mapmode import scale_seen
+
+                m = scale_seen(s.seen, img.shape[:2])
             if s.meas is not None:
                 m = copy.deepcopy(s.meas)
                 m.center_x = (m.center_x + 0.5) * scale - 0.5
@@ -249,7 +256,12 @@ def render(path: str, recipe: dict[str, Any], scale: float = 1.0) -> bytes:
         manual.align.shifts = [[v * scale for v in xy] for xy in manual.align.shifts]
     elif scale != 1:
         raise ApiError(400, "scale is in (0, 1]")
-    result = apply(manual, img, m, s.planet, s.path)
+    if s.seen is not None:  # a map: m is its (scaled) seen mask
+        from derot.core.postprocess.mapmode import apply_map
+
+        result = apply_map(manual, img, s.planet, s.seen if m is None else m)
+    else:
+        result = apply(manual, img, m, s.planet, s.path)
     s.last = result  # for the histogram of what is on screen
     return _png(result)
 
@@ -263,6 +275,13 @@ def psf_preview(path: str, recipe: dict[str, Any]) -> dict[str, Any]:
     from derot.core.postprocess.recipe import STEP_ORDER, _render, build_psf
 
     s = _session(path)
+    if s.seen is not None:  # maps use the Gaussian / Moffat / file PSF only
+        from derot.core.postprocess.recipe import disc_only
+
+        dr = _recipe(recipe)
+        disc_only(dr)
+        k, info = build_psf(dr.deconv, s.img, None, None)
+        return {"info": info.to_dict(), "png": base64.b64encode(kernel_png(k, 160)).decode()}
     r = _recipe(recipe).manual()
     for step in STEP_ORDER[STEP_ORDER.index("deconv") :]:  # the image as deconvolution sees it
         getattr(r, step).enabled = False

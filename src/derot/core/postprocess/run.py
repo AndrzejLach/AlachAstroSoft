@@ -32,6 +32,31 @@ def measurement_for(path: Path) -> Measurement | None:
     return load_sidecar(sc) if sc.exists() else None
 
 
+def _map_planet(path: Path) -> Planet | None:
+    from derot.core.postprocess.mapmode import map_json
+
+    try:
+        return Planet.parse(json.loads(map_json(path).read_text())["planet"])
+    except (OSError, ValueError, KeyError):
+        return guess_planet(path)
+
+
+def list_images(folder: Path) -> list[Path]:
+    """Images of a folder to process: no processed results, no PNG twin of a TIFF, and of a
+    maps folder only the cylindrical maps (polar views and PNGs are remade from them)."""
+    from derot.core.postprocess.mapmode import map_products
+
+    products = map_products(folder)
+    imgs = [
+        f
+        for f in sorted(folder.iterdir())
+        if f.suffix.lower() in IMAGE_SUFFIXES and PROC_SUFFIX not in f.stem and f not in products
+    ]
+    # a PNG twin of a TIFF (derotation previews) would give the same <name>_proc.tif
+    tiffs = {f.stem for f in imgs if f.suffix.lower() in (".tif", ".tiff")}
+    return [f for f in imgs if f.suffix.lower() != ".png" or f.stem not in tiffs]
+
+
 def output_path(path: Path, out_dir: Path | None = None, new_version: bool = False) -> Path:
     """<name>_proc.tif; with ``new_version`` the first free of <name>_proc.tif,
     <name>_proc_v2.tif, <name>_proc_v3.tif, ... so an earlier result is never overwritten."""
@@ -55,17 +80,27 @@ def process_file(
     import cv2
     import tifffile
 
+    from derot.core.postprocess import mapmode
+
     data = read_image(path).data
     img, _scale = ops.to_float(data)
-    m = measurement_for(path)
-    pl = planet or (m.target if m else guess_planet(path))
-    resolved, facts = resolve(recipe, img, m, pl, path)
-    out = apply(resolved.manual(), img, m, pl, path)  # resolved once (auto is not redone)
+    is_map = mapmode.is_map(path)
+    m = None if is_map else measurement_for(path)
+    pl = planet or (m.target if m else _map_planet(path) if is_map else guess_planet(path))
+    if is_map:  # the seen part of the map is the planet (core/postprocess/mapmode.py)
+        seen = mapmode.seen_mask(data)
+        resolved, facts = mapmode.resolve_map(recipe, img, pl, seen)
+        out = mapmode.apply_map(resolved.manual(), img, pl, seen)
+    else:
+        resolved, facts = resolve(recipe, img, m, pl, path)
+        out = apply(resolved.manual(), img, m, pl, path)  # resolved once (auto is not redone)
     target = output_path(path, out_dir, new_version)
     target.parent.mkdir(parents=True, exist_ok=True)
     arr = ops.from_float(out, 65535.0)
     tifffile.imwrite(target, arr, photometric="rgb" if arr.ndim == 3 else "minisblack")
-    if png:
+    if is_map:  # .map.json, PNG with unseen grey, polar views from the processed map
+        mapmode.write_products(path, target, out, resolved.to_dict())
+    elif png:
         cv2.imwrite(str(target.with_suffix(".png")), arr[..., ::-1] if arr.ndim == 3 else arr)
     meta = {"source": path.name, "recipe": resolved.to_dict(), "facts": facts}
     target.with_name(target.name + ".process.json").write_text(
@@ -85,14 +120,7 @@ def process_files(
     files: list[Path] = []
     for p in paths:
         if p.is_dir():
-            imgs = [
-                f
-                for f in p.iterdir()
-                if f.suffix.lower() in IMAGE_SUFFIXES and PROC_SUFFIX not in f.stem
-            ]
-            # a PNG twin of a TIFF (derotation previews) would give the same <name>_proc.tif
-            tiffs = {f.stem for f in imgs if f.suffix.lower() in (".tif", ".tiff")}
-            files += sorted(f for f in imgs if f.suffix.lower() != ".png" or f.stem not in tiffs)
+            files += list_images(p)
         else:
             files.append(p)
     out = []

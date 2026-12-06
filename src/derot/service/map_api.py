@@ -64,7 +64,9 @@ def globe_job(job: Any) -> dict[str, Any]:
 
     p = job.params
     try:
-        tif = find_map(Path(str(p.get("map") or p.get("folder") or "")))
+        tif = find_map(
+            Path(str(p.get("map") or p.get("folder") or "")), bool(p.get("processed", True))
+        )
         lat = p.get("lat", "de")
         turn = str(p.get("turn", "seen"))
 
@@ -98,13 +100,28 @@ def globe_job(job: Any) -> dict[str, Any]:
     }
 
 
+def map_previews(tif: Path) -> dict[str, str]:
+    """The PNGs of a map (original or processed): cylindrical and the polar views it has."""
+    stem = tif.name.removesuffix(".tif")
+    out = {"cyl": tif.with_suffix(".png")}
+    for pole in ("north", "south"):
+        out[pole] = tif.with_name(f"{stem}_{pole}.png")
+    return {k: str(v) for k, v in out.items() if v.exists()}
+
+
 def globe_info(body: dict[str, Any]) -> dict[str, Any]:
-    """The 3D view's inputs: texture (written beside the map), the night's tilt and CM, k."""
+    """The 3D view's inputs: texture (written beside the map), the night's tilt and CM, k.
+    ``processed`` (default true): the map's newest processed version when there is one."""
     from derot.core.ephem.bodies import PLANETS
     from derot.core.globe import context_for, find_map, load_map, texture
+    from derot.core.postprocess.mapmode import newest_processed, original_map
 
     try:
-        tif = find_map(Path(str(body.get("map") or body.get("folder") or "")))
+        tif = find_map(
+            Path(str(body.get("map") or body.get("folder") or "")),
+            bool(body.get("processed", True)),
+        )
+        orig = original_map(tif)
         m = load_map(tif)
     except ValueError as exc:
         raise ApiError(409, str(exc)) from exc
@@ -112,6 +129,10 @@ def globe_info(body: dict[str, Any]) -> dict[str, Any]:
     data = PLANETS[m.planet]
     return {
         "map": str(tif),
+        "original": str(orig),
+        "processed": tif != orig,
+        "has_processed": newest_processed(orig) is not None,
+        "previews": map_previews(tif),
         "texture": str(texture(tif, balance=bool(body.get("balance", True)))),
         "planet": m.planet.value,
         "system": m.system,
@@ -126,7 +147,32 @@ def globe_info(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def map_versions(body: dict[str, Any]) -> dict[str, Any]:
+    """Which map the Derotate tab shows: the original or its newest processed version (from the
+    Process tab), and that map's PNGs. Cheap: nothing is rendered."""
+    from derot.core.globe import find_map
+    from derot.core.postprocess.mapmode import newest_processed, original_map
+
+    try:
+        tif = find_map(
+            Path(str(body.get("map") or body.get("folder") or "")),
+            bool(body.get("processed", True)),
+        )
+    except ValueError as exc:
+        raise ApiError(409, str(exc)) from exc
+    orig = original_map(tif)
+    return {
+        "map": str(tif),
+        "original": str(orig),
+        "processed": tif != orig,
+        "has_processed": newest_processed(orig) is not None,
+        "previews": map_previews(tif),
+    }
+
+
 def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> Any:
     if method == "POST" and path == "/api/globe/info":
         return globe_info(body)
+    if method == "POST" and path == "/api/map/versions":
+        return map_versions(body)
     return None

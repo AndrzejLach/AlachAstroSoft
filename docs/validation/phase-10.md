@@ -101,3 +101,25 @@ pictures now share one rule: black = no light, white = the 99.8th percentile of 
 (`maps.display_white`). The map now has the globe's colours (img/phase-10-map-levels.png); it is paler
 than the globe because a flat map carries no limb darkening.
 
+
+## Processing maps and the globe texture (2026-12-06)
+Owner's request: post-processing for maps and the globe. A map is processed as a map (seen part =
+planet, wrapped in longitude, unseen filled while processing); see docs/design/maps.md.
+
+Tests (tests/test_map_process.py, synthetic map, no kernels):
+- rolling the map by 180 degrees, processing and rolling back matches processing directly (max 2e-3):
+  no seam at longitude 0/360;
+- unseen pixels stay exactly 0, every seen pixel stays above 0; at the seen edge the strongly sharpened
+  map stays within 1 % of the input (no rim);
+- Auto on a map: Background & glow and moons off, moon PSF -> Gaussian, black point 0, radius = width/2 pi;
+- `_proc.tif`, its `.map.json`, PNG and north/south views written; polar views at the map's brightness;
+  versions `_proc`, `_proc_v2`; `find_map` / globe / texture pick the newest processed version, or the
+  original when asked; service open (map mode, skipped steps), scaled and full render, Auto, save.
+
+Real night, Jupiter 2026-03-08 (copy in out/map-proc): `derot process maps --recipe jupiter-detail`
+took 6 s for the 1440x720 map; `derot globe` then used the processed map. No seam at 0/360, no rim at
+the seen edge, the polar view remade from it (img/phase-10-map-processing.png). The sharpening also
+brings out the east-west smear at high latitudes that was already in the map (few, slanted samples
+there); the auto colour of that recipe makes the belts greyer than the neutral display colour.
+Two bugs found on the real map, both fixed with tests: the globe and the polar views read the processed
+TIFF as 16-bit counts but used 0..1 levels (white).

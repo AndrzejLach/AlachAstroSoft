@@ -212,6 +212,7 @@ def run_map(
             "mid_time": str(mid.isot),
             "source": source,
             "display_balance": gains,
+            "grid": grid,
             "projections": list(projections),
             "warnings": warnings,
             "pairing": notes,
