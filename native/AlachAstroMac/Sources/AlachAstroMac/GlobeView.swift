@@ -11,6 +11,15 @@ struct GlobeInfo: Decodable, Sendable {
     let map: String; let texture: String; let planet: String; let system: String
     let lonIncreasing: String; let latTop: Double; let eastPositive: Bool; let flattening: Double
     let de: Double; let cm: Double; let polePa: Double; let cmRate: Double
+    let rings: RingInfo?
+}
+
+/// Saturn's ring map for the 3D view (Phase 10d): texture with ring longitude theta across
+/// (-180..180, 0 = toward the viewer that night, prograde) and radius down (rMin..rMax, Saturn
+/// equatorial radii), opacity in alpha. Radii of the ring edges and the view's extent.
+struct RingInfo: Decodable, Sendable {
+    let texture: String; let rMin: Double; let rMax: Double
+    let inner: Double; let outer: Double; let extent: Double
 }
 
 @MainActor @Observable
@@ -20,10 +29,16 @@ final class GlobeModel {
     var lat = 0.0 { didSet { apply() } }
     var lit = true { didSet { material?.lightingModel = lit ? .lambert : .constant } }
     var spinning = false { didSet { spinning ? startSpin() : stopSpin() } }
+    /// Saturn's rings on the globe (only when the map has a ring map).
+    var showRings = true { didSet { applyRings() } }
+    var hasRings: Bool { info?.rings != nil && ringNode.geometry != nil }
 
     let scene = SCNScene()
     let cameraNode = SCNNode()
     private let globe = SCNNode()
+    /// Turned with the globe: ring longitude 0 (the near side when the ring map was made) stays
+    /// at the night's central meridian, so dragging or spinning turns the rings too.
+    private let ringNode = SCNNode()
     private var material: SCNMaterial?
     private var spinTask: Task<Void, Never>?
 
@@ -44,6 +59,8 @@ final class GlobeModel {
         ambient.light?.intensity = 0   // headlight only: SceneKit lights in linear light, so its limb is already softer than the map's
         scene.rootNode.addChildNode(ambient)
         scene.rootNode.addChildNode(globe)
+        ringNode.renderingOrder = 10   // after the opaque globe: blended over it, hidden behind it
+        scene.rootNode.addChildNode(ringNode)
         scene.rootNode.addChildNode(cameraNode)
         scene.background.contents = NSColor.black
     }
@@ -62,6 +79,8 @@ final class GlobeModel {
         geo.materials = [mat]
         material = mat
         globe.geometry = geo
+        ringNode.geometry = i.rings.flatMap { Self.ringGeometry($0) }
+        applyRings()
         cm = i.cm
         lat = i.de
         apply()
@@ -84,9 +103,59 @@ final class GlobeModel {
         // turn the body so that the central meridian faces the camera (+z), see the design note
         let lonE = i.eastPositive ? cm : -cm
         globe.eulerAngles = SCNVector3(0, CGFloat((-90 - lonE) * .pi / 180), 0)
+        let lonNight = i.eastPositive ? i.cm : -i.cm
+        ringNode.eulerAngles = SCNVector3(0, CGFloat((lonNight - lonE) * .pi / 180), 0)
         let la = lat * .pi / 180
         cameraNode.position = SCNVector3(0, CGFloat(5 * sin(la)), CGFloat(5 * cos(la)))
         cameraNode.look(at: SCNVector3(0, 0, 0), up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
+    }
+
+    private func applyRings() {
+        let on = showRings && hasRings
+        ringNode.isHidden = !on
+        cameraNode.camera?.orthographicScale = 1.12 * (on ? (info?.rings?.extent ?? 1) : 1)
+    }
+
+    /// Flat annulus in the ring plane (scene xz): a point at ring longitude theta and radius r is
+    /// at (r sin theta, 0, r cos theta), theta = 0 toward the camera in the night's view,
+    /// prograde = counter-clockwise seen from the north (+y).
+    static func ringGeometry(_ r: RingInfo, nTheta: Int = 360, nR: Int = 24) -> SCNGeometry? {
+        guard let tex = NSImage(contentsOfFile: r.texture) else { return nil }
+        var verts: [SCNVector3] = [], norms: [SCNVector3] = [], uvs: [CGPoint] = []
+        for j in 0...nR {
+            let v = Double(j) / Double(nR)
+            let rad = r.rMin + v * (r.rMax - r.rMin)
+            for c in 0...nTheta {
+                let th = -180 + 360 * Double(c) / Double(nTheta)
+                let t = th * .pi / 180
+                verts.append(SCNVector3(CGFloat(rad * sin(t)), 0, CGFloat(rad * cos(t))))
+                norms.append(SCNVector3(0, 1, 0))
+                uvs.append(CGPoint(x: (th + 180) / 360, y: v))
+            }
+        }
+        var idx: [UInt32] = []
+        let w = UInt32(nTheta + 1)
+        for j in 0..<UInt32(nR) {
+            for c in 0..<UInt32(nTheta) {
+                let a = j * w + c, b = a + 1, d = a + w, e = d + 1
+                idx += [a, b, d, b, e, d]
+            }
+        }
+        let geo = SCNGeometry(
+            sources: [SCNGeometrySource(vertices: verts), SCNGeometrySource(normals: norms), SCNGeometrySource(textureCoordinates: uvs)],
+            elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
+        let mat = SCNMaterial()
+        mat.diffuse.contents = tex
+        mat.diffuse.wrapS = .repeat
+        mat.diffuse.wrapT = .clamp
+        mat.diffuse.mipFilter = .linear
+        mat.lightingModel = .constant
+        mat.isDoubleSided = true
+        mat.blendMode = .alpha
+        mat.transparencyMode = .aOne
+        mat.writesToDepthBuffer = false
+        geo.materials = [mat]
+        return geo
     }
 
     private func startSpin() {
@@ -176,6 +245,11 @@ struct GlobeStage: View {
                         .help("Turn the globe the way the planet turns")
                     Toggle(isOn: $m.lit) { Label("Lit", systemImage: "sun.max") }
                         .help("Light from the viewer (darker toward the limb), or the map's flat brightness")
+                    if model.hasRings {
+                        Toggle(isOn: $m.showRings) { Label("Rings", systemImage: "circle.circle") }
+                            .help("Saturn's rings from the ring map (made with the map from the same stacks; unseen parts filled from the ring profile)")
+                            .accessibilityIdentifier("globe.rings")
+                    }
                     Button { model.resetToNight() } label: { Label("Night's view", systemImage: "scope") }
                         .help("Back to the night's mid-time central meridian and tilt")
                 }

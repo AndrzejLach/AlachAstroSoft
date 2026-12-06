@@ -105,6 +105,37 @@ Derotate tab use the newest processed version when there is one; Derotate tab �
 (opens it in the Process tab) and a "Processed map" switch (stage previews, globe, animations).
 `POST /api/map/versions` says which map is shown and its PNGs.
 
+## Saturn's rings (Phase 10d, core/ringmap.py)
+- Ring map: radius r (Saturn equatorial radii, 1.2-2.31) down, ring longitude theta across (-180..180,
+  measured in the ring plane from the observer direction, prograde; +-90 = ansae). Rings look nearly the
+  same all round, so theta from the observer lines up nights weeks apart.
+- Each stack: cells placed in the body frame (z = 0) and projected with derotation's exact projection.
+  A cell is dropped where the globe hides it, where the globe's shadow falls on it (both with a margin of
+  2.5 px), where the C ring lies against the globe, and on moons. Weight = quality x (radial px per
+  Saturn radius / 100)^2, capped at 1.5. Each stack's radial scale is matched (+-4 %) to the best stack's
+  ansa profile, then its gains (best stack first, the globe map's scale).
+- Fill: radial profile from the ansae x a smooth trend (1 + Fourier terms to 2 theta, fitted on trusted
+  cells inside the ring edges); filled = trust x image + (1 - trust) x profile x trend. Opacity from
+  the profile relative to the B ring (90th percentile), power 0.8, floor 0.03 inside the rings.
+- Products beside the map: `<map>_rings.tif` (seen), `_rings_filled.tif`, `_rings.png` (flat strip,
+  filled parts dimmed), `_rings_plan.png` (from above the visible pole, near side at the bottom, with the
+  globe's pole view), `_rings_profile.png`, `<map>.rings.json` (log), `_rings_texture.png` (app).
+  Same counts as the map TIFF; pictures with the map's display balance and levels.
+- Globe: `rings` = auto (Saturn with a ring map) | on | off. Ray-traced in the Python renderer:
+  premultiplied ring colour over the globe, the globe hides the far side; phase shading adds the ring
+  shadow on the globe (1 - 0.9 alpha), the globe shadow on the rings (x 0.03) and the unlit face (x 0.25).
+  Picture zoomed out to the rings. Processed maps: ring colour scaled by the processed / original ratio.
+- App: SceneKit annulus in the scene's ring plane at (r sin theta, 0, r cos theta), not a child of the
+  globe (theta is measured from the viewer, so the rings do not turn with the globe), unlit, alpha from
+  the texture, drawn after the globe without depth writes. "Rings" switch only when the map has rings.
+- `derot map --no-rings` skips the ring map; `derot globe --rings auto|on|off`.
+- Rings turn with the globe: theta = 0 is fixed to the night's mid CM (body longitude), not to the view.
+- Processing (core/postprocess/ringmode.py): the filled ring map is processed in map mode (theta wraps,
+  radius mirrored, every cell seen, radius = 1 / res_r rows); `<...>_rings_filled_proc[_vN].tif` +
+  `_proc.png` (flat) + `_proc_plan.png`. The globe takes the newest processed ring map when processed
+  maps are on (`processed` / `--map processed`), scaled to the original rings' alpha-weighted brightness
+  as drawn with the shown map; opacity from the original. Derotate tab → Map → "Process rings…".
+
 ## Open
 - Longitude direction has not yet been compared against a WinJUPOS map (no WinJUPOS map in testdata).
 - Mercator: not made (optional in the design).

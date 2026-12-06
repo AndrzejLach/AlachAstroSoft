@@ -45,12 +45,15 @@ def list_images(folder: Path) -> list[Path]:
     """Images of a folder to process: no processed results, no PNG twin of a TIFF, and of a
     maps folder only the cylindrical maps (polar views and PNGs are remade from them)."""
     from derot.core.postprocess.mapmode import map_products
+    from derot.core.postprocess.ringmode import is_ring_map
 
     products = map_products(folder)
     imgs = [
         f
         for f in sorted(folder.iterdir())
-        if f.suffix.lower() in IMAGE_SUFFIXES and PROC_SUFFIX not in f.stem and f not in products
+        if f.suffix.lower() in IMAGE_SUFFIXES
+        and PROC_SUFFIX not in f.stem
+        and (f not in products or is_ring_map(f))  # Saturn's ring map is processed too
     ]
     # a PNG twin of a TIFF (derotation previews) would give the same <name>_proc.tif
     tiffs = {f.stem for f in imgs if f.suffix.lower() in (".tif", ".tiff")}
@@ -80,14 +83,22 @@ def process_file(
     import cv2
     import tifffile
 
-    from derot.core.postprocess import mapmode
+    from derot.core.postprocess import mapmode, ringmode
 
     data = read_image(path).data
     img, _scale = ops.to_float(data)
+    is_rings = ringmode.is_ring_map(path)
     is_map = mapmode.is_map(path)
-    m = None if is_map else measurement_for(path)
+    m = None if is_map or is_rings else measurement_for(path)
     pl = planet or (m.target if m else _map_planet(path) if is_map else guess_planet(path))
-    if is_map:  # the seen part of the map is the planet (core/postprocess/mapmode.py)
+    if is_rings:  # Saturn's ring map: processed like a map (core/postprocess/ringmode.py)
+        pl = planet or Planet.SATURN
+        seen = ringmode.ring_seen(data)
+        rad = ringmode.ring_radius_px(path, img.shape[0])
+        resolved, facts = mapmode.resolve_map(recipe, img, pl, seen, rad)
+        facts["rings"] = True
+        out = mapmode.apply_map(resolved.manual(), img, pl, seen, rad)
+    elif is_map:  # the seen part of the map is the planet (core/postprocess/mapmode.py)
         seen = mapmode.seen_mask(data)
         resolved, facts = mapmode.resolve_map(recipe, img, pl, seen)
         out = mapmode.apply_map(resolved.manual(), img, pl, seen)
@@ -98,7 +109,9 @@ def process_file(
     target.parent.mkdir(parents=True, exist_ok=True)
     arr = ops.from_float(out, 65535.0)
     tifffile.imwrite(target, arr, photometric="rgb" if arr.ndim == 3 else "minisblack")
-    if is_map:  # .map.json, PNG with unseen grey, polar views from the processed map
+    if is_rings:  # flat ring map + rings from above at the processed colour
+        ringmode.write_products(path, target, out)
+    elif is_map:  # .map.json, PNG with unseen grey, polar views from the processed map
         mapmode.write_products(path, target, out, resolved.to_dict())
     elif png:
         cv2.imwrite(str(target.with_suffix(".png")), arr[..., ::-1] if arr.ndim == 3 else arr)

@@ -40,6 +40,7 @@ def map_job(job: Any) -> dict[str, Any]:
             all_frames=bool(p.get("all", False)),
             progress=progress,
             balance=bool(p.get("balance", True)),
+            rings=bool(p.get("rings", True)),
         )
     except ValueError as exc:
         raise ApiError(409, str(exc)) from exc
@@ -90,6 +91,8 @@ def globe_job(job: Any) -> dict[str, Any]:
             formats=tuple(x.strip() for x in str(p.get("formats", "webp")).split(",") if x.strip()),
             progress=progress,
             balance=bool(p.get("balance", True)),
+            rings=_rings_param(p.get("rings", "auto")),
+            processed_rings=bool(p.get("processed", True)),
         )
     except (ValueError, OSError) as exc:
         raise ApiError(409, str(exc)) from exc
@@ -100,21 +103,54 @@ def globe_job(job: Any) -> dict[str, Any]:
     }
 
 
-def map_previews(tif: Path) -> dict[str, str]:
-    """The PNGs of a map (original or processed): cylindrical and the polar views it has."""
+def _rings_param(v: Any) -> str:
+    """The app sends a switch (true/false) or "auto"/"on"/"off"."""
+    if isinstance(v, bool):
+        return "on" if v else "off"
+    return str(v or "auto")
+
+
+def map_previews(tif: Path, processed: bool | None = None) -> dict[str, str]:
+    """The PNGs of a map (original or processed): cylindrical, the polar views it has, and for
+    Saturn the flat ring map (strip) and the rings' plan view: the newest processed ring map's
+    when ``processed`` (default: when ``tif`` is a processed map), else the original's."""
+    from derot.core.postprocess.mapmode import original_map
+    from derot.core.postprocess.ringmode import newest_processed_rings, processed_ring_pictures
+    from derot.core.ringmap import ring_files
+
     stem = tif.name.removesuffix(".tif")
     out = {"cyl": tif.with_suffix(".png")}
     for pole in ("north", "south"):
         out[pole] = tif.with_name(f"{stem}_{pole}.png")
+    rf = ring_files(tif)
+    out["rings"] = rf["strip"]
+    out["rings_plan"] = rf["plan"]
+    proc = tif != original_map(tif) if processed is None else processed
+    pr = newest_processed_rings(tif) if proc else None
+    if pr is not None:
+        pics = processed_ring_pictures(pr)
+        if pics["strip"].exists():
+            out["rings"] = pics["strip"]
+        if pics["plan"].exists():
+            out["rings_plan"] = pics["plan"]
     return {k: str(v) for k, v in out.items() if v.exists()}
+
+
+def _rings_tif(tif: Path) -> str | None:
+    """The original ring map TIFF of a map (to open in the Process tab), if it has one."""
+    from derot.core.ringmap import has_rings, ring_files
+
+    return str(ring_files(tif)["filled"]) if has_rings(tif) else None
 
 
 def globe_info(body: dict[str, Any]) -> dict[str, Any]:
     """The 3D view's inputs: texture (written beside the map), the night's tilt and CM, k.
     ``processed`` (default true): the map's newest processed version when there is one."""
     from derot.core.ephem.bodies import PLANETS
-    from derot.core.globe import context_for, find_map, load_map, texture
+    from derot.core.globe import context_for, find_map, load_map, ring_texture, texture
     from derot.core.postprocess.mapmode import newest_processed, original_map
+    from derot.core.postprocess.ringmode import newest_processed_rings
+    from derot.core.ringmap import R_INNER, R_OUTER, RING_EXTENT, load_rings
 
     try:
         tif = find_map(
@@ -127,13 +163,31 @@ def globe_info(body: dict[str, Any]) -> dict[str, Any]:
         raise ApiError(409, str(exc)) from exc
     ctx = context_for(m)
     data = PLANETS[m.planet]
+    balance = bool(body.get("balance", True))
+    want = bool(body.get("processed", True))
+    rings = None
+    rtex = ring_texture(tif, balance=balance, processed=want)
+    if rtex is not None:
+        rt = load_rings(tif)
+        rings = {
+            "texture": str(rtex),
+            "r_min": float(rt.log["r_min"]),
+            "r_max": float(rt.log["r_max"]),
+            "inner": R_INNER,
+            "outer": R_OUTER,
+            "extent": RING_EXTENT,
+        }
     return {
+        "rings": rings,
         "map": str(tif),
         "original": str(orig),
         "processed": tif != orig,
-        "has_processed": newest_processed(orig) is not None,
-        "previews": map_previews(tif),
-        "texture": str(texture(tif, balance=bool(body.get("balance", True)))),
+        "has_processed": (
+            newest_processed(orig) is not None or newest_processed_rings(orig) is not None
+        ),
+        "previews": map_previews(tif, want),
+        "rings_tif": _rings_tif(orig),
+        "texture": str(texture(tif, balance=balance)),
         "planet": m.planet.value,
         "system": m.system,
         "lon_increasing": m.log.get("lon_increasing", "left"),
@@ -152,12 +206,11 @@ def map_versions(body: dict[str, Any]) -> dict[str, Any]:
     Process tab), and that map's PNGs. Cheap: nothing is rendered."""
     from derot.core.globe import find_map
     from derot.core.postprocess.mapmode import newest_processed, original_map
+    from derot.core.postprocess.ringmode import newest_processed_rings
 
+    want = bool(body.get("processed", True))
     try:
-        tif = find_map(
-            Path(str(body.get("map") or body.get("folder") or "")),
-            bool(body.get("processed", True)),
-        )
+        tif = find_map(Path(str(body.get("map") or body.get("folder") or "")), want)
     except ValueError as exc:
         raise ApiError(409, str(exc)) from exc
     orig = original_map(tif)
@@ -165,8 +218,11 @@ def map_versions(body: dict[str, Any]) -> dict[str, Any]:
         "map": str(tif),
         "original": str(orig),
         "processed": tif != orig,
-        "has_processed": newest_processed(orig) is not None,
-        "previews": map_previews(tif),
+        "has_processed": (
+            newest_processed(orig) is not None or newest_processed_rings(orig) is not None
+        ),
+        "previews": map_previews(tif, want),
+        "rings_tif": _rings_tif(orig),
     }
 
 

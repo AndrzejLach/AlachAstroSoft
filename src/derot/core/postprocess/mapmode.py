@@ -137,13 +137,16 @@ def masks(seen: NDArray[np.bool_]) -> tuple[F32, F32]:
 class MapWork:
     """The padded, filled map and its masks; ``run`` processes inside the fixed-mask block."""
 
-    def __init__(self, img: F32, seen: NDArray[np.bool_] | None = None) -> None:
+    def __init__(
+        self, img: F32, seen: NDArray[np.bool_] | None = None, radius: float | None = None
+    ) -> None:
         self.seen = seen_mask(img) if seen is None else seen
         self.p = pad_size(img.shape[1])
         self.img = pad(fill_unseen(img, self.seen), self.p).astype(np.float32)
         pseen = pad(self.seen.astype(np.uint8), self.p) > 0
         mask, inner = masks(pseen)
-        self.fixed = ops.FixedMask(mask, inner, map_radius_px(img.shape[1]))
+        r = map_radius_px(img.shape[1]) if radius is None else radius
+        self.fixed = ops.FixedMask(mask, inner, r)
 
     def finish(self, out: F32) -> F32:
         """Cropped back; unseen = 0, seen kept above 0 (so it stays 'seen' in 16 bits)."""
@@ -159,12 +162,17 @@ class MapWork:
 
 
 def resolve_map(
-    recipe: Any, img: F32, planet: Planet | None, seen: NDArray[np.bool_] | None = None
+    recipe: Any,
+    img: F32,
+    planet: Planet | None,
+    seen: NDArray[np.bool_] | None = None,
+    radius: float | None = None,
 ) -> tuple[Any, dict[str, Any]]:
-    """recipe.resolve on a map (Auto measured on the seen part)."""
+    """recipe.resolve on a map (Auto measured on the seen part). ``radius``: the planet's
+    radius in pixels (default: a cylindrical map's, width / 2 pi)."""
     from derot.core.postprocess.recipe import resolve
 
-    w = MapWork(img, seen)
+    w = MapWork(img, seen, radius)
     with ops.fixed_mask(w.fixed):
         r, facts = resolve(recipe, w.img, None, planet)
     facts["map"] = True
@@ -172,12 +180,16 @@ def resolve_map(
 
 
 def apply_map(
-    recipe: Any, img: F32, planet: Planet | None, seen: NDArray[np.bool_] | None = None
+    recipe: Any,
+    img: F32,
+    planet: Planet | None,
+    seen: NDArray[np.bool_] | None = None,
+    radius: float | None = None,
 ) -> F32:
     """recipe.apply on a map: padded, filled, processed with the seen area as the planet."""
     from derot.core.postprocess.recipe import apply
 
-    w = MapWork(img, seen)
+    w = MapWork(img, seen, radius)
     with ops.fixed_mask(w.fixed):
         out = apply(recipe, w.img, None, planet)
     return w.finish(out)

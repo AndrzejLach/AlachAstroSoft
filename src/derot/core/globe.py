@@ -32,6 +32,7 @@ from numpy.typing import NDArray
 from derot.core.derotate.project import body_lonlat
 from derot.core.ephem.bodies import PLANETS, Planet
 from derot.core.maps import PlanetMap
+from derot.core.ringmap import RING_EXTENT, RingTexture, ray_hits_spheroid, sample_rings
 
 Arr = NDArray[np.float64]
 SHADINGS = ("limb", "flat", "phase")
@@ -126,12 +127,20 @@ def _sample(m: PlanetMap, lon: Arr, lat_g: Arr) -> tuple[NDArray[np.float32], ND
 
 
 def render_globe(
-    m: PlanetMap, view: GlobeView, ctx: GlobeContext | None = None
+    m: PlanetMap,
+    view: GlobeView,
+    ctx: GlobeContext | None = None,
+    rings: RingTexture | None = None,
 ) -> tuple[NDArray[np.float32], NDArray[np.float32], NDArray[np.float32], NDArray[np.float32]]:
     """(colour H x W (x C) in the map's scale, on-disc fraction, seen fraction, shaded unseen
-    fraction per pixel)."""
+    fraction per pixel). ``rings`` (Saturn): drawn in the equatorial plane with their opacity,
+    hiding and hidden by the globe; with phase shading the globe's shadow falls on the rings
+    and the rings' shadow on the globe, and the rings' unlit face is dim. The rings turn with
+    the globe: their ring longitude 0 (the near side when the ring map was made) is fixed to
+    the night's central meridian ``ctx.cm`` (without ``ctx``: to the view's)."""
     if view.shading not in SHADINGS:
         raise ValueError(f"shading is {', '.join(SHADINGS)}, not {view.shading!r}")
+    ring_cm = ctx.cm if ctx is not None else view.cm
     ctx = ctx or GlobeContext(m.planet, m.system)
     data = PLANETS[m.planet]
     k = data.polar_radius_km / data.equatorial_radius_km
@@ -139,7 +148,7 @@ def render_globe(
     ss = max(1, int(view.supersample))
     n = int(view.size) * ss
     c = (n - 1) / 2.0
-    radius = 0.46 * n
+    radius = 0.46 * n / (RING_EXTENT if rings is not None else 1.0)
     ys, xs = np.mgrid[0:n, 0:n].astype(float)
     u, v = (xs - c) / radius, (c - ys) / radius
     a = math.radians(view.axis_deg)  # north drawn at axis_deg CCW from up: un-rotate the screen
@@ -174,12 +183,39 @@ def render_globe(
         shade = mu0**ctx.ld_k * np.maximum(mu, 0.05) ** (ctx.ld_k - 1.0)
     else:
         shade = np.ones_like(mu)
+    sun = _direction(view.cm + ctx.sun_dlon, ctx.sun_lat, east) if view.shading == "phase" else d
+    if rings is not None and view.shading == "phase" and abs(sun[2]) > 1e-9:
+        u_s = -p[:, 2] / sun[2]  # the rings' shadow on the globe
+        qs = p + np.outer(u_s, sun)
+        a_sh = np.interp(np.hypot(qs[:, 0], qs[:, 1]), rings.r, rings.alpha, left=0.0, right=0.0)
+        shade = shade * np.where(on & (u_s > 0), 1.0 - 0.9 * a_sh, 1.0)
     seen &= on
-    img = np.where(seen[:, None], vals * shade[:, None], 0.0).astype(np.float32).reshape(n, n, -1)
-    a_on = on.reshape(n, n).astype(np.float32)
-    a_seen = seen.reshape(n, n).astype(np.float32)
+    img = np.where(seen[:, None], vals * shade[:, None], 0.0).astype(np.float32)
+    a_seen_v = seen.astype(np.float32)
     # the unseen surface is shaded like the rest of the sphere (else it looks like a flat ring)
-    a_grey = np.where(on & ~seen, shade, 0.0).reshape(n, n).astype(np.float32)
+    a_grey_v = np.where(on & ~seen, shade, 0.0).astype(np.float32)
+    if rings is not None and abs(d[2]) > 1e-9:
+        s_r = -p0[:, 2] / d[2]
+        pr = p0 + np.outer(s_r, d)
+        rho = np.hypot(pr[:, 0], pr[:, 1])
+        ring0 = math.radians(ring_cm if east else -ring_cm)  # body longitude of theta = 0
+        th = np.degrees(np.arctan2(pr[:, 1], pr[:, 0]) - ring0)
+        th = (th + 180.0) % 360.0 - 180.0
+        r_vals, alpha = sample_rings(rings, rho, th)
+        alpha = np.where(~on | (s_r > t), alpha, 0.0)  # the globe hides the far rings
+        lit = np.ones_like(rho)
+        if view.shading == "phase":
+            lit = np.where(ray_hits_spheroid(pr, sun, k), 0.03, 1.0)
+            if np.sign(sun[2]) != np.sign(d[2]):
+                lit = lit * 0.25  # looking at the unlit face: light through the rings
+        ar = alpha.astype(np.float32)
+        img = img * (1.0 - ar)[:, None] + (ar * lit)[:, None] * r_vals
+        a_seen_v = a_seen_v * (1.0 - ar) + ar
+        a_grey_v = a_grey_v * (1.0 - ar)
+    img = img.reshape(n, n, -1).astype(np.float32)
+    a_on = on.reshape(n, n).astype(np.float32)
+    a_seen = a_seen_v.reshape(n, n).astype(np.float32)
+    a_grey = a_grey_v.reshape(n, n).astype(np.float32)
     if ss > 1:  # coverage fractions give a soft limb and a soft seen/unseen edge
         size = (int(view.size), int(view.size))
         img = np.asarray(cv2.resize(img, size, interpolation=cv2.INTER_AREA), np.float32)
@@ -187,8 +223,8 @@ def render_globe(
         a_on = np.asarray(cv2.resize(a_on, size, interpolation=cv2.INTER_AREA), np.float32)
         a_seen = np.asarray(cv2.resize(a_seen, size, interpolation=cv2.INTER_AREA), np.float32)
         a_grey = np.asarray(cv2.resize(a_grey, size, interpolation=cv2.INTER_AREA), np.float32)
-        # colour of the seen part alone
-        img = (img / np.maximum(a_seen, 1e-6)[..., None]).astype(np.float32)
+    # colour of the seen part alone (img holds colour x seen fraction)
+    img = (img / np.maximum(a_seen, 1e-6)[..., None]).astype(np.float32)
     out = img if m.image.ndim == 3 else img[..., 0]
     return out.astype(np.float32), a_on, a_seen, a_grey
 
@@ -300,7 +336,9 @@ def find_map(path: Path, processed: bool | None = None) -> Path:
             tifs = [
                 p
                 for p in d.glob("*_map_*.tif")
-                if not p.stem.endswith(("_north", "_south")) and "_proc" not in p.stem
+                if not p.stem.endswith(("_north", "_south"))
+                and "_proc" not in p.stem
+                and p.with_name(p.stem + ".map.json").exists()  # not a ring or texture TIFF
             ]
             if tifs:
                 tif = max(tifs, key=lambda p: p.stat().st_mtime)
@@ -332,13 +370,17 @@ def make_globe(
     out_dir: Path | None = None,
     progress: Callable[[str], None] | None = None,
     balance: bool = True,
+    rings: str | bool = "auto",
+    processed_rings: bool = True,
 ) -> GlobeRun:
     """Still globe (+ turn animation) beside the map: ``<map>_globe.png``,
     ``<map>_globe_<turn>-<fps>fps.<fmt>``. ``lat``: "de" (the night's tilt), or degrees.
-    ``balance``: the map PNGs' neutral colour (else the stacks' own colour)."""
+    ``balance``: the map PNGs' neutral colour (else the stacks' own colour). ``rings``: "auto"
+    (Saturn with a ring map), "on" (an error without one) or "off"."""
     from derot.core.postprocess.animate import write_animation
 
     m = load_map(tif, balance)
+    rt = rings_for(tif, m, rings, balance, processed_rings)
     ctx = context_for(m)
     view = view or GlobeView()
     view.lat = ctx.de if lat == "de" else float(lat)
@@ -350,19 +392,90 @@ def make_globe(
     out.mkdir(parents=True, exist_ok=True)
     stem = tif.name.removesuffix(".tif")
     still = out / f"{stem}_globe.png"
-    cv2.imwrite(str(still), to_bgr8(*render_globe(m, view, ctx), lo, hi))
+    cv2.imwrite(str(still), to_bgr8(*render_globe(m, view, ctx, rt), lo, hi))
     run = GlobeRun(still)
     if turn:
         cms = turn_cms(m, ctx, frames, turn)
         imgs = []
         for i, c in enumerate(cms):
             view.cm = c
-            imgs.append(to_bgr8(*render_globe(m, view, ctx), lo, hi))
+            imgs.append(to_bgr8(*render_globe(m, view, ctx, rt), lo, hi))
             if progress:
                 progress(f"[{i + 1}/{len(cms)}] frame at CM {c:.1f}")
         run.cms = cms
         run.animations = write_animation(imgs, out, f"{stem}_globe_{turn}", formats, fps, progress)
     return run
+
+
+def rings_for(
+    tif: Path, m: PlanetMap, rings: str | bool, balance: bool, processed: bool = True
+) -> RingTexture | None:
+    """The ring texture to draw with this map, in the map's own brightness and colour: the
+    display balance of an original map, or (processed map) the processed / original ratio per
+    channel, so the rings keep their brightness next to the processed globe.
+    ``processed``: use the newest processed ring map (Process tab) when there is one; its detail
+    and colour are kept, its overall brightness is matched to the original rings' (as drawn
+    with this map), so rings and globe stay in step whichever of the two was processed."""
+    from derot.core.postprocess.mapmode import original_map
+    from derot.core.postprocess.ringmode import newest_processed_rings
+    from derot.core.ringmap import has_rings, load_rings
+
+    mode = {True: "on", False: "off"}.get(rings, rings) if isinstance(rings, bool) else str(rings)
+    if mode not in ("auto", "on", "off"):
+        raise ValueError(f"rings is auto, on or off, not {rings!r}")
+    available = m.planet is Planet.SATURN and has_rings(tif)
+    if mode == "off" or (mode == "auto" and not available):
+        return None
+    if not available:
+        raise ValueError(f"{tif.name}: no ring map (remake the map of a Saturn night)")
+    rt = load_rings(tif)
+    f = rt.filled if rt.filled.ndim == 3 else rt.filled[..., None]
+    channels = m.image.shape[2] if m.image.ndim == 3 else 1
+    factor = np.ones(channels, np.float32)
+    if m.log.get("processed"):
+        orig = load_map(original_map(tif))
+        both = m.seen & orig.seen
+        a = m.image if m.image.ndim == 3 else m.image[..., None]
+        b = orig.image if orig.image.ndim == 3 else orig.image[..., None]
+        if both.sum() > 100:
+            for c in range(min(channels, a.shape[2], b.shape[2])):
+                den = float(np.median(b[..., c][both]))
+                factor[c] = float(np.median(a[..., c][both])) / den if den > 0 else 1.0
+    elif balance and channels == 3:
+        gains = m.log.get("display_balance")
+        if gains:
+            factor = np.asarray(gains, np.float32)
+    if f.shape[2] == len(factor):
+        f = f * factor
+    proc = newest_processed_rings(tif) if processed else None
+    if proc is not None:
+        pr = load_rings(tif, proc)
+        g = pr.filled if pr.filled.ndim == 3 else pr.filled[..., None]
+        if g.shape == f.shape:
+            w = np.clip(rt.alpha, 0, 1)[:, None, None]  # brightness where the rings are dense
+            want = float((f * w).sum())
+            have = float((g * w).sum())
+            f = g * (want / have if have > 0 else 1.0)
+            rt.log = pr.log
+    rt.filled = (f if rt.filled.ndim == 3 else f[..., 0]).astype(np.float32)
+    return rt
+
+
+def ring_texture(tif: Path, balance: bool = True, processed: bool = True) -> Path | None:
+    """The rings as an 8-bit BGRA texture for the app's 3D view (same levels as the globe), or
+    None when the map has no rings."""
+    from derot.core.ringmap import ring_texture_png
+
+    m = load_map(tif, balance)
+    rt = rings_for(tif, m, "auto", balance, processed)
+    if rt is None:
+        return None
+    lo, hi = levels(m)
+    stem = tif.name.removesuffix(".tif")
+    out = tif.with_name(
+        f"{stem}_rings_texture.png" if balance else f"{stem}_rings_texture_unbalanced.png"
+    )
+    return ring_texture_png(rt, out, lo, hi)
 
 
 def texture(tif: Path, out: Path | None = None, width: int = 2048, balance: bool = True) -> Path:
@@ -397,6 +510,8 @@ __all__ = [
     "load_map",
     "make_globe",
     "render_globe",
+    "ring_texture",
+    "rings_for",
     "texture",
     "to_bgr8",
     "turn_cms",

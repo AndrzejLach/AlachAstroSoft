@@ -123,3 +123,66 @@ brings out the east-west smear at high latitudes that was already in the map (fe
 there); the auto colour of that recipe makes the belts greyer than the neutral display colour.
 Two bugs found on the real map, both fixed with tests: the globe and the polar views read the processed
 TIFF as 16-bit counts but used 0..1 levels (white).
+
+
+## 10d Saturn's rings: ring map, flat ring maps, rings on the globe (2026-12-06)
+Owner's request: rings on the globe, filled in from the pictures, with and without rings, and a flat
+ring map. Design in docs/design/maps.md ("Saturn's rings").
+
+### Synthetic truth (tests/test_ringmap.py)
+Frames from `synth.render_ringed`: true 3D rings (Cassini Division, globe hiding the far side, globe
+shadow on the rings), 3 stacks 30 min apart.
+- ring map against the true profile: median error < 8 % in the B and A rings, Cassini Division resolved;
+- far side behind the globe: flagged unseen, filled from the profile within 12 %; seen 40-95 %;
+- ringed globe: major axis and the near-side minor axis within 1.5 px of the ephemeris ring ellipse
+  (`saturn_rings`); with rings off the globe is unchanged pixel for pixel;
+- rings only for Saturn with a ring map: `run_map` writes the ring files, `find_map` never picks a ring
+  TIFF, `--rings auto|on|off` (on without a ring map is an error), service `globe/info` reports the ring
+  texture and the previews (`rings`, `rings_plan`), none once the files are gone.
+
+### Real data: Saturn autumn 2026 (56 stacks, 2026-10-17 to 2026-11-08)
+- 71.7 % of the ring cells seen, 85.6 % of the ring longitudes; per-stack radial stretch -2.85 to
+  +0.35 % (scale differences between nights, matched to the best stack's ansae);
+- azimuthal trend (fitted on trusted cells only) within 5 % of flat;
+- the ring outline on the stacks matches the ephemeris (out/compare/ring-overlay-11-08.png);
+- the profile is soft (about 65 px across the ansae with seeing): Cassini Division shows, the Encke
+  gap does not.
+
+![ring strip, rings from above, ringed globes](img/phase-10-rings.png)
+
+Top: flat ring map (theta across, 0 = near side; dimmed = filled) and the rings seen from above the
+south pole with the globe. Bottom: Python globe at the night's tilt (limb and phase shading, ring
+shadow on the globe, globe shadow on the rings) and tipped 25 degrees.
+
+### App
+Derotate tab → Map: the stage chips add "Ring map" and "Rings from above"; the 3D globe has a "Rings"
+switch for Saturn maps with a ring map (view widened to the rings), none for other planets; exported
+animations follow the switch. Self-test: Rings switch for a Saturn globe (view 2.60 -> 1.12 without
+rings), none for the Jupiter session. SceneKit preview checked on the autumn session
+(out/compare/app-ring-globe.png): the near side of the rings in front of the globe, the far side
+hidden by it. The preview draws no shadows (the exported Python globe does).
+
+### Ring-map processing and turning rings (2026-12-06)
+Owner: "add rings processing"; "rings should also rotate as globe itself".
+- The ring map (`<map>_rings_filled.tif`) is processed like a map (core/postprocess/ringmode.py): ring
+  longitude wraps, radius mirrored, every cell seen, Background & glow and moons off, the planet radius
+  = one Saturn radius in ring rows. Output `<...>_rings_filled_proc[_vN].tif` + its flat ring map and
+  rings from above (`_proc.png`, `_proc_plan.png`).
+- The globe (Python and app) uses the newest processed ring map when processed maps are on: its detail
+  and colour, at the original rings' overall brightness as drawn with the shown map (so rings and globe
+  stay in step whether one or both were processed). Opacity stays the original's.
+- Rings turn with the globe: ring longitude 0 (the near side when the ring map was made) is fixed to
+  the night's mid central meridian, in the Python renderer and the SceneKit preview.
+- Tests (tests/test_ringmap.py): rolling the ring map by half a turn commutes with processing (no seam
+  at theta +-180, max 3e-3); `derot process` of a maps folder lists the map and its ring map; versions
+  `_proc`, `_proc_v2`; the globe's processed rings keep the original's weighted brightness (1e-3) but not
+  its pixels; previews and `map/versions` follow the switch; the Process tab opens the ring map in map
+  mode; a wedge at theta 0 is on the near side at the night's CM and on the far side half a turn later.
+- Real data (autumn 2026, `--recipe saturn-belts`, 2 s): Cassini Division and the A/B ring edges sharper;
+  the recipe's colour makes the rings warmer. Sharpening also marks the boundary between seen and filled
+  parts in the flat ring map (thin lines along the arcs); on the globe it is hardly visible.
+
+![ring map before / after processing, globe with original / processed rings](img/phase-10-rings-processing.png)
+
+### Open
+- Spokes and other azimuthal detail are averaged away (the fill uses the radial profile).
