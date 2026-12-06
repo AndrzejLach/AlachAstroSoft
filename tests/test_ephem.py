@@ -51,8 +51,12 @@ def t_of(row: dict[str, str]) -> Time:
     return Time(float(row[JD]), format="jd", scale="utc")
 
 
-def _main_cm(g) -> float:  # System III for the giants, IAU otherwise
-    return list(g.cm_deg.values())[-1]
+def _main(lons: dict[str, float]) -> float:  # System III for the giants, IAU otherwise
+    return lons["IAU"] if "IAU" in lons else list(lons.values())[-1]
+
+
+def _main_cm(g) -> float:  # System III for the giants, IAU otherwise (Venus: not the clouds)
+    return g.cm_deg["IAU"] if "IAU" in g.cm_deg else list(g.cm_deg.values())[-1]
 
 
 @pytest.mark.parametrize("planet", list(Planet), ids=lambda p: p.value)
@@ -64,7 +68,7 @@ def test_geometry_vs_horizons(planet: Planet) -> None:
         when = r[JD]
         assert abs(dang(_main_cm(g), float(r["ObsSub-LON"]))) < 0.01, when
         assert abs(g.de_graphic_deg - float(r["ObsSub-LAT"])) < 0.001, when
-        assert abs(dang(list(g.sub_solar_lon_deg.values())[-1], float(r["SunSub-LON"]))) < 0.01
+        assert abs(dang(_main(g.sub_solar_lon_deg), float(r["SunSub-LON"]))) < 0.01
         assert abs(g.ds_graphic_deg - float(r["SunSub-LAT"])) < 0.001, when
         assert abs(dang(g.pole_pa_deg, float(r["NP.ang"]))) < 0.001, when
         assert abs(g.eq_diameter_arcsec - float(r["Ang-diam"])) < 0.001, when
@@ -234,3 +238,17 @@ def test_time_range_includes_end_and_parses_steps() -> None:
     assert guess_planet(Path("/x/2026-11-08-2044_8-Saturn_conv.tif")) is Planet.SATURN
     assert guess_planet(Path("/obs/jupiter/2026/cap.ser")) is Planet.JUPITER
     assert guess_planet(Path("/x/frame.png")) is None
+
+
+def test_venus_cloud_system_turns_in_four_days() -> None:
+    """Venus' UV cloud tops: retrograde like the body, one turn in 4.0 days; the default for
+    derotation and maps (the 243-day IAU spin barely moves in a night)."""
+    from derot.core.derotate.engine import default_derotation_system
+    from derot.core.ephem.rotation import VENUS_CLOUDS, default_systems
+
+    assert default_derotation_system(Planet.VENUS) is VENUS_CLOUDS
+    assert [s.name for s in default_systems(Planet.VENUS)] == ["IAU", "Clouds"]
+    w0, w4 = VENUS_CLOUDS.w(0.0, 1000.0), VENUS_CLOUDS.w(0.0, 1004.0)
+    assert math.remainder(w4 - w0, 360) == pytest.approx(0.0, abs=1e-9)
+    assert VENUS_CLOUDS.w(0.0, 1.0) - VENUS_CLOUDS.w(0.0, 0.0) == pytest.approx(-90.0)
+    assert VENUS_CLOUDS.w(0.0, 0.0) == pytest.approx(160.20)  # IAU W at J2000

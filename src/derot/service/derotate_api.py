@@ -238,9 +238,17 @@ def systems_of(s: DerotSession) -> list[dict[str, str]]:
     from derot.core.ephem.rotation import default_systems
 
     return [
-        {"name": x.name, "label": f"System {x.name}" if x.name != "IAU" else "IAU"}
+        {"name": x.name, "label": _system_label(x.name)}
         for x in default_systems(s.images[0].meas.target)
     ]
+
+
+def _system_label(name: str) -> str:
+    if name == "IAU":
+        return "IAU"
+    if name == "Clouds":
+        return "Cloud tops (4 d)"
+    return f"System {name}"
 
 
 def default_system(s: DerotSession) -> str:

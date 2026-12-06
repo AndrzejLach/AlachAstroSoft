@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+import astropy.units as u
 import numpy as np
 import pytest
 from astropy.time import Time
@@ -263,3 +264,35 @@ def test_batch_votes_sunlit_side_in_bad_seeing() -> None:
     for k, job in enumerate(jobs):
         m = res.measurements[job.path]
         assert math.hypot(m.center_x - (321.3 + k), m.center_y - 238.7) < 0.5
+
+
+@needs_kernels
+@pytest.mark.parametrize("rot", [37.0, 205.0])
+def test_round_planet_orientation_from_sunlit_side(rot: float) -> None:
+    """Venus has no rings, belts or moons: the bright limb alone sets the rotation
+    (unmirrored assumed when derot.toml does not say)."""
+    from derot.core.measure.batch import ImageJob, measure_session
+
+    pl = Planet.VENUS
+    t0 = Time("2026-04-24T18:40:00", scale="utc")
+    jobs = []
+    for k in range(4):
+        t = t0 + k * 300 * u.s
+        g = planet_geometry(pl, t)
+        truth = Measurement(
+            pl, t, "x", 160.0 + k, 150.0, 40.0, rot, False, g.apparent_flattening, g.pole_pa_deg
+        )
+        opt = SynthOptions(
+            bands=0,
+            blur_sigma_px=1.5,
+            seed=k,
+            phase_angle_deg=g.phase_angle_deg,
+            bright_limb_pa_deg=g.bright_limb_pa_deg,
+        )
+        jobs.append(ImageJob(Path(f"v{k}.tif"), pl, t, "test", data=render(truth, opt)))
+    res = measure_session(jobs, SessionSettings())
+    assert res.orientation["source"] == "sunlit side"
+    assert res.orientation.get("mirror_assumed")
+    assert abs(math.remainder(res.orientation["rotation_deg"] - rot, 360)) < 1.0
+    m = res.measurements[jobs[0].path]
+    assert m.fit["orientation_known"] and "assumed" in m.fit.get("orientation_note", "")

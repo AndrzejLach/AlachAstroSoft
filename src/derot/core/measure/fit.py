@@ -375,6 +375,7 @@ def fit_limb(
     else:
         r_guess = float(np.median(rad0))
 
+    round_orient: tuple[bool, float, float] | None = None
     # --- phase: drop the dark side only where the terminator really moves the edge ---
     defect_px = r_guess * (1.0 - math.cos(math.radians(g.phase_angle_deg)))
     diag["terminator_offset_px"] = defect_px
@@ -445,9 +446,25 @@ def fit_limb(
                 "margin": float(max(scores) - sorted(scores)[-2]),
             }
         else:  # the limb is a sharp edge, the terminator a soft one: pick the sharpest side
-            cands_a = np.radians(np.arange(0, 360, 5))
+            cands_a = np.radians(np.arange(0, 360, 1))
             bdir = float(max(cands_a, key=side_score))
             diag["bright_limb"] = "image"
+            # a round planet (no rings or belts to give the axis): the sunlit limb alone fixes the
+            # rotation for a given mirror state (a mirror about the Sun line keeps the bright limb
+            # where it is, so the mirror state is derot.toml's or assumed unmirrored); batch votes
+            mi = bool(mirrored) if opts.mirrored is not None else False
+            b0, b90 = bright_dir(0.0, mi), bright_dir(90.0, mi)
+            sense = 1.0 if math.remainder(b90 - b0, 2 * math.pi) > 0 else -1.0
+            rot = math.degrees(sense * math.remainder(bdir - b0, 2 * math.pi)) % 360.0
+            lit, dark = side_score(bdir), side_score(bdir + math.pi)
+            round_orient = (mi, b0, sense)
+            diag["sunlit_half_turn"] = {
+                "mirrored": mi,
+                "flip": 0.0,
+                "rotation_deg": rot,
+                "margin": float((lit - dark) / max(lit + dark, 1e-9)),
+                "mirror_assumed": opts.mirrored is None,
+            }
         ang_pts = np.arctan2(-(pts[:, 1] - cy), pts[:, 0] - cx)
         dang = np.abs(np.angle(np.exp(1j * (ang_pts - bdir))))
         used &= dang < math.radians(opts.phase_window_deg)
@@ -459,6 +476,20 @@ def fit_limb(
     ux, uy, r, inl_used = fit_circle(q, opts.edge_radius_px, opts.ransac_iter, thr, rng, r_guess)
     fx, fy = _from_frame(ux, uy, cx, cy, axis, k)
     r_edge = r
+    if round_orient is not None:
+        # the light's centre of mass leans from the disc centre toward the Sun (on the Sun
+        # line by symmetry): a finer bright-limb direction than the sharpest-edge search
+        _, b0_, sense_ = round_orient
+        yy, xx = np.mgrid[0 : lum.shape[0], 0 : lum.shape[1]]
+        inside = np.hypot(xx - fx, yy - fy) < 1.1 * r
+        bg = float(np.median(lum[~inside])) if (~inside).any() else 0.0
+        w = np.clip(lum - bg, 0, None) * inside
+        if w.sum() > 0:
+            mx, my = float((w * xx).sum() / w.sum()), float((w * yy).sum() / w.sum())
+            if math.hypot(mx - fx, my - fy) > 0.02 * r:
+                bdir_c = math.atan2(-(my - fy), mx - fx)
+                rot_c = math.degrees(sense_ * math.remainder(bdir_c - b0_, 2 * math.pi)) % 360.0
+                diag["sunlit_half_turn"]["rotation_deg"] = rot_c
     if opts.radius_px is not None:
         r = opts.radius_px
     elif opts.edge_model == "profile":

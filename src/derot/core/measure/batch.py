@@ -362,6 +362,8 @@ def _measure_group(
                     "source": "sunlit side",
                     "votes": f"{len(agree)}/{len(votes)}",
                 }
+                if agree[0].get("mirror_assumed"):
+                    sun_orient["mirror_assumed"] = True
         # the planet's own rotation between stacks decides the half-turn (Jupiter at small
         # phase has neither moons in every frame nor a usable sunlit side); the mirror state
         # comes from derot.toml or the sunlit side, else unmirrored is assumed
@@ -409,8 +411,11 @@ def _measure_group(
         if rotation is None and orient:
             # keep this image's own axis direction, choose the half-turn the moons chose
             ref = orient["rotation_deg"]
-            rot = rotation_from_axis(m0.axis_angle_deg, bool(mirrored), m0.pole_pa_deg)
-            rotation = rot if abs(math.remainder(rot - ref, 360)) < 90 else rot + 180.0
+            if m0.fit.get("axis_source") == "assumed":
+                rotation = ref  # no axis seen (round planet): the session's vote as it is
+            else:
+                rot = rotation_from_axis(m0.axis_angle_deg, bool(mirrored), m0.pole_pa_deg)
+                rotation = rot if abs(math.remainder(rot - ref, 360)) < 90 else rot + 180.0
         epx: float | None = None
         if fix_radius and scale and radius_px is None:
             ra = m0.ephemeris["eq_diameter_arcsec"] / 2.0

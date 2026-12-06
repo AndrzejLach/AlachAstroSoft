@@ -565,3 +565,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   seen, radius in ring rows); the globe uses the newest processed ring map with the processed map switch, at the original
   rings' brightness (so either may be processed alone). Ring longitude 0 is fixed to the night's mid CM, so the rings turn
   with the globe when dragged, spun or animated (they were fixed to the view).
+- 2026-12-06: Venus (owner asked for 2026 Venus maps): UV cloud tops get their own longitude system "Clouds" (4.0-day
+  retrograde solid body, W = 160.20 - 90.0 d), Venus' default for derotation and maps; IAU stays selectable and is the
+  one checked against Horizons. Round planets with no rings/belts/moons (Venus, Mercury) take their orientation from the
+  lit side: bright-limb direction refined by the light centroid, the session votes, mirror from derot.toml else assumed
+  unmirrored (it cannot be seen). One map per night only: the clouds change within days. See docs/validation/phase-10.md.

@@ -145,6 +145,11 @@ JUPITER_II = LongitudeSystem("II", 43.3, 870.270)
 JUPITER_III = LongitudeSystem("III")
 SATURN_I = LongitudeSystem("I", 227.2037, 844.3)
 SATURN_III = LongitudeSystem("III")
+# Venus' UV cloud tops super-rotate retrograde (the same sense as the solid body) once in about
+# 4 days (~100 m/s at the equator; e.g. Del Genio & Rossow 1990, Khatuntsev et al. 2013). The
+# 243-day IAU spin leaves the clouds smeared after an hour; this 4.0-day solid-body system is
+# a model (real periods are 4-5 days and vary with latitude and time), zero = IAU W at J2000.
+VENUS_CLOUDS = LongitudeSystem("Clouds", 160.20, -90.0)
 
 
 def default_systems(planet: Planet) -> list[LongitudeSystem]:
@@ -152,6 +157,8 @@ def default_systems(planet: Planet) -> list[LongitudeSystem]:
         return [JUPITER_I, JUPITER_II, JUPITER_III]
     if planet is Planet.SATURN:
         return [SATURN_I, SATURN_III]
+    if planet is Planet.VENUS:
+        return [IAU, VENUS_CLOUDS]
     return [IAU]
 
 
