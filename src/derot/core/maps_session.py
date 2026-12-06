@@ -121,7 +121,7 @@ def coverage_strip(m: PlanetMap, row_px: int = 10) -> NDArray[np.uint8]:
         lons = np.arange(a, b + step, step)
         xs = sorted({col(float(v)) for v in lons})
         for x in xs:
-            out[y0:y1, x] = (255, 214, 142)  # astro accent "Arctic" (BGR)
+            out[y0:y1, x] = (89, 122, 255)  # astro accent "Mars rust" (BGR)
     return out
 
 

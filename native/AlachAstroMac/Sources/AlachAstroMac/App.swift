@@ -16,9 +16,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // tool tips explain every tool and control: show them after 0.25 s instead of ~1.5 s
         UserDefaults.standard.set(250, forKey: "NSInitialToolTipDelay")
         Theme.registerFonts()
+        Theme.installAccent()   // AppKit controls in the app's accent, not system blue
         let host = NSHostingController(
             rootView: RootView()
                 .environment(app)
+                .tint(Theme.astro)   // switches, checkboxes, segments, sliders in the app's accent (not system blue)
                 .frame(minWidth: 980, minHeight: 600))
         host.sceneBridgingOptions = [.toolbars, .title]
         let w = NSWindow(contentViewController: host)

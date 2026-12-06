@@ -14,14 +14,14 @@ enum Theme {
     static let line = color(.init(dark: 0x2A3036, light: 0xD9DCDE))
     static let chip = color(.init(dark: 0x232A30, light: 0xE6E8EA))
     static let sel = color(.init(dark: 0x3EE0D0, light: 0x008C8C))
-    static let astro = color(.init(dark: 0x8ED6FF, light: 0x0B6E9E))   // "Arctic" (2026-12-06; was teal)
-    static let onAstro = color(.init(dark: 0x06283A, light: 0xFFFFFF))
+    static let astro = color(astroPair)   // "Mars rust" (2026-12-06; was Arctic, before that teal)
+    static let onAstro = color(.init(dark: 0x3D1206, light: 0xFFFFFF))
     static let run = color(.init(dark: 0xFFA62B, light: 0xC77700))
     /// The photo's own black and the label ink used on it (same in both themes).
     static let plate = Color.black
     static let skyInk = Color(hex: 0xC9D1E6)
     /// On the black image plate the dark-theme accents read best in both appearances.
-    static let astroOnPlate = Color(hex: 0x8ED6FF)
+    static let astroOnPlate = Color(hex: 0xFF7A59)
     static let runOnPlate = Color(hex: 0xFFA62B)
 
     static func color(_ p: Pair) -> Color {
@@ -29,6 +29,18 @@ enum Theme {
             let dark = app.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             return NSColor(hex: dark ? p.dark : p.light)
         })
+    }
+
+    static let astroPair = Pair(dark: 0xFF7A59, light: 0xB83E1E)
+
+    /// The app's accent for AppKit-drawn controls (switches, checkboxes, segmented controls,
+    /// prominent buttons): they read `NSColor.controlAccentColor`, which SwiftUI's `.tint` does not
+    /// reach and which an app sets with an asset-catalog AccentColor (needs Xcode's actool, not
+    /// available to the build). So the class getter is exchanged for one returning Theme.astro.
+    static func installAccent() {
+        guard let a = class_getClassMethod(NSColor.self, #selector(getter: NSColor.controlAccentColor)),
+              let b = class_getClassMethod(NSColor.self, #selector(getter: NSColor.derotAccent)) else { return }
+        method_exchangeImplementations(a, b)
     }
 
     /// Geist (SIL OFL) from the app bundle or `native/AlachAstroMac/Resources/fonts`; falls back to SF.
@@ -66,4 +78,13 @@ extension NSColor {
 
 extension Color {
     init(hex: UInt32) { self.init(nsColor: NSColor(hex: hex)) }
+}
+
+extension NSColor {
+    /// Theme.astro as an NSColor (dynamic: dark / light); swapped in for controlAccentColor.
+    @objc class var derotAccent: NSColor {
+        NSColor(name: "derotAccent") { app in
+            NSColor(hex: app.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? Theme.astroPair.dark : Theme.astroPair.light)
+        }
+    }
 }
