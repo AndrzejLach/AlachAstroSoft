@@ -35,6 +35,11 @@ struct CaptureStats: Sendable {
     var targetTime: Date?
     /// Detail on the planet: Laplacian RMS / mean brightness inside its disc, x 100 (seeing indicator).
     var sharpness: Double?
+    /// Band-pass detail on the planet for the focus helper: Laplacian (spacing 2) of a 3 x 3 box-smoothed image /
+    /// mean brightness, x 100. Pixel noise mostly drops out, so defocus shows clearly.
+    var focusDetail: Double?
+    /// Half-flux diameter of a small target (a star, radius < 20 px), px; nil for a planet.
+    var starHFD: Double?
     var error: String?
     /// The recording in progress, or the last one (finished = true).
     var recording: RecordingStats?
@@ -280,11 +285,11 @@ final class CameraController: @unchecked Sendable {
         guard wantPreview else { return }
         let frame = RawFrame(data: Data(buf), width: w, height: h, raw16: raw16, bayer: device.info.bayer, time: now)
         previewQueue.async { [self] in
-            let (img, hist, peak, sat, target, sharp) = render(frame)
+            let (img, hist, peak, sat, target, sharp, hfd, fd) = render(frame)
             lock.withLock {
                 image = img
                 stats.histogram = hist; stats.peakPct = peak; stats.saturatedPct = sat; stats.target = target; stats.targetTime = frame.time
-                stats.sharpness = sharp
+                stats.sharpness = sharp; stats.starHFD = hfd; stats.focusDetail = fd
                 stats.width = w; stats.height = h; stats.raw16 = raw16
                 previewBusy = false
             }
@@ -295,7 +300,7 @@ final class CameraController: @unchecked Sendable {
     // MARK: preview queue
 
     /// Debayered (2 x 2 cells) 8-bit preview, raw histogram, peak, saturation and target centroid.
-    private func render(_ f: RawFrame) -> (FrameImage?, [[Int]], Double, Double, FrameTarget?, Double?) {
+    private func render(_ f: RawFrame) -> (FrameImage?, [[Int]], Double, Double, FrameTarget?, Double?, Double?, Double?) {
         let w = f.width, h = f.height, n = w * h
         var lv = [UInt8](repeating: 0, count: n)
         f.data.withUnsafeBytes { src in
@@ -381,7 +386,7 @@ final class CameraController: @unchecked Sendable {
             if radius < 0.42 * Double(min(w, h)) { target = FrameTarget(x: sx / sw - 0.5 * (colour ? 1 : 0), y: sy / sw - 0.5 * (colour ? 1 : 0),
                                  radius: radius) }
         }
-        var sharp: Double?
+        var sharp: Double?, focus: Double?
         if let t = target {   // Laplacian RMS over the disc / its mean level
             let r = t.radius / Double(cs) * 0.9
             let x0 = max(1, Int(t.x / Double(cs) - r)), x1 = min(cw - 2, Int(t.x / Double(cs) + r))
@@ -399,6 +404,13 @@ final class CameraController: @unchecked Sendable {
                 }
             }
             if n > 50, sum > 0 { sharp = (l2 / Double(n)).squareRoot() / (sum / Double(n)) * 100 }
+            focus = bandDetail(cells, cw: cw, x0: x0, x1: x1, y0: y0, y1: y1, floor: floor)
+        }
+        var hfd: Double?
+        if let t = target, t.radius < 20 {   // a star: half-flux diameter (in sensor px)
+            let bg = Float(pct(hist[colour ? 1 : 0], 0.5))
+            hfd = halfFluxDiameter(cells, width: cw, height: ch, cx: t.x / Double(cs), cy: t.y / Double(cs),
+                                   radius: max(8, 4 * t.radius / Double(cs)), background: bg).map { $0 * Double(cs) }
         }
         let img = rgba.withUnsafeMutableBytes { p -> CGImage? in
             guard let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -406,7 +418,7 @@ final class CameraController: @unchecked Sendable {
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
             return ctx.makeImage()
         }
-        return (img.map(FrameImage.init), hist, Double(peak) / 255 * 100, Double(sat) / Double(max(n, 1)) * 100, target, sharp)
+        return (img.map(FrameImage.init), hist, Double(peak) / 255 * 100, Double(sat) / Double(max(n, 1)) * 100, target, sharp, hfd, focus)
     }
 }
 
@@ -465,4 +477,32 @@ func mosaicFrame(_ f: RawFrame, maxSide: Int = 800) -> (data: Data, width: Int, 
 private struct MetaBox: @unchecked Sendable {
     let value: [String: Any]
     init(_ v: [String: Any]) { value = v }
+}
+
+/// Band-pass detail inside a box of a grey image: 3 x 3 box smoothing, then a Laplacian with spacing 2,
+/// RMS over pixels above `floor`, divided by their mean and x 100.
+func bandDetail(_ c: [Float], cw: Int, x0: Int, x1: Int, y0: Int, y1: Int, floor: Float) -> Double? {
+    let ch = c.count / max(cw, 1)
+    let bx0 = max(4, x0), bx1 = min(cw - 5, x1), by0 = max(4, y0), by1 = min(ch - 5, y1)
+    guard bx1 > bx0 + 4, by1 > by0 + 4 else { return nil }
+    let ww = bx1 - bx0 + 7, hh = by1 - by0 + 7
+    var b = [Float](repeating: 0, count: ww * hh)   // box-smoothed copy of the region (with a 3 px margin)
+    for y in 0..<hh {
+        for x in 0..<ww {
+            let sy = by0 - 3 + y, sx = bx0 - 3 + x
+            var acc: Float = 0
+            for dy in -1...1 { for dx in -1...1 { acc += c[(sy + dy) * cw + sx + dx] } }
+            b[y * ww + x] = acc / 9
+        }
+    }
+    var l2 = 0.0, sum = 0.0, n = 0
+    for y in 3..<(hh - 3) {
+        for x in 3..<(ww - 3) {
+            let i = y * ww + x, v = b[i]
+            guard c[(by0 - 3 + y) * cw + bx0 - 3 + x] >= floor else { continue }
+            let lap = 4 * v - b[i - 2] - b[i + 2] - b[i - 2 * ww] - b[i + 2 * ww]
+            l2 += Double(lap * lap); sum += Double(v); n += 1
+        }
+    }
+    return n > 50 && sum > 0 ? (l2 / Double(n)).squareRoot() / (sum / Double(n)) * 100 : nil
 }
