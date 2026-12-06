@@ -173,7 +173,7 @@ def test_make_animation_fps_reverse_and_formats(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         make_animation(frames[:1], tmp_path, "x")
     with pytest.raises(ValueError):
-        make_animation(frames, tmp_path, "x", ("mp4",))
+        make_animation(frames, tmp_path, "x", ("avi",))
     with pytest.raises(ValueError):
         make_animation(frames, tmp_path, "x", fps=0)
     plain = make_animation(frames, tmp_path / "o", "x", ("gif",), fps=12.5)[0]

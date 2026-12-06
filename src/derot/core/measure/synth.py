@@ -28,6 +28,7 @@ class SynthOptions:
     phase_angle_deg: float = 0.0
     bright_limb_pa_deg: float = 90.0  # sky PA of the sunlit limb
     minnaert_k: float = 0.7  # solar-incidence exponent of the shading (1 = Lambert)
+    sun_shading: bool = False  # render_textured: Minnaert mu0^k mu^(k-1), Sun from the ephemeris
     ring_b_deg: float | None = None  # Saturn ring opening (None = no rings)
     ring_inner: float = 1.24  # in equatorial radii
     ring_outer: float = 2.27
@@ -131,6 +132,13 @@ def render_textured(
     from derot.core.ephem.bodies import PLANETS
 
     fg = frame_geometry(m, system)
+    sun = None
+    if opt.sun_shading:
+        from derot.core.maps import _mu0, _sun_body
+
+        sun = _sun_body(m, fg.body)
+        kf = fg.k
+        km = (opt.limb_darkening + 1.0) / 2.0  # equals mu ** limb_darkening at zero phase
     h, w = opt.height, opt.width
     acc = np.zeros(h * w)
     ys0, xs0 = np.mgrid[0:h, 0:w].astype(float)
@@ -138,7 +146,13 @@ def render_textured(
         for dx in (-0.25, 0.25):
             b, on, mu = pixels_to_body(fg, (xs0 + dx).ravel(), (ys0 + dy).ravel())
             lon, lat = body_lonlat(b, PLANETS[m.target].east_positive)
-            val = np.where(on, texture(lon, lat) * np.clip(mu, 0, 1) ** opt.limb_darkening, 0.0)
+            mu1 = np.clip(mu, 1e-6, 1)
+            if sun is None:
+                shade = mu1**opt.limb_darkening
+            else:
+                # Minnaert diverges at the sunlit limb for k < 1: hold mu above 0.05 there
+                shade = np.clip(_mu0(b, sun, kf), 0, 1) ** km * np.maximum(mu1, 0.05) ** (km - 1.0)
+            val = np.where(on, texture(lon, lat) * shade, 0.0)
             acc += val
     img = (acc / 4.0).reshape(h, w)
     for e, n in opt.moons:

@@ -162,7 +162,21 @@ def _stack(job: Job) -> dict[str, Any]:
     return stack_job(job)
 
 
+def _map(job: Job) -> dict[str, Any]:
+    from derot.service.map_api import map_job
+
+    return map_job(job)
+
+
+def _globe(job: Job) -> dict[str, Any]:
+    from derot.service.map_api import globe_job
+
+    return globe_job(job)
+
+
 RUNNERS: dict[str, Runner] = {
+    "map": _map,
+    "globe": _globe,
     "stack": _stack,
     "process-folder": _process_folder,
     "animate": _animate,

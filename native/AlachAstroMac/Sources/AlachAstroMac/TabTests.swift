@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, firstRun), (.capture, cameraContract), (.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.ephemeris, firstRun), (.capture, cameraContract), (.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.capture, captureFocus), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -180,6 +180,36 @@ extension TabTests {
               && !rolled.contains { $0.contains("_proc") || $0.hasSuffix(".png") },
               "derotate: rolling saved unprocessed into raw/ or conv/ (\(rolled.count) files)")
         check(d.outcomeFolder == rawDir && d.outcomeGen > 0, "derotate: result handed to Process (\(d.outcomeFolder ?? "none"))")
+        // planet map of the night
+        d.mapRes = 1.0
+        d.mapProj = ["cyl", "north"]
+        await d.makeMap()
+        let mapFiles = (try? FileManager.default.contentsOfDirectory(atPath: d.mapOutDir ?? "")) ?? []
+        check(Set(d.mapPreviews.keys) == ["cyl", "north"] && d.mapCoverage != nil
+              && mapFiles.filter { $0.hasSuffix(".tif") }.count == 2 && mapFiles.contains { $0.hasSuffix(".map.json") },
+              "derotate: map written (\(mapFiles.count) files; \(d.mapStatus))")
+        check(d.mapOnStage == "cyl" && d.image != nil && d.imageSize.width == 2 * d.imageSize.height,
+              "derotate: cylindrical map on the stage (\(Int(d.imageSize.width))x\(Int(d.imageSize.height)))")
+        d.showMap("north")
+        check(d.mapOnStage == "north" && d.imageSize.width == d.imageSize.height, "derotate: polar view on the stage")
+        // 3D globe and its turn animation
+        await d.showGlobe()
+        let gi = d.globe.info
+        check(d.mapOnStage == "globe" && gi != nil && FileManager.default.fileExists(atPath: gi?.texture ?? "")
+              && abs(d.globe.cm - (gi?.cm ?? -1)) < 1e-6,
+              "derotate: globe on the stage (CM \(gi.map { String(format: "%.1f", $0.cm) } ?? "none"), texture written)")
+        let cm0 = d.globe.cm
+        d.globe.drag(dx: 40, dy: 0)
+        check(abs(d.globe.cm - cm0) > 5, "derotate: dragging turns the globe (\(String(format: "%.1f", cm0)) -> \(String(format: "%.1f", d.globe.cm)))")
+        d.globe.resetToNight()
+        d.globeFrames = 12; d.globeSize = 400; d.globeFormats = ["webp", "mp4"]
+        await d.exportGlobe()
+        let gfiles = d.globeFiles
+        check(gfiles.count == 3 && gfiles.allSatisfy { FileManager.default.fileExists(atPath: $0) }
+              && gfiles.contains { $0.hasSuffix(".mp4") } && gfiles.contains { $0.hasSuffix("_globe.png") },
+              "derotate: globe turn animation exported (\(d.globeStatus))")
+        d.showMap("cyl")
+        check(d.mapOnStage == "cyl" && !d.globe.spinning, "derotate: back from the globe to the map")
     }
 }
 
@@ -637,6 +667,49 @@ extension TabTests {
         check(!a.isOpen && !cap.isRunning, "adc: helper closed, camera released")
     }
 
+    /// Focus helper: the pure parts, then a focus run on the simulated planet camera with a hidden best focus.
+    static func captureFocus(_ app: AppModel, _ folder: String) async {
+        // parabola fit: exact curve peaking at 2.3
+        let pts = (0...6).map { (x: Double($0), y: 10 - 0.8 * pow(Double($0) - 2.3, 2)) }
+        let fit = fitFocus(pts, higherIsBetter: true)
+        check(fit?.fitted == true && abs((fit?.best ?? 0) - 2.3) < 0.01, "focus: parabola fit finds the peak (\(fit.map { String(format: "%.2f", $0.best) } ?? "none"))")
+        check(fitFocus(Array(pts.prefix(3)), higherIsBetter: true)?.fitted == false, "focus: no turning point yet when the curve still rises")
+        // half-flux diameter of a Gaussian star = its FWHM (2.355 sigma)
+        let w = 64, sigma = 2.5
+        var img = [Float](repeating: 10, count: w * w)
+        for y in 0..<w { for x in 0..<w { img[y * w + x] += Float(200 * exp(-(pow(Double(x) - 31.3, 2) + pow(Double(y) - 32.6, 2)) / (2 * sigma * sigma))) } }
+        let hfd = halfFluxDiameter(img, width: w, height: w, cx: 30, cy: 33, radius: 16, background: 10) ?? 0
+        check(abs(hfd - 2.355 * sigma) < 0.6, "focus: star half-flux diameter \(String(format: "%.2f", hfd)) px (Gaussian FWHM \(String(format: "%.2f", 2.355 * sigma)))")
+
+        let cap = app.capture, f = cap.focus
+        await useSimulator(cap)
+        let saved = (cap.settings, cap.follow)
+        defer { (cap.settings, cap.follow) = saved; f.on = false; f.reset(keepSteps: false); (cap.controller?.device as? SimCamera)?.simulateFocuser(best: nil) }
+        cap.follow = false
+        cap.settings = CameraSettings()
+        await cap.acquire("capture", camera: "sim:planet")
+        guard cap.isRunning, let sim = cap.controller?.device as? SimCamera else { check(false, "focus: simulated camera running"); return }
+        sim.simulateFocuser(best: 3.4)
+        f.on = true
+        f.reset(keepSteps: false)
+        f.stepPosition = 0; f.stepSize = 1
+        var values: [Double] = []
+        for _ in 0...6 {
+            f.reset()                                      // the window holds the new position only
+            try? await Task.sleep(for: .milliseconds(2800))
+            values.append(f.current ?? 0)
+            f.recordStep()
+            sim.moveFocus(1)
+        }
+        let peak = values.indices.max { values[$0] < values[$1] } ?? -1
+        check(f.mode == "planet" && peak >= 2 && peak <= 4 && values[peak] > 1.3 * min(values[0], values[6]),
+              "focus: meter peaks near the hidden focus (\(values.map { String(format: "%.1f", $0) }.joined(separator: " ")))")
+        let best = f.fit?.best ?? -9
+        check(f.fit?.fitted == true && abs(best - 3.4) < 1, "focus: run finds best focus at step \(String(format: "%.2f", best)) (hidden 3.4); \(f.advice)")
+        check(f.advice.contains("go back"), "focus: advice says which way to turn")
+        await cap.release(all: true)
+    }
+
     static func collimateCamera(_ app: AppModel, _ folder: String) async {
         let c = app.collimate
         await app.capture.refresh()
@@ -713,6 +786,12 @@ extension TabTests {
         case .derotate:
             let d = app.derotate
             if let f = app.measure.folder, d.folder != f { await d.open(f) }
+            if let tif = env["DEROT_SNAPSHOT_GLOBE"] {   // a saved map (<...>_map_<system>.tif) on the 3D globe
+                d.mapTif = tif
+                await d.showGlobe()
+                if let cm = env["DEROT_SNAPSHOT_GLOBE_CM"].flatMap(Double.init) { d.globe.cm = cm }
+            }
+            if env["DEROT_SNAPSHOT_GLOBE"] != nil { return }
             await SelfTest.waitFor(120) { d.analysis != nil }
             if env["DEROT_SNAPSHOT_RUN"] == "1" { await d.applyRecommended(save: false); await d.run("preview") }
             if env["DEROT_SNAPSHOT_ROLLING"] == "1" {

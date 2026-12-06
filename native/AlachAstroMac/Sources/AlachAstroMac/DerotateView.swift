@@ -81,6 +81,30 @@ final class DerotateStore {
     var handedGen = -1   // Measure's outcomeGen this tab last loaded
     var rollingDirs: [String] = []   // rolling-N<n>/raw and /conv
     var job: JobState?
+    // planet map (cylindrical + polar views) of the whole night
+    var mapProj: Set<String> = ["cyl", "north", "south"]
+    var mapRes = 0.25
+    var mapSource = "conv"
+    var mapGrid = true
+    var mapBalance = true   // neutral colour in the map PNGs and the globe (the TIFFs keep the stacks' colour)
+    private var globeBalanced: Bool?
+    var mapPreviews: [String: String] = [:]   // projection -> PNG path
+    var mapCoverage: String?
+    var mapOutDir: String?
+    var mapStatus = "Unrolls every stack in use into one map of the planet."
+    /// Projection shown on the stage (nil: a frame or a derotation result is shown; "globe": 3D).
+    var mapOnStage: String?
+    var mapTif: String?
+    // 3D globe + turn animation
+    let globe = GlobeModel()
+    var globeShading = "limb"
+    var globeTurn = "seen"
+    var globeFrames = 72
+    var globeFps = 24.0
+    var globeSize = 600
+    var globeFormats: Set<String> = ["webp"]
+    var globeFiles: [String] = []
+    var globeStatus = "Turn the globe on the stage, then export a turn-around animation."
     private var windowLogTask: Task<Void, Never>?
     private var suppressLogs = false
 
@@ -235,6 +259,8 @@ final class DerotateStore {
     func previewFrame(_ f: DerotFrame) async {
         shownFrame = f.tag
         resultKinds = []
+        mapOnStage = nil
+        globe.spinning = false
         do {
             async let d = service.frame(f.path)
             async let png = service.preview(f.path, moons: moons, edges: edges)
@@ -254,7 +280,8 @@ final class DerotateStore {
     }
 
     func reloadStage() async {
-        if !resultKinds.isEmpty { await loadResult() }
+        if let p = mapOnStage, p != "globe" { showMap(p) }
+        else if !resultKinds.isEmpty { await loadResult() }
         else if let t = shownFrame, let f = frames.first(where: { $0.tag == t }) { await previewFrame(f) }
     }
 
@@ -281,6 +308,7 @@ final class DerotateStore {
                 status = r["status"]?.string ?? "Done"
                 let kinds = r["kinds"]?.array.compactMap(\.string) ?? []
                 if !kinds.isEmpty {
+                    mapOnStage = nil
                     resultKinds = kinds
                     shownFrame = nil
                     limb = nil
@@ -319,6 +347,111 @@ final class DerotateStore {
         } catch { self.error = error.localizedDescription; job = nil }
     }
 
+    // MARK: planet map
+
+    static let mapNames = ["cyl": "Cylindrical", "north": "North pole", "south": "South pole", "globe": "Globe"]
+
+    /// The map on the 3D globe (its texture is written beside the map by the service).
+    func showGlobe() async {
+        guard let tif = mapTif else { return }
+        do {
+            if globe.info?.map != tif || globeBalanced != mapBalance {
+                let i: GlobeInfo = try await service.postJSON(
+                    "api/globe/info", ["map": .string(tif), "balance": .bool(mapBalance)])
+                let keep = globe.info?.map == tif ? (globe.cm, globe.lat) : nil
+                globe.load(i)
+                if let keep { globe.cm = keep.0; globe.lat = keep.1 }   // colour change only: same view
+                globeBalanced = mapBalance
+            }
+            mapOnStage = "globe"
+            shownFrame = nil
+            limb = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func exportGlobe() async {
+        guard let tif = mapTif, !running, !globeFormats.isEmpty else { return }
+        let j = JobState(title: "Globe animation")
+        job = j
+        let fmts = ["webp", "mp4", "gif", "apng"].filter { globeFormats.contains($0) }.joined(separator: ",")
+        var params: [String: JSONValue] = [
+            "map": .string(tif), "shading": .string(globeShading), "turn": .string(globeTurn),
+            "frames": .number(Double(globeFrames)), "fps": .number(globeFps), "size": .number(Double(globeSize)),
+            "formats": .string(fmts), "balance": .bool(mapBalance)]
+        if globe.info != nil {   // start from the view on the stage
+            params["cm"] = .number(globe.cm)
+            params["lat"] = .number(globe.lat)
+        }
+        do {
+            try await service.runJob("globe", params: params, into: j)
+            if j.finished == "done", let r = j.raw {
+                globeFiles = ([r["still"]?.string] + (r["animations"]?.array.map(\.string) ?? [])).compactMap { $0 }
+                globeStatus = "Saved \(globeFiles.count) files beside the map: " +
+                    globeFiles.map { URL(fileURLWithPath: $0).pathExtension }.joined(separator: ", ")
+            } else if j.finished == "error" {
+                globeStatus = "Failed: \(j.text)"
+            }
+            try? await Task.sleep(for: .seconds(2))
+            if job === j { job = nil }
+        } catch { self.error = error.localizedDescription; job = nil }
+    }
+
+    func revealGlobe() {
+        let urls = globeFiles.map { URL(fileURLWithPath: $0) }
+        if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+    }
+
+    func makeMap() async {
+        guard folder != nil, !running, !mapProj.isEmpty else { return }
+        let j = JobState(title: "Planet map")
+        job = j
+        let proj = ["cyl", "north", "south"].filter { mapProj.contains($0) }.joined(separator: ",")
+        do {
+            try await service.runJob("map", params: base.merging([
+                "system": .string(system), "proj": .string(proj), "res": .number(mapRes),
+                "source": .string(mapSource), "grid": .bool(mapGrid), "balance": .bool(mapBalance)]) { $1 }, into: j)
+            if j.finished == "done", let r = j.raw {
+                var prev: [String: String] = [:]
+                if case .object(let o)? = r["previews"] { for (k, v) in o { if let s = v.string { prev[k] = s } } }
+                mapPreviews = prev
+                mapCoverage = r["coverage"]?.string
+                mapOutDir = r["out_dir"]?.string
+                mapTif = r["files"]?.array.compactMap(\.string).first {
+                    $0.hasSuffix(".tif") && !$0.hasSuffix("_north.tif") && !$0.hasSuffix("_south.tif") }
+                globeFiles = []
+                let n = Int(r["frames"]?.double ?? 0)
+                let pct = r["covered_pct"]?.double ?? 0
+                mapStatus = "\(n) stacks · system \(r["system"]?.string ?? system) · \(pct.formatted(.number.precision(.fractionLength(0...1)))) % of longitudes seen"
+                if let first = ["cyl", "north", "south"].first(where: { prev[$0] != nil }) { showMap(first) }
+            } else if j.finished == "error" {
+                mapStatus = "Failed: \(j.text)"
+            }
+            try? await Task.sleep(for: .seconds(2))
+            if job === j { job = nil }
+        } catch { self.error = error.localizedDescription; job = nil }
+    }
+
+    func showMap(_ proj: String) {
+        if proj == "globe" { Task { await showGlobe() }; return }
+        globe.spinning = false
+        guard let path = mapPreviews[proj], let img = NSImage(contentsOfFile: path) else { return }
+        let rep = img.representations.first
+        let size = CGSize(width: rep?.pixelsWide ?? Int(img.size.width), height: rep?.pixelsHigh ?? Int(img.size.height))
+        mapOnStage = proj
+        shownFrame = nil
+        limb = nil
+        image = img
+        imageSize = size
+        camera.imageSize = size
+        fitRect = CGRect(origin: .zero, size: size)
+        camera.show(fitRect)
+    }
+
+    func revealMap() {
+        let urls = mapPreviews.values.sorted().map { URL(fileURLWithPath: $0) }
+        if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+    }
+
     func cancel() {
         guard let j = job, j.running, !j.id.isEmpty else { return }
         Task { try? await service.cancelJob(j.id) }
@@ -345,18 +478,30 @@ struct DerotateView: View {
                 .navigationSplitViewColumnWidth(min: 290, ideal: 310)
         } detail: {
             VStack(spacing: 0) {
-                ImageStage(image: store.image, pixelSize: store.imageSize, camera: store.camera, fitRect: store.fitRect) { cam in
-                    if let limb = store.limb {
-                        LimbLayer(points: limb, camera: cam)
+                Group {
+                    if store.mapOnStage == "globe" {
+                        GlobeStage(model: store.globe)
+                    } else {
+                        ImageStage(image: store.image, pixelSize: store.imageSize, camera: store.camera, fitRect: store.fitRect) { cam in
+                            if let limb = store.limb {
+                                LimbLayer(points: limb, camera: cam)
+                            }
+                        }
+                        .overlay(alignment: .topTrailing) { ZoomControls(camera: store.camera, fitRect: store.fitRect).padding(14) }
                     }
                 }
-                .overlay(alignment: .topTrailing) { ZoomControls(camera: store.camera, fitRect: store.fitRect).padding(14) }
                 .overlay(alignment: .bottom) {
                     if let j = store.job { JobProgressView(job: j) { store.cancel() }.padding(.bottom, 18) }
                 }
                 .overlay(alignment: .top) { if let e = store.error { ErrorBanner(text: e) { store.error = nil } } }
                 .overlay(alignment: .topLeading) {
-                    if !store.resultKinds.isEmpty {
+                    if let p = store.mapOnStage {
+                        Text("Map · \(DerotateStore.mapNames[p] ?? p)")
+                            .font(Theme.brand(12, .medium))
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .glassEffect(.regular, in: .capsule)
+                            .padding(14)
+                    } else if !store.resultKinds.isEmpty {
                         Text(store.showRaw || !store.resultKinds.contains("preview") ? "Result · raw" : "Result · preview")
                             .font(Theme.brand(12, .medium))
                             .padding(.horizontal, 12).padding(.vertical, 6)
@@ -532,6 +677,7 @@ struct DerotateSidebar: View {
                     Button("Reveal in Finder", systemImage: "folder") { store.revealRolling() }
                 }
             }
+            MapSection()
         }
         .formStyle(.grouped)
     }
@@ -741,6 +887,119 @@ struct RecommendationCard: View {
             }
             .labelsHidden()
             .disabled(!store.canRate)
+        }
+    }
+}
+
+/// Planet map of the whole night: projections, resolution, source; the result on the stage.
+struct MapSection: View {
+    @Environment(DerotateStore.self) private var store
+
+    private func projBinding(_ p: String) -> Binding<Bool> {
+        Binding(get: { store.mapProj.contains(p) },
+                set: { on in if on { store.mapProj.insert(p) } else { store.mapProj.remove(p) } })
+    }
+
+    var body: some View {
+        @Bindable var store = store
+        Section("Map") {
+            HStack {
+                ForEach(["cyl", "north", "south"], id: \.self) { p in
+                    Toggle(DerotateStore.mapNames[p] ?? p, isOn: projBinding(p)).toggleStyle(.checkbox)
+                }
+            }
+            .help("Cylindrical: latitude against longitude, the whole night unrolled. Polar: each pole seen from above, out to the equator.")
+            Picker("Resolution", selection: $store.mapRes) {
+                Text("0.5° (fast)").tag(0.5)
+                Text("0.25°").tag(0.25)
+                Text("0.1° (large)").tag(0.1)
+            }
+            Picker("From", selection: $store.mapSource) {
+                Text("Sharpened stacks (_conv)").tag("conv")
+                Text("Raw stacks").tag("raw")
+            }
+            .help("Raw stacks give a map for your own processing; sharpened ones show detail right away")
+            Toggle("Grid on the PNG", isOn: $store.mapGrid)
+            Toggle("Neutral colour", isOn: $store.mapBalance)
+                .help("Balance the map pictures and the globe so the planet's average colour is neutral (stacks are often blue or red). The 16-bit TIFF keeps the stacks' own colour for processing.")
+                .onChange(of: store.mapBalance) { if store.mapOnStage == "globe" { Task { await store.showGlobe() } } }
+            Button { Task { await store.makeMap() } } label: {
+                Label("Make map", systemImage: "globe.americas").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .disabled(store.frames.isEmpty || store.running || store.mapProj.isEmpty)
+            .help("Every stack in use, in the system above, into <folder>/maps: 16-bit TIFF + PNG per projection, a coverage strip and a log")
+            if !store.mapPreviews.isEmpty {
+                Picker("Show", selection: Binding(get: { store.mapOnStage ?? "" }, set: { store.showMap($0) })) {
+                    ForEach(["cyl", "north", "south"].filter { store.mapPreviews[$0] != nil } + (store.mapTif != nil ? ["globe"] : []), id: \.self) {
+                        Text(DerotateStore.mapNames[$0] ?? $0).tag($0)
+                    }
+                }
+                .pickerStyle(.segmented)
+                if let c = store.mapCoverage, let img = NSImage(contentsOfFile: c) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Longitudes each stack added").font(.caption).foregroundStyle(.secondary)
+                        Image(nsImage: img).resizable().interpolation(.none).frame(height: 60)
+                            .clipShape(.rect(cornerRadius: 4))
+                    }
+                }
+                Button("Reveal in Finder", systemImage: "folder") { store.revealMap() }
+            }
+            Text(store.mapStatus).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+        }
+        if store.mapTif != nil { GlobeSection() }
+    }
+}
+
+/// Turn-around animation of the globe (rendered by the service, same as `derot globe`).
+struct GlobeSection: View {
+    @Environment(DerotateStore.self) private var store
+
+    private func fmt(_ f: String) -> Binding<Bool> {
+        Binding(get: { store.globeFormats.contains(f) },
+                set: { on in if on { store.globeFormats.insert(f) } else { store.globeFormats.remove(f) } })
+    }
+
+    var body: some View {
+        @Bindable var store = store
+        Section("Globe animation") {
+            Picker("Turn", selection: $store.globeTurn) {
+                Text("Swing over the seen part").tag("seen")
+                Text("Full rotation").tag("full")
+            }
+            .help("A short night saw only part of the planet: the swing keeps the seen part in front, a full turn shows the unseen side in grey")
+            Picker("Shading", selection: $store.globeShading) {
+                Text("Limb darkening (like a photo)").tag("limb")
+                Text("Flat (like the map)").tag("flat")
+                Text("Phase (the night's sunlight)").tag("phase")
+            }
+            Stepper("\(store.globeFrames) frames", value: $store.globeFrames, in: 12...360, step: 12)
+            LabeledContent("Frame rate") {
+                HStack {
+                    TextField("fps", value: $store.globeFps, format: .number.precision(.fractionLength(0...1)))
+                        .labelsHidden().frame(width: 50).multilineTextAlignment(.trailing)
+                    Text("fps").foregroundStyle(.secondary)
+                }
+            }
+            Picker("Size", selection: $store.globeSize) {
+                Text("400 px").tag(400); Text("600 px").tag(600); Text("900 px").tag(900)
+            }
+            HStack {
+                ForEach(["webp", "mp4", "gif", "apng"], id: \.self) { f in
+                    Toggle(f.uppercased(), isOn: fmt(f)).toggleStyle(.checkbox)
+                }
+            }
+            .help("WebP and APNG are lossless, GIF has 256 colours, MP4 plays everywhere")
+            Button { Task { await store.exportGlobe() } } label: {
+                Label("Export turn animation", systemImage: "film").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .disabled(store.running || store.globeFormats.isEmpty)
+            .help("Starts from the view on the stage (turn it with the Globe view), saved beside the map")
+            if !store.globeFiles.isEmpty {
+                Button("Reveal in Finder", systemImage: "folder") { store.revealGlobe() }
+            }
+            Text(store.globeStatus).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
         }
     }
 }

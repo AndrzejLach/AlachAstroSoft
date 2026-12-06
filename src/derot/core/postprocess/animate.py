@@ -17,7 +17,7 @@ from numpy.typing import NDArray
 from derot.core.io.images import IMAGE_SUFFIXES
 from derot.core.postprocess.run import PROC_SUFFIX
 
-ANIMATION_FORMATS = ("apng", "gif", "webp")
+ANIMATION_FORMATS = ("apng", "gif", "webp", "mp4")
 ANIMATION_DIR = "animation"
 _PROC = re.compile(rf"^(?P<base>.+){PROC_SUFFIX}(?:_v(?P<v>\d+))?$")
 
@@ -212,8 +212,6 @@ def make_animation(
 ) -> list[Path]:
     """Write ``<out_dir>/<name>-<fps>fps[-reverse].<fmt>`` for each format. Frames must share
     one size (rolling outputs do)."""
-    import cv2
-
     bad = [f for f in formats if f not in ANIMATION_FORMATS]
     if bad or not formats:
         raise ValueError(f"animation formats: {', '.join(ANIMATION_FORMATS)} (got {formats})")
@@ -230,20 +228,51 @@ def make_animation(
     if len(sizes) > 1:
         raise ValueError("processed images differ in size: " + ", ".join(map(str, sizes)))
     order = sequence(len(imgs), reverse)
-    anim = cv2.Animation()
-    anim.frames = [imgs[i] for i in order]
-    anim.durations = [max(10, round(1000.0 / fps))] * len(order)
-    anim.loop_count = 0
-    out_dir.mkdir(parents=True, exist_ok=True)
     rate = f"{fps:g}".replace(".", "_")
     stem = f"{name}-{rate}fps" + ("-reverse" if reverse else "")
+    return write_animation(
+        [imgs[i] for i in order], out_dir, stem, formats, fps, progress, stem_has_rate=True
+    )
+
+
+def write_animation(
+    frames: list[NDArray[np.uint8]],
+    out_dir: Path,
+    stem: str,
+    formats: tuple[str, ...] = ("gif",),
+    fps: float = 8.0,
+    progress: Callable[[str], None] | None = None,
+    stem_has_rate: bool = False,
+) -> list[Path]:
+    """Write 8-bit BGR frames (one size) as ``<out_dir>/<stem>[-<fps>fps].<fmt>``, looping."""
+    import cv2
+
+    bad = [f for f in formats if f not in ANIMATION_FORMATS]
+    if bad or not formats:
+        raise ValueError(f"animation formats: {', '.join(ANIMATION_FORMATS)} (got {formats})")
+    if fps <= 0 or fps > 100:
+        raise ValueError("frame rate must be between 0 and 100 fps")
+    if len(frames) < 2:
+        raise ValueError("an animation needs at least 2 frames")
+    if len({f.shape for f in frames}) > 1:
+        raise ValueError("animation frames differ in size")
+    if not stem_has_rate:
+        stem = f"{stem}-{f'{fps:g}'.replace('.', '_')}fps"
+    anim = cv2.Animation()
+    frames8: list[NDArray[np.uint8]] = [np.asarray(f, np.uint8) for f in frames]
+    anim.frames = frames8
+    anim.durations = [max(10, round(1000.0 / fps))] * len(frames)
+    anim.loop_count = 0
+    out_dir.mkdir(parents=True, exist_ok=True)
     out = []
     for fmt in formats:
         path = out_dir / f"{stem}.{fmt}"
         if progress:
             progress(f"writing {path.name}")
         if fmt == "gif":
-            write_gif(path, [np.asarray(f, np.uint8) for f in anim.frames], anim.durations[0])
+            write_gif(path, frames8, anim.durations[0])
+        elif fmt == "mp4":
+            _write_mp4(path, frames8, fps)
         else:
             # APNG is lossless; WebP lossless too (quality > 100): OpenCV's default lossy WebP
             # smeared the planet (~4 levels of error) - the quality the owner noticed
@@ -252,6 +281,26 @@ def make_animation(
                 raise OSError(f"could not write {path.name}")
         out.append(path)
     return out
+
+
+def _write_mp4(path: Path, frames: list[NDArray[np.uint8]], fps: float) -> None:
+    """H.264 when this OpenCV build can (macOS AVFoundation), else MPEG-4 Part 2."""
+    import cv2
+
+    h, w = frames[0].shape[:2]
+    if w % 2 or h % 2:  # H.264 wants even sizes
+        frames = [f[: h - h % 2, : w - w % 2] for f in frames]
+        h, w = h - h % 2, w - w % 2
+    for code in ("avc1", "mp4v"):
+        fourcc = cv2.VideoWriter_fourcc(*code)  # type: ignore[attr-defined]
+        vw = cv2.VideoWriter(str(path), fourcc, float(fps), (w, h))
+        if vw.isOpened():
+            for f in frames:
+                vw.write(np.ascontiguousarray(f))
+            vw.release()
+            if path.exists() and path.stat().st_size > 0:
+                return
+    raise OSError(f"could not write {path.name}: no MP4 encoder in this OpenCV")
 
 
 def animate_folder(

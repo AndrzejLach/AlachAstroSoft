@@ -1,0 +1,103 @@
+# Phase 10 validation: planet maps (10a), focus helper (10b), globe (10c)
+
+## 10a Planet maps
+
+### Synthetic truth (tests/test_maps.py)
+The synthetic planet is rendered by `render_textured` with a known spotty texture in system
+longitude, the exact ephemeris geometry and physical phase shading (Minnaert mu0^k·mu^(k−1), Sun from
+the ephemeris: `SynthOptions.sun_shading`). Without phase shading the synthetic frames disagreed with
+the map's model at Jupiter's 10.6° phase, and the per-stack gains drifted by 7 % per stack.
+
+| Check | Result |
+|-------|--------|
+| Single stack: longitude shift that best matches the truth | 0.0° (limit 0.5°) |
+| Jupiter, 9 stacks over 5.3 h: longitudes seen | 93.1 % (half a rotation plus the disc width) |
+| median relative error / 95th percentile | 0.25 % / 1.2 % (limits 1 % / 4 %) |
+| correlation with the truth | 0.9994 |
+| gains of later stacks | 0.96–0.99 |
+| Saturn, rings in front + ring shadow masked: 98th percentile error | < 15 % |
+| Polar views: longitude 0 at the bottom; north view east counter-clockwise | pass |
+| `run_map` file set, service job, bad system → error | pass |
+
+The weighted coverage centre of one stack sits 1.3° from the central meridian, toward the Sun.
+This is expected at 10.6° phase: sunlight weighting pulls it that way. Positions are therefore
+tested by matching against the texture, not by the coverage centre.
+
+### Real night: Jupiter 2026-03-08 (48 `_conv` stacks, 1.5 h)
+`derot map out/map-test/jupiter-2026-03-08` runs in 7 s at 0.25°. 56 % of longitudes are seen. k is
+about 1.05 per stack, and gains are 0.96 (the night is evenly bright). The belts are continuous
+across the stacks with no seams. The coverage strip shows the gap between the two capture runs.
+
+![Jupiter 2026-03-08 map, System II](img/phase-10-jupiter-map.png)
+
+Colours: this night's stacks are blue-heavy at the source (mean R 3770, G 4663, B 5077), and the map
+keeps the inputs' colour.
+
+### App
+Derotate self-test: map written (6 files, 42 % seen on the 20-minute self-test session), the
+cylindrical map on the stage (360×180 at 1°), and the polar view on the stage.
+
+### Fix 2026-12-06: orientation from surface motion
+The owner's map and derotation of Jupiter 2026-03-08 20:02-20:31 were smeared. The 23 stacks had been
+measured with an unknown orientation: no moon was matched in that subset, and the phase is too small
+for the sunlit side. North was therefore left near image-up (−4°) instead of 176°, and the rotation
+correction turned the surface the wrong way. Stacks are now reprojected onto each other for both
+half-turns (correlation 0.93–0.96 for the right one against 0.84–0.90), and the night measures 176.0°.
+After the fix every stack lines up with the reference within about 1 px, with no drift over the 29 min.
+Before/after: out/compare/jupiter-0308-derot-fix.png and out/compare/jupiter-0308-map-fix.png.
+
+### Open
+- No WinJUPOS map in testdata yet: the longitude direction convention is still to be compared.
+
+## 10b Focus helper (simulator only)
+Self-test `capture: focus`. A parabola fit is exact on synthetic points. "No turning point yet"
+reports the right direction. HFD of a Gaussian star is 5.81 px against 5.89 expected. A simulated
+run with best focus hidden at 3.4 gives meter readings 5.2 5.7 6.6 8.3 8.4 6.7 5.6 over steps 0–6.
+The fit says 3.67, and the advice is "go back". A real camera and the beep are untested.
+
+## 10c Globe and turn animation
+
+### Synthetic truth (tests/test_globe.py)
+- A map built from the synthetic night, put back on the globe at a frame's own CM and De, matches that
+  frame rendered by `render_textured`: correlation > 0.99 inside the disc, a feature's position within
+  0.5 degrees, disc area within 1 %.
+- Limb shading equals flat at the centre and is darker toward the limb; phase shading darkens the
+  night side; unseen surface is grey 48 and the sky black.
+- North is up by default; axis 90 turns north to the left.
+- Turns: `full` loops without a repeated frame and follows the planet's sense; `seen` stays 69+ degrees
+  inside the seen longitudes and goes out and back.
+- From a saved map: file names, frame count of the mp4, the first frame at the mid-time CM, the
+  texture size; the service job and `/api/globe/info`.
+
+### Real night: Jupiter 2026-03-08
+`derot globe` on the night's map: still + seen-swing animation (webp, gif, mp4) in out/globe-test/;
+48 frames at 600 px in about 12 s. At the derotation's CM the globe matches the derotated image feature
+for feature (out/compare/globe-vs-derot.png).
+
+### App
+Derotate self-test: globe on the stage (texture written), dragging turns it (CM 9.8 → 23.8), a 12-frame
+webp + mp4 export writes 3 files beside the map, back to the map. The SceneKit globe at CM II 306.2,
+latitude 1.4 against the Python render of the same view: the same belts, festoons and oval in the same
+places, north up, flattening right (img/phase-10-globe-python-vs-app.png; left Python, right the app).
+The first app texture used the map's display levels (black point from the darkest belts) and looked
+far too contrasty and blue; it now uses the globe's levels. SceneKit lights in linear light, so the
+app's limb darkening is softer than the exported frames'.
+
+### Display colour balance (2026-12-06)
+Owner's report: the maps were blue. The cause was the stacks, not the map: the 2026-03-08 `_conv` stacks
+have R/G 0.82 and B/G 1.08 on the planet (our derotated preview the same; the owner's WaveSharp
+versions are balanced to 1.01/0.99). Map pictures and the globe are now balanced to a neutral mean colour
+(gains 1.22, 1.00, 0.92 on that night, map PNG R/G 0.99, B/G 1.00); the TIFF keeps the stacks' colour.
+Test: a map tinted 0.82/1.0/1.08 is shown neutral within 2 %, mono maps are left alone, the globe reads
+the gains from .map.json or computes them for older maps. Before/after: img/phase-10-map-balance.png.
+The far edge of a map's seen strip can still look slightly blue: those longitudes come only from the
+stacks' limb, where colour is least reliable.
+
+### Map picture levels (2026-12-06)
+Owner's report: the balanced map still looked wrong next to the globe (chocolate belts, blue zones,
+rainbow streaks at the edges). Same data, same gains: the map PNG set its black point at the darkest
+belt (0.5th percentile) and stretched, which multiplied every colour difference. Map, polar and globe
+pictures now share one rule: black = no light, white = the 99.8th percentile of the seen interior
+(`maps.display_white`). The map now has the globe's colours (img/phase-10-map-levels.png); it is paler
+than the globe because a flat map carries no limb darkening.
+
