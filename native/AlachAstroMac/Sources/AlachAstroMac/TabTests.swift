@@ -192,6 +192,21 @@ extension TabTests {
               "derotate: cylindrical map on the stage (\(Int(d.imageSize.width))x\(Int(d.imageSize.height)))")
         d.showMap("north")
         check(d.mapOnStage == "north" && d.imageSize.width == d.imageSize.height, "derotate: polar view on the stage")
+        // sessions table of the map (what Copy sessions table puts on the clipboard)
+        if let tif = d.mapTif {
+            let t: SessionsTableDTO? = try? await d.service.postJSON("api/map/sessions", ["map": .string(tif), "link": .string("")])
+            check((t?.nights ?? 0) >= 1 && (t?.html.contains("<table") ?? false) && (t?.files.count ?? 0) == 4,
+                  "derotate: sessions table (\(t?.title ?? "none"))")
+        }
+        // combine nights: the scan finds this night (UserDefaults restored afterwards)
+        let savedRoots = d.combine.roots, savedPlanet = d.combine.planet
+        d.combine.roots = [URL(fileURLWithPath: d.folder ?? "").deletingLastPathComponent().path]
+        d.combine.planet = "auto"
+        await d.combine.findNights()
+        check(!d.combine.nights.isEmpty && !d.combine.picked.isEmpty && d.combine.coveragePct > 0,
+              "derotate: combine nights scan (\(d.combine.status.prefix(80))\(d.combine.error ?? ""))")
+        d.combine.roots = savedRoots
+        d.combine.planet = savedPlanet
         // 3D globe and its turn animation
         await d.showGlobe()
         let gi = d.globe.info

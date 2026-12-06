@@ -171,7 +171,7 @@ def test_run_map_writes_a_night(tmp_path: Path) -> None:
         [f"2026-11-08-2050_0-Jupiter_map_II{s}" for s in
          (".tif", ".png", "_annotated.png", "_coverage.png", "_north.tif", "_north.png",
           "_north_annotated.png", "_south.tif", "_south.png", "_south_annotated.png",
-          ".map.json")]
+          ".map.json", "_sessions.md", "_sessions.txt", "_sessions.csv", "_sessions.html")]
     )  # fmt: skip
     assert all(p.parent == folder / "maps" for p in run.paths)
     assert set(run.previews) == {"cyl", "north", "south"}

@@ -118,7 +118,13 @@ final class DerotateStore {
     private var windowLogTask: Task<Void, Never>?
     private var suppressLogs = false
 
-    init(service: DerotService) { self.service = service }
+    let combine: CombineStore
+    var showCombine = false
+
+    init(service: DerotService) {
+        self.service = service
+        combine = CombineStore(service: service)
+    }
 
     var running: Bool { job?.running ?? false }
     var inUse: Int { frames.filter(\.selected).count }
@@ -991,6 +997,12 @@ struct MapSection: View {
             .buttonStyle(.glass)
             .disabled(store.frames.isEmpty || store.running || store.mapProj.isEmpty)
             .help("Every stack in use, in the system above, into <folder>/maps: 16-bit TIFF + PNG per projection, a coverage strip and a log")
+            Button { store.showCombine = true } label: {
+                Label("Combine nights…", systemImage: "square.stack.3d.down.right").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .disabled(store.running)
+            .help("One map from several nights: finds your nights, suggests the shortest run that sees every longitude, builds a session folder of links and maps it")
             if !store.mapPreviews.isEmpty {
                 Picker("Show", selection: Binding(get: { store.mapOnStage ?? "" }, set: { store.showMap($0) })) {
                     ForEach(["cyl", "north", "south", "rings", "rings_plan"].filter { store.mapPreviews[$0] != nil } + (store.mapTif != nil ? ["globe"] : []), id: \.self) {
@@ -1020,11 +1032,16 @@ struct MapSection: View {
                         .help("Show the newest map and ring map saved in the Process tab (their own colour and levels) on the stage, the globe and its animations. Off: as made.")
                         .onChange(of: store.mapUseProcessed) { Task { await store.refreshMapVersion() } }
                 }
+                Button { Task { await store.copySessions() } } label: {
+                    Label("Copy sessions table", systemImage: "tablecells").frame(maxWidth: .infinity)
+                }
+                .help("The nights in this map (date, stacks, UT, longitudes, photo links from Settings → Site) on the clipboard as a table: paste it into a forum post or a document. Also saved beside the map.")
                 Button("Reveal in Finder", systemImage: "folder") { store.revealMap() }
             }
             Text(store.mapStatus).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
         }
         .task { await store.refreshMapVersion() }   // a map processed in the Process tab meanwhile
+        .sheet(isPresented: $store.showCombine) { CombineSheet().environment(store) }
         if store.mapTif != nil { GlobeSection() }
     }
 }

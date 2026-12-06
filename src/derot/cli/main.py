@@ -23,7 +23,7 @@ def _register() -> None:
     from derot.cli.ephem import ephem, kernels_app
     from derot.cli.equipment import equipment_app
     from derot.cli.globe import globe_cmd
-    from derot.cli.maps import map_cmd
+    from derot.cli.maps import map_cmd, map_combine_cmd, map_sessions_cmd
     from derot.cli.measure import import_winjupos_cmd, measure
     from derot.cli.night import night_cmd, presets_app
     from derot.cli.process import animate_cmd, process_cmd
@@ -35,6 +35,8 @@ def _register() -> None:
     app.command("import-winjupos")(import_winjupos_cmd)
     app.command("derotate")(derotate_cmd)
     app.command("map")(map_cmd)
+    app.command("map-combine")(map_combine_cmd)
+    app.command("map-sessions")(map_sessions_cmd)
     app.command("globe")(globe_cmd)
     app.command("night")(night_cmd)
     app.command("process")(process_cmd)

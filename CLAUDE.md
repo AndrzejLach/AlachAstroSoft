@@ -193,6 +193,12 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   `uv run derot globe <night> --rings auto|on|off`; in the app: Map stage "Ring map" / "Rings from above", globe "Rings" switch;
   process the ring map: `uv run derot process <night>/maps` (map + ring map) or `<map>_rings_filled.tif` →
   `_rings_filled_proc.tif` + PNGs, used by the globe with `--map processed`; in the app: Map → "Process rings…"
+- Combine nights into one map: `uv run derot map-combine <folders> [--planet jupiter] [--coverage 99] [--max-days N]
+  [--nights 03-04,03-05] [--out DIR] [--measure] [--dry-run]` → scans the nights, suggests the shortest run reaching the
+  coverage, builds `<first folder>/combined/<planet>-<first>_<last>/` (links + measurement copies + derot.toml + combine.json)
+  and maps it; sessions table of any map: `uv run derot map-sessions <map.json|maps folder> [--link PATTERN] [--show text|md|html]`
+  → `<map>_sessions.md/.txt/.csv/.html` (also written by every `derot map`); photo links: Settings → Site or config.toml
+  `[gallery] link = "https://.../#{date}-{planet}"`; in the app: Derotate tab → Map → Combine nights… / Copy sessions table
 - Process a map (globe texture follows): `uv run derot process <night>/maps [--recipe ...]` or a map .tif →
   `<map>_proc.tif` + `.map.json` + PNG + polar views; `uv run derot globe <night> --map processed|original`;
   in the app: Derotate tab → Map → Process map… (Process tab in map mode), "Processed map" switch
@@ -587,3 +593,16 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   circles labelled on the 180 deg meridian and longitudes round the rim; the map is cropped to the seen latitudes. No
   observation table (owner). Text by Pillow (new core dependency, owner's choice) in Geist, bundled in
   src/derot/resources/fonts (SIL OFL) and in the service build. The plain PNGs stay as they were (globe, processing).
+- 2026-12-06: Combine nights (owner, after making the Jupiter/Saturn season maps by hand): `derot map-combine` and the app's
+  "Combine nights…" (core/mapcombine.py). A night = one stack group (folder + family); folders whose stacks span several
+  nights (earlier hand-made combinations) and `combine.json` folders are skipped, and the same captures found twice are kept
+  once. Coverage per night comes from the stack times and the ephemeris (the map's own weight, at 0 and +-20 deg latitude),
+  not from built maps: a season scans in seconds and lands within 1-2 % below the real maps. Suggestion = the shortest run
+  of consecutive nights (by date) reaching the target (default 99 %); ties: more coverage, then more stacks; every night in
+  the run is used. Each night is selected on its own (its derot.toml, sharpness relative to that night); the combined
+  derot.toml lists what was left out with min_sharpness 0, since seeing and scale differ between nights. The combined
+  folder holds symlinks + copies of the sidecars, never changes the nights' folders, and is refreshed in place.
+  Sessions tables (core/sessions_table.py, English only, owner): nights grouped by 8 h gaps, dated by their first stack (UT);
+  columns Night / Stacks / UT / Longitudes (/ Photo when `[gallery] link` is set; empty by default so testers never link
+  to the owner's site); HTML with inline styles on every cell (forum editors drop <style>); the app copies HTML + text to
+  the clipboard. Map pictures (`_map_`, `_globe`) are never taken for stacks (pairs.DERIVED_MARKERS).

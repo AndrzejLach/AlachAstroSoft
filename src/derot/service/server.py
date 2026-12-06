@@ -61,6 +61,7 @@ def extension_routes() -> list[Callable[[str, str, dict[str, str], dict[str, Any
     from derot.service import (
         adc_api,
         collimate_api,
+        combine_api,
         derotate_api,
         ephem_api,
         equipment_api,
@@ -73,7 +74,7 @@ def extension_routes() -> list[Callable[[str, str, dict[str, str], dict[str, Any
     return [
         ephem_api.routes, night_api.routes, derotate_api.routes, process_api.routes,
         stack_api.routes, collimate_api.routes, equipment_api.routes, adc_api.routes,
-        map_api.routes,
+        map_api.routes, combine_api.routes,
     ]  # fmt: skip
 
 

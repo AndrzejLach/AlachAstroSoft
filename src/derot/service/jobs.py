@@ -174,8 +174,22 @@ def _globe(job: Job) -> dict[str, Any]:
     return globe_job(job)
 
 
+def _combine_scan(job: Job) -> dict[str, Any]:
+    from derot.service.combine_api import scan_job
+
+    return scan_job(job)
+
+
+def _combine(job: Job) -> dict[str, Any]:
+    from derot.service.combine_api import combine_job
+
+    return combine_job(job)
+
+
 RUNNERS: dict[str, Runner] = {
     "map": _map,
+    "combine-scan": _combine_scan,
+    "combine": _combine,
     "globe": _globe,
     "stack": _stack,
     "process-folder": _process_folder,
