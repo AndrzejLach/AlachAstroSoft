@@ -100,3 +100,141 @@ def map_cmd(
     )
     for p in run.paths:
         typer.echo(f"  {p}")
+
+
+def map_combine_cmd(
+    paths: Annotated[
+        list[Path], typer.Argument(help="Folders to search for nights (e.g. a year)", exists=True)
+    ],
+    planet: Annotated[
+        str | None, typer.Option(help="Planet (needed when the folders hold several)")
+    ] = None,
+    system: Annotated[
+        str | None, typer.Option(help="Longitude system (default as derot map)")
+    ] = None,
+    coverage: Annotated[
+        float, typer.Option(help="Suggest the shortest run of nights reaching this % of longitudes")
+    ] = 99.0,
+    max_days: Annotated[
+        int | None, typer.Option(help="Only runs of nights within this many days")
+    ] = None,
+    nights: Annotated[
+        str | None,
+        typer.Option(help="Choose the nights yourself: dates (2026-03-04 or 03-04) or folders"),
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option(help="Combined folder (default: <first folder>/combined/...)")
+    ] = None,
+    measure: Annotated[
+        bool, typer.Option("--measure", help="Measure nights that are not measured yet")
+    ] = False,
+    proj: Annotated[str, typer.Option(help="Projections: cyl, north, south")] = "cyl,north,south",
+    res: Annotated[float, typer.Option(help="Map pixel size in degrees")] = 0.25,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="List the nights and the suggestion only")
+    ] = False,
+) -> None:
+    """One map from several nights: finds the nights, suggests the shortest run with full
+    longitude coverage, builds a combined session folder (links, never copies of your stacks)
+    and maps it, with a sessions table."""
+    from derot.core.ephem.bodies import Planet
+    from derot.core.mapcombine import run_combine
+    from derot.core.maps_session import parse_projections
+
+    try:
+        pl = Planet(planet.lower()) if planet else None
+    except ValueError:
+        typer.echo(f"unknown planet {planet}", err=True)
+        raise typer.Exit(1) from None
+    names = [s.strip() for s in nights.split(",") if s.strip()] if nights else None
+    try:
+        run = run_combine(
+            paths,
+            pl,
+            system,
+            coverage,
+            max_days,
+            names,
+            out,
+            measure,
+            dry_run,
+            projections=parse_projections(proj),
+            res_deg=res,
+            progress=lambda t: typer.echo(t, err=True),
+        )
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    chosen = {id(n) for n in run.window.nights}
+    typer.echo(f"{run.scan.planet.value}, system {run.scan.system.name}:")
+    for n in run.scan.nights:
+        mark = "*" if id(n) in chosen else " "
+        t0, t1 = str(n.first.utc.isot)[11:16], str(n.last.utc.isot)[11:16]
+        typer.echo(
+            f" {mark} {n.date}  {len(n.chosen):4d} stacks  {t0}-{t1} UT  "
+            f"{n.coverage_pct:5.1f} %  {n.folder}"
+        )
+    for note in run.scan.notes:
+        typer.echo(f"   note: {note}", err=True)
+    w = run.window
+    state = "reached" if w.reached else f"below {coverage:g} %"
+    typer.echo(
+        f"chosen: {len(w.nights)} nights over {w.span_days} days, {w.stacks} stacks, "
+        f"{w.coverage_pct:g} % of longitudes ({state})"
+    )
+    for wmsg in run.warnings:
+        typer.echo(wmsg, err=True)
+    if run.folder:
+        typer.echo(f"folder: {run.folder}")
+        for p in run.map_paths:
+            typer.echo(f"  {p}")
+
+
+def map_sessions_cmd(
+    paths: Annotated[
+        list[Path], typer.Argument(help="Map logs (.map.json) or maps folders", exists=True)
+    ],
+    link: Annotated[
+        str | None,
+        typer.Option(
+            help="Photo link pattern ({date}, {planet}, {Planet}, {year}, {month}, {day}); "
+            "default: Settings / config.toml [gallery] link"
+        ),
+    ] = None,
+    show: Annotated[
+        str, typer.Option(help="Print the table as text, md, html or nothing (none)")
+    ] = "text",
+) -> None:
+    """Sessions table of a map (nights, stacks, UT, longitudes, photo links):
+    <map>_sessions.md/.txt/.csv/.html beside the map."""
+    import json
+
+    from derot.core.config import photo_link
+    from derot.core.sessions_table import (
+        table_from_log,
+        to_html,
+        to_markdown,
+        to_text,
+        write_sessions,
+    )
+
+    logs: list[Path] = []
+    for p in paths:
+        if p.is_dir():
+            logs += sorted(
+                f for f in p.glob("*.map.json") if "_proc" not in f.name and "_rings" not in f.name
+            )
+        else:
+            logs.append(p)
+    if not logs:
+        typer.echo("no .map.json found", err=True)
+        raise typer.Exit(1)
+    pattern = photo_link() if link is None else link
+    for js in logs:
+        written = write_sessions(js, pattern)
+        t = table_from_log(json.loads(js.read_text()), pattern)
+        printer = {"text": to_text, "md": to_markdown, "html": to_html}.get(show)
+        if printer:
+            typer.echo(printer(t))
+        for w in written:
+            typer.echo(f"  {w}", err=True)

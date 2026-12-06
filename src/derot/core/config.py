@@ -6,10 +6,14 @@ Example::
     lat = 54.56
     lon = 18.54
     elevation_m = 20
+
+    [gallery]
+    link = "https://example.org/astro/#{date}-{planet}"   # photo links in sessions tables
 """
 
 from __future__ import annotations
 
+import json
 import os
 import tomllib
 from pathlib import Path
@@ -61,28 +65,52 @@ def save_site(site: Site | None) -> Path:
             raise ValueError(f"longitude must be -180..360 degrees (got {site.lon_deg:g})")
         if not -500.0 <= site.elevation_m <= 9000.0:
             raise ValueError(f"elevation must be -500..9000 m (got {site.elevation_m:g})")
-    path = config_path()
-    kept: list[str] = []
-    if path.exists():
-        in_site = False
-        for line in path.read_text().splitlines():
-            s = line.strip()
-            if s.startswith("[") and s.endswith("]"):
-                in_site = s == "[site]"
-            if not in_site:
-                kept.append(line)
-    while kept and not kept[-1].strip():
-        kept.pop()
-    if site is not None:
-        if kept:
-            kept.append("")
-        kept += [
-            "[site]",
+    lines = (
+        None
+        if site is None
+        else [
             f"lat = {site.lat_deg:.5f}",
             f"lon = {site.lon_deg:.5f}",
             f"elevation_m = {site.elevation_m:.0f}",
         ]
+    )
+    return _save_table("site", lines)
+
+
+def _save_table(name: str, body: list[str] | None) -> Path:
+    """Replace (or with None remove) the ``[name]`` table of the config file; other tables are
+    kept as written."""
+    path = config_path()
+    kept: list[str] = []
+    if path.exists():
+        inside = False
+        for line in path.read_text().splitlines():
+            s = line.strip()
+            if s.startswith("[") and s.endswith("]"):
+                inside = s == f"[{name}]"
+            if not inside:
+                kept.append(line)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    if body is not None:
+        if kept:
+            kept.append("")
+        kept += [f"[{name}]", *body]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(kept) + "\n" if kept else "")
     load_config()  # fail loudly here if the result does not parse
     return path
+
+
+def photo_link() -> str:
+    """Link pattern for a night's photo in the sessions table (``[gallery] link``), e.g.
+    ``https://example.org/astro/#{date}-{planet}``; "" = no photo column."""
+    return str(load_config().get("gallery", {}).get("link", "") or "")
+
+
+def save_photo_link(pattern: str) -> Path:
+    """Store (or with "" remove) the ``[gallery] link`` pattern."""
+    pattern = pattern.strip()
+    if pattern and not pattern.startswith(("http://", "https://")):
+        raise ValueError("the photo link must start with http:// or https://")
+    return _save_table("gallery", [f"link = {json.dumps(pattern)}"] if pattern else None)

@@ -256,6 +256,9 @@ def run_map(
     js = out / f"{base}.map.json"
     js.write_text(json.dumps(log, indent=1, default=float))
     run.paths.append(js)
+    from derot.core.sessions_table import write_sessions
+
+    run.paths += write_sessions(js)
     return run
 
 

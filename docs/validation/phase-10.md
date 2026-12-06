@@ -257,3 +257,42 @@ At 2× zoom, 95 and 90 look the same as lossless; 80 softens the festoons. Globe
 Text is drawn by Pillow in Geist (bundled, SIL OFL). Test: tests/test_maps.py, which checks the
 file list, that the grid falls every 10° of longitude, the crop to seen latitudes and the
 description text. Real nights: Jupiter 2025-12 and Saturn 2026-08/11.
+
+## Combine nights into one map (2026-12-06)
+
+`derot map-combine` / Derotate tab → Map → **Combine nights…** (core/mapcombine.py) and sessions tables
+(core/sessions_table.py, `derot map-sessions`, Map → **Copy sessions table**).
+
+### Coverage estimate vs the real maps
+
+Coverage per night is computed from the stack times and the ephemeris (no map built). Jupiter December 2025, System II:
+
+| Night | Estimate | Night's own map |
+|---|---|---|
+| 2025-12-16 | 46.4 % | 47.9 % |
+| 2025-12-17 | 53.1 % | 54.6 % |
+| 2025-12-24 | 49.2 % | 51.2 % |
+| 2025-12-27 | 43.1 % | 45.1 % |
+| 2025-12-28 | 42.8 % | 43.6 % |
+
+The estimate is 1-2 % low (it samples the equator and +-20 deg only), so a suggested run never promises more than the map
+delivers. Scanning 20 Jupiter 2026 nights (579 stacks) takes ~2 s.
+
+### Suggestions on the owner's seasons (target 99 %)
+
+| Season | Hand-made combination | Suggested run |
+|---|---|---|
+| Jupiter Dec 2025 | 5 nights, 12-16 to 12-28 (13 days), 136 stacks | 12-24, 12-27, 12-28 (4 days), 68 stacks, 100 % |
+| Jupiter Mar 2026 | 4 nights, 03-04 to 03-09 (6 days), 185 stacks | 03-08 (two sets) + 03-09 (1 day), 122 stacks, 100 % |
+| Saturn autumn 2026 | 4 nights, 10-17 to 11-27 | 10-17 to 11-27 (6 nights incl. 10-24 and 11-04 IR), 100 % |
+
+Shorter runs mean less drift of the spots between the first and last night. The nights can still be chosen by hand
+(`--nights`, the sheet's checkboxes).
+
+### Tests
+
+tests/test_mapcombine.py: suggestion (shortest run, ties, day limit), night picking, sessions table (nights across
+midnight, wrap past 360 deg, every HTML cell styled inline, CSV, no photo column without a pattern), photo-link setting,
+two synthetic Jupiter nights end to end (links, measurement copies, combine.json, map from 6 stacks covering more than
+either night, nights' folders unchanged, refresh in place, refusal of a non-combined folder) and the service jobs. The
+app's self-test checks the sessions table endpoint and a combine scan.

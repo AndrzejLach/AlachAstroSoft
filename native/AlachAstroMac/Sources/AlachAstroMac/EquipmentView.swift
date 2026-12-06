@@ -332,6 +332,7 @@ private struct SitePane: View {
                 Text("Used for planet altitudes (Capture → Highest), the ADC dispersion check, airmass and the parallactic angle in the session analysis. Decimal degrees: south and west are negative.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            PhotoLinkSection()
             if state?.source == "env" {
                 Label("DEROT_SITE is set in the environment and overrides this.", systemImage: "info.circle").font(.caption)
             }
