@@ -41,6 +41,7 @@ def map_job(job: Any) -> dict[str, Any]:
             progress=progress,
             balance=bool(p.get("balance", True)),
             rings=bool(p.get("rings", True)),
+            annotate=bool(p.get("annotate", True)),
         )
     except ValueError as exc:
         raise ApiError(409, str(exc)) from exc

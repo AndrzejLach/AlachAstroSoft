@@ -241,3 +241,19 @@ Re-encoding the same frames:
 At 2× zoom, 95 and 90 look the same as lossless; 80 softens the festoons. Globe turns now default to 90
 (`--webp-quality`, app picker); other animations stay lossless. Tests: tests/test_globe.py
 (lossy smaller and within 2 levels), self-test (app export at 90 smaller than lossless).
+
+### Annotated map pictures (2026-12-06)
+
+`derot map` and processed maps now also write `<map>_annotated.png`, `_north_annotated.png` and
+`_south_annotated.png` (core/mapsheet.py), beside the plain PNGs, which are unchanged.
+
+- **Map:** title, the time span with the number of images and the longitude coverage, a grid every
+  10° of longitude and 10–20° of latitude with labels on all four sides, and a caption naming the
+  system, the direction of increasing longitude, planetographic latitudes and the projection. The
+  sheet is cropped to the latitudes that were seen.
+- **Polar views:** "seen from above the north pole" / "below the south pole", latitude circles
+  labelled on the 180° meridian, and longitudes every 10° round the rim.
+
+Text is drawn by Pillow in Geist (bundled, SIL OFL). Test: tests/test_maps.py, which checks the
+file list, that the grid falls every 10° of longitude, the crop to seen latitudes and the
+description text. Real nights: Jupiter 2025-12 and Saturn 2026-08/11.
