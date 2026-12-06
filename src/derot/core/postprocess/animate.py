@@ -243,8 +243,11 @@ def write_animation(
     fps: float = 8.0,
     progress: Callable[[str], None] | None = None,
     stem_has_rate: bool = False,
+    webp_quality: int | None = None,
 ) -> list[Path]:
-    """Write 8-bit BGR frames (one size) as ``<out_dir>/<stem>[-<fps>fps].<fmt>``, looping."""
+    """Write 8-bit BGR frames (one size) as ``<out_dir>/<stem>[-<fps>fps].<fmt>``, looping.
+    ``webp_quality``: None = lossless WebP, else lossy 1-100 (90 is ~10x smaller with about 1
+    level of error on a globe turn)."""
     import cv2
 
     bad = [f for f in formats if f not in ANIMATION_FORMATS]
@@ -254,6 +257,8 @@ def write_animation(
         raise ValueError("frame rate must be between 0 and 100 fps")
     if len(frames) < 2:
         raise ValueError("an animation needs at least 2 frames")
+    if webp_quality is not None and not 1 <= webp_quality <= 100:
+        raise ValueError("WebP quality must be 1-100 (or lossless)")
     if len({f.shape for f in frames}) > 1:
         raise ValueError("animation frames differ in size")
     if not stem_has_rate:
@@ -274,9 +279,10 @@ def write_animation(
         elif fmt == "mp4":
             _write_mp4(path, frames8, fps)
         else:
-            # APNG is lossless; WebP lossless too (quality > 100): OpenCV's default lossy WebP
-            # smeared the planet (~4 levels of error) - the quality the owner noticed
-            params = [cv2.IMWRITE_WEBP_QUALITY, 101] if fmt == "webp" else []
+            # APNG is lossless; WebP lossless too (quality > 100) unless a quality is asked for:
+            # OpenCV's default lossy WebP (75) smeared the planet - the quality the owner noticed
+            q = 101 if webp_quality is None else int(webp_quality)
+            params = [cv2.IMWRITE_WEBP_QUALITY, q] if fmt == "webp" else []
             if not cv2.imwriteanimation(str(path), anim, params):
                 raise OSError(f"could not write {path.name}")
         out.append(path)

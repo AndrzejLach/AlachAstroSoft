@@ -180,12 +180,12 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Observing site: app Settings (⌘,) → Site, or `~/Library/Application Support/derot/config.toml` `[site] lat/lon/elevation_m`
   (`$DEROT_SITE=lat,lon[,elev]` overrides); service `GET/POST /api/site`
 - Planet maps (Phase 10a): `uv run derot map <night folder> [--system II] [--proj cyl,north,south] [--res 0.25]
-  [--source conv|raw] [--lon-right] [--no-grid] [--all] [--no-balance]` → `<night>/maps/<mid UT>-<Planet>_map_<system>[_north|_south].tif/.png`
-  + `_coverage.png` + `.map.json`; in the app: Derotate tab → Map
+  [--source conv|raw] [--lon-right] [--no-grid] [--all] [--no-balance] [--no-annotate]` → `<night>/maps/<mid UT>-<Planet>_map_<system>[_north|_south].tif/.png`
+  + `_coverage.png` + `.map.json` + `_annotated.png` (map and polar views: title, description, grid, degree labels); in the app: Derotate tab → Map
 - Focus helper (Phase 10b): Capture tab toolbar "Focus helper" (live lucky sharpness / star HFD, focus run with
   parabola advice); self-test `DEROT_SELFTEST_ONLY=capture` drives it on the simulated focuser
 - Globe (Phase 10c): `uv run derot globe <map.tif|night folder> [--lat de|deg] [--cm] [--shading limb|flat|phase]
-  [--turn seen|full|none] [--frames 72] [--fps 24] [--formats webp,mp4,gif,apng] [--no-balance]` → `<map>_globe.png` +
+  [--turn seen|full|none] [--frames 72] [--fps 24] [--formats webp,mp4,gif,apng] [--webp-quality 90|lossless] [--margin 0.12] [--no-balance]` → `<map>_globe.png` +
   `<map>_globe_<turn>-<fps>fps.<fmt>`; in the app: Derotate tab → Map → Show Globe (drag to turn, Export turn animation);
   screenshot: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_GLOBE=<map.tif> [DEROT_SNAPSHOT_GLOBE_CM=deg] DEROT_SNAPSHOT_DELAY=14`
 - Saturn rings (Phase 10d): `derot map` on a Saturn night also writes the ring map (`<map>_rings.tif/.png`,
@@ -570,3 +570,20 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   one checked against Horizons. Round planets with no rings/belts/moons (Venus, Mercury) take their orientation from the
   lit side: bright-limb direction refined by the light centroid, the session votes, mirror from derot.toml else assumed
   unmirrored (it cannot be seen). One map per night only: the clouds change within days. See docs/validation/phase-10.md.
+- 2026-12-06: Globe turn animations write lossy WebP at quality 90 by default (owner): ~10x smaller than lossless (Jupiter
+  288 frames at 600 px: 43.5 -> 4.2 MB) at ~1 level of mean error, no visible change at 2x; 80 softens festoons.
+  `--webp-quality 1-100|lossless`, service `webp_quality`, app picker (Lossless/95/90/80). Rolling/processed animations
+  (core/postprocess/animate.py callers other than the globe) stay lossless. Smooth turns need about 1 deg per frame
+  (360 frames at 30 fps); the 72-frame default steps visibly at 600 px (owner kept the defaults).
+- 2026-12-06: Globe exports leave more room around the planet (owner): `GlobeView.margin` = empty space each side as a
+  fraction of the width (the globe, or Saturn's rings when shown). Exports (CLI `--margin`, service `margin`, app
+  "Space around" Tight/Normal/Wide = 0.04/0.12/0.2) default to 0.12; internal renders (polar views, ring plan) keep 0.04.
+  APNG has no lossy mode: lossless level 9 is only 5 % smaller than level 6 at 6x the time (Jupiter 288 frames at
+  600 px: 56.9 vs 54.3 MB); fewer bits per channel before saving cut it to 29.4 MB (6 bits, error ~1) / 19.6 MB (5 bits).
+- 2026-12-06: Annotated map pictures (owner, after an example sheet they liked): `derot map` and processed maps also write
+  `<map>_annotated.png`, `_north_annotated.png`, `_south_annotated.png` (core/mapsheet.py): dark sheet, title (planet,
+  projection, system), time span + images + longitude coverage, grid (10 deg longitude / 10-20 deg latitude) with degree
+  labels on every side, caption (system and direction, planetographic latitudes, projection); polar views with latitude
+  circles labelled on the 180 deg meridian and longitudes round the rim; the map is cropped to the seen latitudes. No
+  observation table (owner). Text by Pillow (new core dependency, owner's choice) in Geist, bundled in
+  src/derot/resources/fonts (SIL OFL) and in the service build. The plain PNGs stay as they were (globe, processing).

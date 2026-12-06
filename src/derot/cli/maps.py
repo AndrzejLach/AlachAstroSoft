@@ -52,6 +52,13 @@ def map_cmd(
             help="Saturn: also a ring map (flat strip, plan view, profile) of the same stacks",
         ),
     ] = True,
+    annotate: Annotated[
+        bool,
+        typer.Option(
+            "--annotate/--no-annotate",
+            help="Also <picture>_annotated.png: title, description, grid and degree labels",
+        ),
+    ] = True,
 ) -> None:
     """Planet map (WinJUPOS-style map projection) from a night's measured stacks."""
     from derot.core.derotate.session import find_measured
@@ -79,6 +86,7 @@ def map_cmd(
             progress=lambda t: typer.echo(t, err=True),
             balance=balance,
             rings=rings,
+            annotate=annotate,
         )
     except ValueError as exc:
         typer.echo(str(exc), err=True)

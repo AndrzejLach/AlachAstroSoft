@@ -169,8 +169,9 @@ def test_run_map_writes_a_night(tmp_path: Path) -> None:
     names = sorted(p.name for p in run.paths)
     assert names == sorted(
         [f"2026-11-08-2050_0-Jupiter_map_II{s}" for s in
-         (".tif", ".png", "_coverage.png", "_north.tif", "_north.png", "_south.tif",
-          "_south.png", ".map.json")]
+         (".tif", ".png", "_annotated.png", "_coverage.png", "_north.tif", "_north.png",
+          "_north_annotated.png", "_south.tif", "_south.png", "_south_annotated.png",
+          ".map.json")]
     )  # fmt: skip
     assert all(p.parent == folder / "maps" for p in run.paths)
     assert set(run.previews) == {"cyl", "north", "south"}
@@ -203,3 +204,36 @@ def test_map_job(tmp_path: Path) -> None:
     while bad.state == "running":
         time.sleep(0.05)
     assert bad.events[-1]["kind"] == "error"
+
+
+def test_annotated_pictures_grid_and_description() -> None:
+    """Annotated map: a dark sheet bigger than the map, the map pasted inside, grid lines at the
+    right longitudes and latitudes; the description names the system and the time span."""
+    import cv2
+
+    from derot.core.mapsheet import MapFacts, annotate_cylindrical, annotate_polar
+
+    m = PlanetMap(
+        np.full((180, 360), 0.6, np.float32), np.ones((180, 360), np.float32),
+        360.0 - (np.arange(360) + 0.5), 90.0 - (np.arange(180) + 0.5), "II", Planet.JUPITER, {},
+    )  # fmt: skip
+    disp = np.full((180, 360, 3), 128, np.uint8)
+    facts = MapFacts("Jupiter", "II", "2026-03-08 20:02", "2026-03-08 20:31", 23, 64.0)
+    assert facts.summary().startswith("2026-03-08 20:02 \u2013 20:31 UT")
+    assert "23 images" in facts.summary() and facts.system_label == "System II"
+    seen = np.zeros((180, 360), bool)
+    seen[20:160] = True  # +70 .. -70: cropped to the seen latitudes
+    sheet = annotate_cylindrical(disp, m.lon, m.lat, facts, seen)
+    assert sheet.shape[1] > 1400 and sheet.shape[0] > 0.39 * 1400  # 140 of 180 deg kept
+    grey = cv2.cvtColor(sheet, cv2.COLOR_BGR2GRAY).astype(int)
+    rows = np.flatnonzero((np.abs(grey - 128) < 3).sum(axis=1) > 1000)  # plain map rows
+    cols = np.flatnonzero((np.abs(grey - 128) < 3).sum(axis=0) > 0.5 * len(rows))
+    top, bottom, left, right = rows[0], rows[-1], cols[0], cols[-1]
+    assert abs((bottom - top + 1) / (right - left + 1) - 140 / 360) < 0.02
+    mid = grey[(top + bottom) // 2 - 3 : (top + bottom) // 2 + 4, left : right + 1].mean(axis=0)
+    lines = np.flatnonzero(mid > 138)  # the grid is lighter than the map
+    gaps = np.diff(lines)
+    big = gaps[gaps > 5]
+    assert len(big) >= 30 and abs(np.median(big) - (right - left) / 36) < 2  # every 10 deg
+    polar = annotate_polar(disp[:100, :100].copy(), Planet.JUPITER, "south", facts)
+    assert polar.shape[0] > 760 and polar[5, 5].tolist() == [18, 15, 13]  # dark sheet (BGR)

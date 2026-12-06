@@ -262,3 +262,49 @@ def test_colour_balance_neutral_pictures_true_data(tmp_path: Path) -> None:
     assert means[0] / means[1] == pytest.approx(1.0, abs=0.01)
     assert texture(tif).name.endswith("_texture.png")
     assert texture(tif, balance=False).name.endswith("_texture_unbalanced.png")
+
+
+def test_webp_quality_lossy_is_smaller_and_close(tmp_path: Path) -> None:
+    """Globe turns default to lossy WebP 90: much smaller than lossless, about 1 level off."""
+    import cv2
+
+    from derot.core.globe import webp_quality
+    from derot.core.postprocess.animate import write_animation
+
+    assert webp_quality(90) == 90 and webp_quality("lossless") is None
+    assert webp_quality(None) is None and webp_quality(101) is None
+    with pytest.raises(ValueError):
+        webp_quality(0)
+    rng = np.random.default_rng(1)
+    yy, xx = np.mgrid[0:200, 0:200]
+    disc = np.hypot(xx - 100, yy - 100) < 90
+    base = cv2.GaussianBlur(rng.uniform(60, 200, (200, 200, 3)).astype(np.float32), (0, 0), 3)
+    frames = [(np.roll(base, 3 * k, axis=1) * disc[..., None]).astype(np.uint8) for k in range(12)]
+    lossless = write_animation(frames, tmp_path, "a", ("webp",), 24.0)[0]
+    lossy = write_animation(frames, tmp_path / "q", "a", ("webp",), 24.0, webp_quality=90)[0]
+    assert lossy.stat().st_size * 2 < lossless.stat().st_size
+    ok, anim = cv2.imreadanimation(str(lossy))
+    assert ok
+    got = anim.frames[5][..., :3].astype(int)
+    assert np.abs(got - frames[5].astype(int))[disc].mean() < 2.0
+    with pytest.raises(ValueError):
+        write_animation(frames, tmp_path, "b", ("webp",), 24.0, webp_quality=0)
+
+
+def test_globe_margin_sets_the_space_around() -> None:
+    """``margin`` = empty space each side as a fraction of the width (0.04 = the old framing)."""
+    pm = perfect_map(res=1.0)
+    ctx = GlobeContext(Planet.JUPITER, "II")
+
+    def width(margin: float) -> float:
+        _, on, *_ = render_globe(
+            pm, GlobeView(size=200, shading="flat", supersample=1, margin=margin), ctx
+        )
+        cols = np.flatnonzero(on.max(axis=0) > 0.5)
+        return float(cols[-1] - cols[0] + 1)
+
+    assert width(0.04) == pytest.approx(0.92 * 200, abs=2)
+    assert width(0.12) == pytest.approx(0.76 * 200, abs=2)
+    assert width(0.2) == pytest.approx(0.60 * 200, abs=2)
+    with pytest.raises(ValueError):
+        render_globe(pm, GlobeView(size=50, margin=0.5), ctx)

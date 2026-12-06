@@ -41,6 +41,7 @@ def map_job(job: Any) -> dict[str, Any]:
             progress=progress,
             balance=bool(p.get("balance", True)),
             rings=bool(p.get("rings", True)),
+            annotate=bool(p.get("annotate", True)),
         )
     except ValueError as exc:
         raise ApiError(409, str(exc)) from exc
@@ -60,8 +61,9 @@ def map_job(job: Any) -> dict[str, Any]:
 
 def globe_job(job: Any) -> dict[str, Any]:
     """params: map (a map .tif) or folder, size, shading, lat ("de" or degrees), cm, axis,
-    turn (full/seen/none), frames, fps, formats ("webp,mp4")."""
-    from derot.core.globe import GlobeView, find_map, make_globe
+    turn (full/seen/none), frames, fps, formats ("webp,mp4"), webp_quality (1-100 or "lossless",
+    default 90), margin (empty space each side, fraction of the width, default 0.12)."""
+    from derot.core.globe import GlobeView, find_map, make_globe, webp_quality
 
     p = job.params
     try:
@@ -82,6 +84,7 @@ def globe_job(job: Any) -> dict[str, Any]:
                 size=int(p.get("size", 600)),
                 shading=str(p.get("shading", "limb")),
                 axis_deg=float(p.get("axis", 0.0) or 0.0),
+                margin=float(p.get("margin", 0.12)),
             ),
             lat="de" if lat in (None, "", "de") else float(lat),
             cm=None if p.get("cm") in (None, "") else float(p["cm"]),
@@ -93,6 +96,7 @@ def globe_job(job: Any) -> dict[str, Any]:
             balance=bool(p.get("balance", True)),
             rings=_rings_param(p.get("rings", "auto")),
             processed_rings=bool(p.get("processed", True)),
+            webp_quality=webp_quality(p.get("webp_quality", 90)),
         )
     except (ValueError, OSError) as exc:
         raise ApiError(409, str(exc)) from exc

@@ -212,6 +212,12 @@ def write_products(source: Path, target: Path, out: F32, recipe_dict: dict[str, 
 
     from derot.core.globe import load_map
     from derot.core.maps import grid_overlay, polar_view, to_display
+    from derot.core.mapsheet import (
+        annotate_cylindrical,
+        annotate_polar,
+        annotated_name,
+        facts_from_log,
+    )
 
     log = json.loads(map_json(source).read_text())
     log.update(
@@ -229,10 +235,13 @@ def write_products(source: Path, target: Path, out: F32, recipe_dict: dict[str, 
     paths = [js]
     png = target.with_suffix(".png")
     disp = to_display(out, seen, white=1.0)
+    facts = facts_from_log(log, processed=True)
+    annotated = annotated_name(png)
+    cv2.imwrite(str(annotated), annotate_cylindrical(disp, m.lon, m.lat, facts, seen))
     if log.get("grid", True):
         disp = grid_overlay(disp, m)
     cv2.imwrite(str(png), disp)
-    paths.append(png)
+    paths += [png, annotated]
     stem = target.name.removesuffix(".tif")
     for pole in _POLES:
         if not source.with_name(f"{source.stem}_{pole}.tif").exists():
@@ -243,8 +252,11 @@ def write_products(source: Path, target: Path, out: F32, recipe_dict: dict[str, 
         arr = ops.from_float(np.clip(pv, 0, 1), 65535.0)
         tifffile.imwrite(tif, arr, photometric="rgb" if arr.ndim == 3 else "minisblack")
         pp = tif.with_suffix(".png")
-        cv2.imwrite(str(pp), to_display(pv, pseen, white=1.0))
-        paths += [tif, pp]
+        pdisp = to_display(pv, pseen, white=1.0)
+        cv2.imwrite(str(pp), pdisp)
+        pa = annotated_name(pp)
+        cv2.imwrite(str(pa), annotate_polar(pdisp, m.planet, pole, facts))
+        paths += [tif, pp, pa]
     return paths
 
 

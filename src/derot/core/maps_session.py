@@ -137,9 +137,11 @@ def run_map(
     progress: Callable[[str], None] | None = None,
     balance: bool = True,
     rings: bool = True,
+    annotate: bool = True,
 ) -> MapRun:
     """Map the measured stacks under ``paths`` (folders or images) and write the results.
-    ``balance``: neutral colour in the PNGs (the TIFFs keep the stacks' colour)."""
+    ``balance``: neutral colour in the PNGs (the TIFFs keep the stacks' colour). ``annotate``:
+    also ``<picture>_annotated.png`` with a title, description, grid and degree labels."""
     if source not in SOURCES:
         raise ValueError(f"source is conv or raw, not {source!r}")
     opts = opts or MapOptions()
@@ -184,6 +186,22 @@ def run_map(
     white = display_white(m, gains)  # one white point for the map and its polar views
     import tifffile
 
+    from derot.core.mapsheet import (
+        annotate_cylindrical,
+        annotate_polar,
+        annotated_name,
+        facts_from_log,
+    )
+
+    facts = facts_from_log(
+        {
+            "planet": planet.value,
+            "system": m.system,
+            "frames": [{"time": str(f.meas.time.isot)} for f in frames],
+            "longitude_covered_pct": m.log.get("longitude_covered_pct"),
+        }
+    )
+
     def write(
         img: NDArray[np.float32], seen: NDArray[np.bool_], stem: str, proj: str, with_grid: bool
     ) -> None:
@@ -191,9 +209,18 @@ def run_map(
         data = _to_uint16(img, scale)
         tifffile.imwrite(tif, data, photometric="rgb" if data.ndim == 3 else "minisblack")
         disp = to_display(img, seen, gains=gains, white=white)
+        png = out / f"{stem}.png"
+        if annotate:
+            ann = annotated_name(png)
+            pic = (
+                annotate_cylindrical(disp, m.lon, m.lat, facts, seen)
+                if proj == "cyl"
+                else annotate_polar(disp, planet, proj, facts)
+            )
+            cv2.imwrite(str(ann), pic)
+            run.paths.append(ann)
         if with_grid:
             disp = grid_overlay(disp, m)
-        png = out / f"{stem}.png"
         cv2.imwrite(str(png), disp)
         run.paths += [tif, png]
         run.previews[proj] = png
