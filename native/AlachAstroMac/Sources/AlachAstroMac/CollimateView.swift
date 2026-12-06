@@ -136,11 +136,18 @@ final class CollimateStore {
     var usingCamera = false
     private var scWindows: [CGWindowID: SCWindow] = [:]
     private var poller: Task<Void, Never>?
+    /// Bumped when a session opens or closes: a state request still in flight from before is dropped
+    /// (a poll answered after close() put the old running state back).
+    private var sessionGen = 0
     private var shownSeq = -1
     private var fitted = false
 
     /// The active setup's telescope; collimation starts only when it is `ready`.
     var telescope: CollTelescope?
+    /// The telescope the running session was set up for. setupChanged compares against this, not
+    /// the telescope loaded just before: saving equipment makes the view call setupChanged too, and
+    /// a concurrent call that loaded the new telescope first made the other one see "no change".
+    private var sessionTelescope: CollTelescope?
 
     init(service: DerotService) { self.service = service }
 
@@ -151,19 +158,36 @@ final class CollimateStore {
     /// The active setup (or its telescope type) changed: a running session starts again for the new
     /// telescope on the same source (the learned response belongs to the old screws); a setup that
     /// cannot be collimated stops it, and the stage says why.
+    /// Calls run one after another (the view and a self-test may call at once): each caller waits for
+    /// any change already in flight, so it returns only once the session follows the new setup.
     func setupChanged() async {
-        let before = telescope
-        await loadTelescope()
-        guard isOpen, before?.setup != telescope?.setup || before?.kind != telescope?.kind
-                || before?.obstruction != telescope?.obstruction else { return }
-        if telescope?.ready == true {
-            do {
-                state = try await service.postJSON("api/collimate/telescope", [:])
-                notice = "Setup changed to \(telescope?.setup ?? "?") (\(telescope?.profile?.title ?? "")): calibration starts again."
-            } catch { self.error = error.localizedDescription }
-        } else {
-            await close()
+        let previous = setupTask
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            await self?.applySetupChange()
         }
+        setupTask = task
+        await task.value
+    }
+
+    private var setupTask: Task<Void, Never>?
+
+    private func applySetupChange() async {
+        await loadTelescope()
+        guard isOpen else { return }
+        guard telescope?.ready == true else {
+            sessionTelescope = telescope
+            await close()
+            return
+        }
+        let before = sessionTelescope
+        guard before?.setup != telescope?.setup || before?.kind != telescope?.kind
+                || before?.obstruction != telescope?.obstruction else { return }
+        sessionTelescope = telescope
+        do {
+            state = try await service.postJSON("api/collimate/telescope", [:])
+            notice = "Setup changed to \(telescope?.setup ?? "?") (\(telescope?.profile?.title ?? "")): calibration starts again."
+        } catch { self.error = error.localizedDescription }
     }
 
     var isOpen: Bool { state?.running == true }
@@ -206,6 +230,8 @@ final class CollimateStore {
         guard telescope?.ready == true else { return }   // the stage shows what to set up
         do {
             image = nil; shownSeq = -1; fitted = false
+            sessionGen += 1
+            sessionTelescope = telescope
             state = try await service.postJSON("api/collimate/open", body)
             startPolling()
         } catch { self.error = error.localizedDescription }
@@ -215,6 +241,7 @@ final class CollimateStore {
         await stopLive()
         SimulatorWindow.close()
         poller?.cancel(); poller = nil
+        sessionGen += 1
         _ = try? await service.postData("api/collimate/close", [:])
         image = nil; shownSeq = -1; fitted = false
         await refresh()
@@ -232,12 +259,15 @@ final class CollimateStore {
 
     func refresh() async {
         do {
+            let gen = sessionGen
             let s: CollState = try await service.getJSON("api/collimate/state")
+            guard gen == sessionGen else { return }   // answered for a session opened or closed since
             state = s
             if let r = s.last { follow(r) }
             if s.running, s.seq != shownSeq, s.seq > 0 {   // a stopped session shows the start screen
                 shownSeq = s.seq
                 let data = try await service.getData("api/collimate/frame")
+                guard gen == sessionGen else { return }
                 if let img = NSImage(data: data) {
                     let rep = img.representations.first
                     let size = CGSize(width: rep?.pixelsWide ?? Int(img.size.width), height: rep?.pixelsHigh ?? Int(img.size.height))
