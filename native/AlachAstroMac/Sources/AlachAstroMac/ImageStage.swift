@@ -293,13 +293,16 @@ struct ZoomControls: View {
                 button("plus.magnifyingglass", "Zoom in (⌘+)") { camera.zoom(by: 1.25) }
                 button("minus.magnifyingglass", "Zoom out (⌘−)") { camera.zoom(by: 0.8) }
                 button("scope", "Fit planet (⌘9): fit every image again") { camera.fitPlanet(fitRect) }
-                button("1.magnifyingglass", "Actual size, 100 % (⌘0)") { camera.actualSize() }
-                Text("\(camera.percent) %")
-                    .font(Theme.brand(11, .medium).monospacedDigit())
-                    .frame(width: 44, height: 22)
-                    .glassEffect(.regular, in: .capsule)
+                // the zoom level is the actual-size button's label: click for 100 %
+                Button { withAnimation(.smooth(duration: 0.25)) { camera.actualSize() } } label: {
+                    Text("\(camera.percent)%")
+                        .font(Theme.brand(11, .semibold).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .frame(width: 30, height: 30)
+                }
+                .help("Zoom \(camera.percent) %. Click for actual size, 100 % (⌘0)")
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.glass)   // neutral glass (no tint: never the accent)
         }
     }
 

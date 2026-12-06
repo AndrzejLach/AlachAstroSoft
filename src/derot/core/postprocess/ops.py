@@ -7,6 +7,10 @@ Everything here works on any image; when a Measurement is available the planet m
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 
 import cv2
@@ -20,6 +24,34 @@ from derot.core.measure.model import Measurement
 F32 = NDArray[np.float32]
 
 # --- conversion & masks ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FixedMask:
+    """A planet mask given from outside instead of found from a limb or a threshold: the seen
+    part of a planet map (core/postprocess/mapmode.py). ``inner`` fades inside its edges for
+    sharpening; ``radius_px`` is the planet's radius in the image's pixels."""
+
+    mask: NDArray[np.float32]
+    inner: NDArray[np.float32]
+    radius_px: float
+
+
+_FIXED: ContextVar[FixedMask | None] = ContextVar("derot_fixed_mask", default=None)
+
+
+@contextmanager
+def fixed_mask(fm: FixedMask) -> Iterator[None]:
+    """Every planet mask made inside this block (for images of the same size) is ``fm``."""
+    token = _FIXED.set(fm)
+    try:
+        yield
+    finally:
+        _FIXED.reset(token)
+
+
+def active_fixed_mask() -> FixedMask | None:
+    return _FIXED.get()
 
 
 def to_float(data: NDArray[Any]) -> tuple[F32, float]:
@@ -54,6 +86,9 @@ def planet_mask(
     inner=True fades to 0 just inside the limb (0.95-0.99 R), for operations that must not
     touch the sky (sharpening)."""
     h, w = img.shape[:2]
+    fm = _FIXED.get()
+    if fm is not None and fm.mask.shape == (h, w):
+        return fm.inner if inner else fm.mask
     if m is not None:
         ys, xs = np.mgrid[0:h, 0:w].astype(float)
         px, py = m.image_to_planet(xs, ys)

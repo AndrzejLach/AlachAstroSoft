@@ -188,6 +188,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   [--turn seen|full|none] [--frames 72] [--fps 24] [--formats webp,mp4,gif,apng] [--no-balance]` → `<map>_globe.png` +
   `<map>_globe_<turn>-<fps>fps.<fmt>`; in the app: Derotate tab → Map → Show Globe (drag to turn, Export turn animation);
   screenshot: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_GLOBE=<map.tif> [DEROT_SNAPSHOT_GLOBE_CM=deg] DEROT_SNAPSHOT_DELAY=14`
+- Process a map (globe texture follows): `uv run derot process <night>/maps [--recipe ...]` or a map .tif →
+  `<map>_proc.tif` + `.map.json` + PNG + polar views; `uv run derot globe <night> --map processed|original`;
+  in the app: Derotate tab → Map → Process map… (Process tab in map mode), "Processed map" switch
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -529,6 +532,17 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   TIFFs keep the stacks' colour, like derotation never changes colour. Gains in .map.json `display_balance`; on by default.
 - 2026-12-06: Map pictures use the globe's levels (black = no light, white = p99.8 of the seen interior, maps.display_white):
   a black point at the darkest belt stretched colour differences into chocolate belts, blue zones and rainbow edges.
+- 2026-12-06: Map processing (owner): maps are processed as maps (core/postprocess/mapmode.py), not as discs: the seen
+  area is every planet mask (ops.fixed_mask), longitude wraps, unseen parts are filled while processing and 0 after;
+  Background & glow and moons are off, black points 0. The processed map is a map again (`<map>_proc.tif` + its own
+  .map.json, polar views remade) at its own colour and levels (no display balance or stretch); the globe and the
+  Derotate tab use the newest processed version unless switched off. A processed globe still picture was rejected:
+  the 3D view and animations come from the map.
+- 2026-12-06: AlachAstroSoft accent (app + astrosoft page) changed to "Mars rust" (owner): #FF7A59 dark / #B83E1E light,
+  text on it #3D1206 (dark) / white; Theme.astro, astroOnPlate, chart dots / review overlay / map coverage strip; the chart's
+  altitude line moved from orange to Arctic blue. The astro and home pages keep Arctic. The focus ring (`sel`) stays teal.
+  AppKit-drawn controls (switches, checkboxes, segments) ignore SwiftUI's `.tint` and the build has no actool for an
+  AccentColor asset, so Theme.installAccent() exchanges NSColor.controlAccentColor for Theme.astro (+ root `.tint`).
 - 2026-12-06: Astro accent changed from teal to "Arctic" (owner, with alach.pl): #8ED6FF dark / #0B6E9E light, text on it
   #06283A (dark) / white (light); Theme.astro, astroOnPlate and the image outputs (chart, review overlay, map coverage
   strip). The focus ring (`sel`) stays teal. The 2026-11-28 design-system entry's accent values are superseded.

@@ -40,12 +40,21 @@ def globe_cmd(
             "--balance/--no-balance", help="Neutral colour like the map PNGs (else the stacks' own)"
         ),
     ] = True,
+    use: Annotated[
+        str,
+        typer.Option(
+            "--map",
+            help="processed (the map's newest _proc version, if any) or original",
+        ),
+    ] = "processed",
 ) -> None:
     """3D globe from a planet map (make one first with `derot map`)."""
     from derot.core.globe import GlobeView, find_map, make_globe
 
     try:
-        tif = find_map(path)
+        if use not in ("processed", "original"):
+            raise ValueError(f"--map is processed or original, not {use!r}")
+        tif = find_map(path, use == "processed")
         lat_v: str | float = "de" if lat.lower() == "de" else float(lat)
         run = make_globe(
             tif,

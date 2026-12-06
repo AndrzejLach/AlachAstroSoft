@@ -262,16 +262,23 @@ def resolve(
 ) -> tuple[Recipe, dict[str, Any]]:
     """Fill auto steps from the image. Returns the numeric recipe and the measured facts."""
     r = Recipe.from_dict(recipe.to_dict())
+    fm = ops.active_fixed_mask()
+    if fm is not None:  # a planet map: no disc, no sky, no moons
+        disc_only(r)
     pl = planet or (m.target if m else None)
     mask = ops.planet_mask(img, m)
     globe = ops.globe_mask(img, m)
     lum = ops.luminance(img)
     sky = mask < 0.02
+    if fm is not None:
+        sky[:] = False  # nothing in a map is sky: black points stay at 0
     noise = ops.layer_noise(lum, region=globe > 0.5)
     signal = float(np.median(lum[globe > 0.5])) if (globe > 0.5).any() else float(lum.max())
     snr = signal / max(noise[0], 1e-6)
     sigma = _seeing_sigma(img, m)
     radius = m.eq_radius_px if m else math.sqrt(float((globe > 0.5).sum()) / math.pi)
+    if fm is not None:
+        radius = fm.radius_px
     facts = {
         "noise_layer1": noise[0],
         "snr": snr,
@@ -289,6 +296,8 @@ def resolve(
         work = ops.remove_background(work, m, bg.gradient, bg.glow, bg.protect_px)
     if r.rgb_balance.enabled and r.rgb_balance.auto and img.ndim == 3:
         r.rgb_balance.black, r.rgb_balance.white = ops.rgb_balance_levels(work, m)
+        if fm is not None:
+            r.rgb_balance.black = [0.0, 0.0, 0.0]
     if r.align.enabled and r.align.auto:
         sh = ops.rgb_shifts(img, mask)
         r.align.shifts = [list(sh["r"]), list(sh["b"])] if img.ndim == 3 else [[0, 0], [0, 0]]
@@ -414,6 +423,9 @@ def _render(
     source: Path | None = None,
 ) -> ops.F32:
     """Run the recipe's numbers as they are (no auto)."""
+    if ops.active_fixed_mask() is not None:
+        recipe = Recipe.from_dict(recipe.to_dict())
+        disc_only(recipe)
     pl = planet or (m.target if m else None)
     mask = ops.planet_mask(img, m)
     sharp_mask = ops.planet_mask(img, m, inner=True)
@@ -464,6 +476,19 @@ def _render(
     if recipe.moons.enabled:  # last: lifts moons without touching the planet
         out = ops.highlight_moons(out, m, recipe.moons.strength, recipe.moons.protect_px)
     return np.clip(out, 0, 1).astype(np.float32)
+
+
+# steps that need a planet disc with sky around it (off for planet maps)
+DISC_ONLY_STEPS = ("background", "moons")
+
+
+def disc_only(r: Recipe) -> None:
+    """Switch off what a planet map cannot use: background & glow and moons (no sky), and a
+    moon PSF (no moons): the Gaussian is used instead."""
+    for step in DISC_ONLY_STEPS:
+        getattr(r, step).enabled = False
+    if r.deconv.psf in ("auto", "moon"):
+        r.deconv.psf = "gaussian"
 
 
 # the fixed processing order (as in _render)

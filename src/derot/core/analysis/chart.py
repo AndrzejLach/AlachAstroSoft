@@ -17,9 +17,9 @@ _BG, _LINE, _INK, _MUTED, _ASTRO = (
     (54, 48, 42),
     (236, 234, 231),
     (168, 160, 147),
-    (255, 214, 142),
+    (89, 122, 255),
 )
-_ALT = (90, 170, 230)
+_ALT = (255, 214, 142)  # altitude in Arctic blue: apart from the rust score dots
 
 
 def session_chart(

@@ -83,6 +83,28 @@ the 99.8th percentile of the seen interior (a black point at the darkest belt ex
   runs the Python renderer from the view on the stage (CM and latitude), so exports match the
   tested renderer, not the preview.
 
+## Processing a map (core/postprocess/mapmode.py)
+The Process tab and `derot process` take a map TIFF (recognised by its `.map.json`). The seen part of
+the map is the planet: every planet mask inside the recipe is the seen area (`ops.fixed_mask`), with a
+sharpening mask that fades over ~5 px inside its edges; the radius is the map's equatorial radius in
+pixels (width / 2 pi). The recipe runs on a padded copy: wrapped left/right (longitude 0/360 has no
+seam on the globe), mirrored top/bottom, unseen parts filled with a smooth continuation of the seen
+ones (normalised blur, ever wider) so nothing rings against the grey "not seen" areas. Steps that need
+sky or moons are off (`recipe.disc_only`: Background & glow, Highlight moons; a moon PSF becomes the
+Gaussian); black points stay 0 (no sky). The result is cropped back, unseen = 0, seen >= 1 count.
+
+Saving writes `<map>_proc[_vN].tif` + `.process.json` and, beside it, the processed map's own
+`.map.json` (`processed: true`, `processed_from`, `display_balance: null`), a PNG (unseen grey, grid as
+the map had) and the polar views the map had (TIFF + PNG), resampled from the processed map. These
+pictures keep the processed colour and levels (no display balance or stretch); the globe shows a
+processed map at its own levels too (white = 65535). Folders: only cylindrical maps are listed (polar
+views, PNGs, textures and globes are products).
+
+The globe (`derot globe --map processed|original`, service `processed`, default processed) and the
+Derotate tab use the newest processed version when there is one; Derotate tab → Map has "Process map…"
+(opens it in the Process tab) and a "Processed map" switch (stage previews, globe, animations).
+`POST /api/map/versions` says which map is shown and its PNGs.
+
 ## Open
 - Longitude direction has not yet been compared against a WinJUPOS map (no WinJUPOS map in testdata).
 - Mercator: not made (optional in the design).
