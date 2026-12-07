@@ -21,12 +21,12 @@ struct MeasureView: View {
         .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "AlachAstroSoft")
         .navigationSubtitle(store.status)
         .task {
-            // the previous step's outcome: the stacks the Stack tab just made (newest AS_P<pct>)
+            // the previous step's outcome: the stacks the Stack tab just made (newest AS_P<pct> / AS_F<n>)
             let s = app.stack
             if let root = s.outcomeFolder, s.outcomeGen != store.handedGen {
                 store.handedGen = s.outcomeGen
                 let fm = FileManager.default
-                let dirs = ((try? fm.contentsOfDirectory(atPath: root)) ?? []).filter { $0.hasPrefix("AS_P") }
+                let dirs = ((try? fm.contentsOfDirectory(atPath: root)) ?? []).filter { $0.hasPrefix("AS_P") || $0.hasPrefix("AS_F") }
                     .map { root + "/" + $0 }
                 let newest = dirs.max { a, b in
                     let da = (try? fm.attributesOfItem(atPath: a)[.modificationDate] as? Date) ?? .distantPast

@@ -16,6 +16,19 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .collimate: "Collimate"
         }
     }
+    /// SF Symbol for the compact tab switcher.
+    var symbol: String {
+        switch self {
+        case .capture: "camera"
+        case .night: "moon.stars"
+        case .stack: "square.stack.3d.up"
+        case .measure: "circle.dashed"
+        case .derotate: "arrow.triangle.2.circlepath"
+        case .process: "slider.horizontal.3"
+        case .ephemeris: "globe"
+        case .collimate: "target"
+        }
+    }
 }
 
 /// App-wide state: the current tab and one store per tab (all share one service).
@@ -58,6 +71,10 @@ final class AppModel {
         UserDefaults.standard.set(true, forKey: "welcomeDone")
         showWelcome = false
     }
+    /// The main window's width (AppDelegate follows resizes): the tab switcher adapts to it so it
+    /// never ends up in the toolbar's overflow menu.
+    var windowWidth: CGFloat = 1320
+
     /// Red-on-black display for the observing site (keeps dark adaptation).
     var nightVision = false { didSet { NightVision.apply(nightVision) } }
 
@@ -103,7 +120,10 @@ struct RootView: View {
             case .collimate: CollimateView().environment(app.collimate).environment(app.capture)
             }
         }
-        .id(app.tab)  // each tab brings its own split view, toolbar and inspector
+        // each tab brings its own split view, toolbar and inspector; rebuilt also when the tab
+        // switcher's style changes: AppKit does not bring an item back from the ">>" overflow when
+        // it gets narrower (a window shrunk 1800 -> 1320 px in one step kept the switcher hidden)
+        .id("\(app.tab.rawValue)-\(TabPicker.style(for: app.windowWidth))")
         .onChange(of: app.settingsRequest) { openSettings() }
         .sheet(isPresented: Binding(get: { app.showWelcome }, set: { app.showWelcome = $0 })) {
             WelcomeSheet().environment(app)
@@ -112,19 +132,58 @@ struct RootView: View {
     }
 }
 
-/// The segmented tab switcher every tab puts in the toolbar's centre.
+/// The tab switcher every tab puts in the toolbar's centre. It adapts to the window's width so the
+/// toolbar never pushes it into the ">>" overflow menu (2026-12-07: with the sidebar and the
+/// inspector open, the 8 labelled segments + setup menu did not fit even at 1320 px and the whole
+/// switcher disappeared): labels, then symbols, then one pop-up menu.
 struct TabPicker: View {
     @Environment(AppModel.self) private var app
 
+    enum Style { case labels, symbols, menu }
+
+    /// Window widths from snapshots of the busiest toolbars (Capture, Derotate) with the sidebar and
+    /// inspector open (out/compare/toolbar/probe).
+    static func style(for width: CGFloat) -> Style {
+        if let forced = ProcessInfo.processInfo.environment["DEROT_TABS_STYLE"] {   // snapshots/tests
+            switch forced { case "labels": return .labels; case "symbols": return .symbols; case "menu": return .menu; default: break }
+        }
+        return width >= labelsWidth ? .labels : width >= symbolsWidth ? .symbols : .menu
+    }
+    static let labelsWidth: CGFloat = 1640   // below it the labelled segments went to ">>" (Capture, Derotate)
+    static let symbolsWidth: CGFloat = 1000  // symbols fit with the tab's own buttons down to ~1040
+
     var body: some View {
+        let selection = Binding(get: { app.tab }, set: { app.select($0) })
         HStack(spacing: 10) {
-            Picker("Tab", selection: Binding(get: { app.tab }, set: { app.select($0) })) {
-                ForEach(AppTab.allCases) { Text($0.title).tag($0) }
+            switch Self.style(for: app.windowWidth) {
+            case .labels:
+                Picker("Tab", selection: selection) {
+                    ForEach(AppTab.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .help("⌘1–⌘8")
+                SetupMenu()
+            case .symbols:
+                Picker("Tab", selection: selection) {
+                    ForEach(AppTab.allCases) { t in
+                        Image(systemName: t.symbol).accessibilityLabel(t.title).help("\(t.title) (⌘\(t.rawValue + 1))").tag(t)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .help("\(app.tab.title) · ⌘1–⌘8: " + AppTab.allCases.map(\.title).joined(separator: ", "))
+                SetupMenu(compact: true)
+            case .menu:
+                Picker("Tab", selection: selection) {
+                    ForEach(AppTab.allCases) { t in Text(t.title).tag(t) }   // the closed menu shows the name
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .help("Switch tab (⌘1–⌘8)")
+                SetupMenu(compact: true)
             }
-            .pickerStyle(.segmented)
-            .fixedSize()
-            .help("⌘1–⌘8")
-            SetupMenu()
         }
     }
 }

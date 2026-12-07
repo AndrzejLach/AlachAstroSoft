@@ -389,10 +389,16 @@ extension TabTests {
         check(s.captures.count == 2 && s.image != nil, "stack: two captures listed, best frame shown (\(s.captures.count))")
         await s.run(s.captures.map(\.path), analyseOnly: true)
         check(s.captures.allSatisfy { $0.graded && ($0.curve?.first ?? 0) == 100 }, "stack: analyse grades every capture (\(s.status))")
-        s.keep = "50%"
+        s.keepMode = .frames; s.keepFrames = 7
+        check(s.keepParam == "7", "stack: keep a frame count (\(s.keepParam ?? "rules"))")
         if let p = s.selection { await s.run([p], analyseOnly: false) }
-        check(s.selected?.stack?.apGrid != nil && s.selected?.stack?.raw?.hasSuffix(".tif") == true,
-              "stack: stacked with an AP grid (\(s.selected?.stack?.apGrid?.count ?? 0) APs)")
+        check(s.selected?.stack?.raw?.contains("/AS_F7/") == true, "stack: frame count -> AS_F7 (\(s.selected?.stack?.raw ?? "none"))")
+        s.keepMode = .percent; s.keepPct = 37.5
+        check(s.keepParam == "37.5%", "stack: keep any percentage (\(s.keepParam ?? "rules"))")
+        if let p = s.selection { await s.run([p], analyseOnly: false) }
+        check(s.selected?.stack?.apGrid != nil && s.selected?.stack?.raw?.hasSuffix(".tif") == true
+              && s.selected?.stack?.raw?.contains("/AS_P37.5/") == true,
+              "stack: stacked 37.5 % with an AP grid -> AS_P37.5 (\(s.selected?.stack?.apGrid?.count ?? 0) APs)")
         s.showStack = true
         await s.loadImage()
         check(s.image != nil && s.outcomeFolder != nil, "stack: stack shown, outcome handed to Measure")

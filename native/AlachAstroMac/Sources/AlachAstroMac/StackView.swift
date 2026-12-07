@@ -30,7 +30,31 @@ final class StackStore {
     var imageSize: CGSize = .zero
     var showStack = true
     var showAPs = true
-    var keep = "rules"        // rules | 15% | 25% | 35% | 50%
+    /// Frames to stack: the rules, any percentage or any frame count (service "keep": "12.5%" / "800").
+    enum KeepMode: String, CaseIterable, Identifiable {
+        case rules, percent, frames
+        var id: String { rawValue }
+        var title: String { switch self { case .rules: "Rules"; case .percent: "Percent"; case .frames: "Frames" } }
+    }
+    var keepMode: KeepMode = .rules
+    var keepPct = 25.0        // 0.1...100, any value
+    var keepFrames = 1000     // >= 1
+    /// The keep text sent to the service; nil = the stack rules.
+    var keepParam: String? {
+        switch keepMode {
+        case .rules: nil
+        case .percent: String(format: "%g%%", (min(max(keepPct, 0.1), 100) * 100).rounded() / 100)
+        case .frames: String(max(keepFrames, 1))
+        }
+    }
+    /// Frames the current choice keeps from a capture with `used` usable frames (nil for the rules).
+    func keptEstimate(used: Int) -> Int? {
+        switch keepMode {
+        case .rules: nil
+        case .percent: min(used, max(1, Int((Double(used) * min(max(keepPct, 0.1), 100) / 100).rounded())))
+        case .frames: min(used, max(keepFrames, 1))
+        }
+    }
     var apSize = 0            // 0 = auto
     var drizzle = 1.0
     var conv = true
@@ -93,14 +117,14 @@ final class StackStore {
             "captures": .array(paths.map { .string($0) }), "analyse_only": .bool(analyseOnly),
             "drizzle": .number(drizzle), "conv": .bool(conv),
         ]
-        if keep != "rules" { params["keep"] = .string(keep) }
+        if let k = keepParam { params["keep"] = .string(k) }
         if apSize > 0 { params["ap_size"] = .number(Double(apSize)) }
         do {
             try await service.runJob("stack", params: params, into: j)
             status = j.raw?["status"]?.string ?? j.text
             if j.finished == "error" { error = j.text }
             if !analyseOnly, j.finished == "done", let f = j.raw?["folder"]?.string {
-                outcomeFolder = f   // Measure picks the stacks up (AS_P<pct> inside)
+                outcomeFolder = f   // Measure picks the stacks up (AS_P<pct> / AS_F<n> inside)
                 outcomeGen += 1
             }
             await refresh()
@@ -277,7 +301,7 @@ struct QualityCurve: View {
             HStack {
                 Text("Quality curve").font(.caption.weight(.semibold))
                 Spacer()
-                Text(String(format: "keep %.0f %% · %@", keepPct, reason)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(String(format: "keep %@ %% · %@", keepPct.formatted(.number.precision(.fractionLength(0...1))), reason)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Chart {
                 ForEach(Array(curve.enumerated()), id: \.offset) { i, v in
@@ -315,6 +339,66 @@ struct APOverlay: View {
     }
 }
 
+/// Keep: the rules, any percentage or any frame count, with quick values and the frames it keeps.
+struct KeepControls: View {
+    @Environment(StackStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        Picker("Keep", selection: $store.keepMode) {
+            ForEach(StackStore.KeepMode.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .help("Which of the best frames are stacked: by the rules (recommend_rules.yaml: 25 %, 15 % when quality falls fast, 35 % when the curve is flat), any percentage, or a fixed number of frames.")
+        switch store.keepMode {
+        case .rules:
+            EmptyView()
+        case .percent:
+            LabeledContent("Best") {
+                HStack(spacing: 4) {
+                    TextField("Percent", value: $store.keepPct, format: .number.precision(.fractionLength(0...2)))
+                        .multilineTextAlignment(.trailing).frame(width: 64).labelsHidden()
+                    Text("%").foregroundStyle(.secondary)
+                    Stepper("", value: $store.keepPct, in: 0.1...100, step: 1).labelsHidden()
+                }
+            }
+            .help("Any share of the best frames, e.g. 12.5 %. Stacks go to AS_P<percent>.")
+            quick([10, 15, 25, 35, 50], unit: " %") { store.keepPct = Double($0) }
+        case .frames:
+            LabeledContent("Best") {
+                HStack(spacing: 4) {
+                    TextField("Frames", value: $store.keepFrames, format: .number.grouping(.never))
+                        .multilineTextAlignment(.trailing).frame(width: 72).labelsHidden()
+                    Text("frames").foregroundStyle(.secondary)
+                    Stepper("", value: $store.keepFrames, in: 1...1_000_000, step: 100).labelsHidden()
+                }
+            }
+            .help("A fixed number of the best frames (all usable frames when a capture has fewer). Stacks go to AS_F<frames>.")
+            quick([250, 500, 1000, 2000], unit: "") { store.keepFrames = $0 }
+        }
+        if let c = store.selected, let used = c.used {
+            if let k = store.keptEstimate(used: used) {
+                LabeledContent("Selected capture") {
+                    Text("≈ \(k) of \(used) frames").monospacedDigit().foregroundStyle(.secondary)
+                }
+            } else if let kept = c.kept {
+                LabeledContent("Selected capture") {
+                    Text("\(kept) of \(used) frames (rules)").monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func quick(_ values: [Int], unit: String, set: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 6) {
+            ForEach(values, id: \.self) { v in
+                Button("\(v)\(unit)") { set(v) }.buttonStyle(.bordered).controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
 struct StackInspector: View {
     @Environment(StackStore.self) private var store
 
@@ -322,11 +406,7 @@ struct StackInspector: View {
         @Bindable var store = store
         Form {
             Section("Frames") {
-                Picker("Keep", selection: $store.keep) {
-                    Text("By the rules").tag("rules")
-                    Text("15 %").tag("15%"); Text("25 %").tag("25%"); Text("35 %").tag("35%"); Text("50 %").tag("50%")
-                }
-                .help("Share of the best frames stacked. The rules (recommend_rules.yaml): 25 %, 15 % when quality falls fast, 35 % when the curve is flat.")
+                KeepControls()
                 if let c = store.selected {
                     if let r = c.rejected, !r.isEmpty {
                         ForEach(r.sorted { $0.key < $1.key }, id: \.key) { k, v in

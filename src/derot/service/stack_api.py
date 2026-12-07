@@ -18,15 +18,17 @@ import numpy as np
 
 from derot.service.api import ApiError
 
+STACK_WORKERS = 4  # captures stacked at once by the app (each with its share of the cores)
+
 
 def _stacks_root(capture: Path) -> Path:
     return capture.parent / "stacks"
 
 
 def _latest_stack(capture: Path) -> dict[str, Any] | None:
-    """The newest stack log of a capture (any AS_P<pct> folder)."""
+    """The newest stack log of a capture (any AS_P<pct> / AS_F<n> folder)."""
     logs = []
-    for f in _stacks_root(capture).glob("AS_P*/*.stack.json"):
+    for f in _stacks_root(capture).glob("AS_[PF]*/*.stack.json"):
         try:
             d = json.loads(f.read_text())
         except (OSError, ValueError):
@@ -148,8 +150,9 @@ def result_png(path: str, kind: str = "raw") -> bytes:
 
 
 def stack_job(job: Any) -> dict[str, Any]:
-    """Analyse (ingest + grade) or stack the given captures, one after another."""
-    from derot.core.stack.pipeline import StackJob, ingested, run_one
+    """Analyse (ingest + grade) the given captures one after another (each on every core), or
+    stack them, several captures at once (``workers``, default up to STACK_WORKERS)."""
+    from derot.core.stack.pipeline import StackJob, ingested, run_many
     from derot.core.stack.quality import GradeOptions, grade
     from derot.core.stack.stack import StackOptions
 
@@ -158,31 +161,44 @@ def stack_job(job: Any) -> dict[str, Any]:
     if not caps:
         raise ApiError(400, "no captures")
     keep = p.get("keep")
-    g = GradeOptions()
-    if isinstance(keep, str) and keep:
-        if keep.endswith("%"):
-            g.keep_pct = float(keep[:-1])
-        else:
-            g.keep_frames = int(keep)
+    try:  # "25%", "12.5%", "800" (numbers = frame counts), None / "rules" = the rules
+        g = GradeOptions.from_keep(str(keep) if keep not in (None, "") else None)
+    except ValueError as exc:
+        raise ApiError(400, str(exc)) from exc
     so = StackOptions(
         ap_size=int(p["ap_size"]) if p.get("ap_size") else None,
         drizzle=float(p.get("drizzle", 1.0) or 1.0),
         conv=bool(p.get("conv", True)),
     )
     analyse_only = bool(p.get("analyse_only", False))
-    out = []
-    for i, cap in enumerate(caps):
-        job.check()
-        job.progress(f"{cap.name} ({i + 1}/{len(caps)})", i / len(caps))
-        sj = StackJob(cap, grade=g, stack=so)
-        if analyse_only:
+    out: list[dict[str, Any]] = []
+    if analyse_only:
+        for i, cap in enumerate(caps):
+            job.check()
+            job.progress(f"{cap.name} ({i + 1}/{len(caps)})", i / len(caps))
+            sj = StackJob(cap, grade=g, stack=so)
             ing = ingested(sj)
             gr = grade(ing, g, cancel=job.cancel)
             gr.save(sj.root / "ingest" / f"{cap.name}.grade.json")
             out.append({"capture": str(cap), "ok": True})
-        else:
-            r = run_one(sj, progress=lambda t: job.progress(t))
-            out.append({"capture": r.capture, "ok": r.ok, "error": r.error})
+    else:  # captures in parallel processes (cores shared), like `derot stack`
+        job.progress(f"stacking {len(caps)} captures", 0.0)
+        done = 0
+
+        def finished(r: Any) -> None:
+            nonlocal done
+            done += 1
+            state = "stacked" if r.ok else f"failed ({r.error})"
+            job.progress(f"{Path(r.capture).name}: {state} ({done}/{len(caps)})", done / len(caps))
+
+        workers = int(p.get("workers") or min(STACK_WORKERS, len(caps)))
+        results = run_many(
+            [StackJob(c, grade=g, stack=so) for c in caps], workers,
+            progress=(lambda t: job.progress(t)) if workers <= 1 else None,
+            on_done=finished, cancel=job.cancel,
+        )  # fmt: skip
+        job.check()
+        out = [{"capture": r.capture, "ok": r.ok, "error": r.error} for r in results]
     job.progress("done", 1.0)
     ok = sum(1 for o in out if o["ok"])
     verb = "Analysed" if analyse_only else "Stacked"

@@ -28,7 +28,7 @@ from __future__ import annotations
 import json
 import math
 import time as _time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -234,10 +234,16 @@ def ingest(
         layout = src.meta.layout
         recs: list[FrameRecord] = []
         min_half = max(1, o.min_area_px // 4)
-        for i in range(n):
-            if cancel is not None and cancel.is_set():
-                break
-            d = detect(half_luminance(src.frame(i).data, layout), min_half)
+        from derot.core.stack.parallel import ordered_map
+
+        def frames() -> Iterator[NDArray[Any]]:  # read here (one reader), detect on threads
+            for i in range(n):
+                if cancel is not None and cancel.is_set():
+                    return
+                yield src.frame(i).data
+
+        found = ordered_map(lambda a: detect(half_luminance(a, layout), min_half), frames())
+        for i, d in enumerate(found):
             t = float(mjd[i]) if mjd is not None else None
             if d is None:
                 recs.append(
@@ -347,6 +353,41 @@ def iter_crops(
             if used_only and r.reason is not None:
                 continue
             yield r, crop_frame(src.frame(r.index).data, layout, r.x, r.y, result.crop)
+    finally:
+        src.close()
+
+
+def map_crops[R](
+    result: IngestResult,
+    fn: Callable[[FrameRecord, NDArray[Any]], R],
+    records: Iterable[FrameRecord] | None = None,
+    bayer: str | None = None,
+    cancel: Any = None,
+    threads: int | None = None,
+) -> Iterator[tuple[FrameRecord, R]]:
+    """``fn(record, crop)`` for the given records (default: the used frames), in their order, on
+    threads (core/stack/parallel.py). Frames are read in the calling thread; cropping, debayering
+    and ``fn`` run on the threads. Only the frames asked for are read (``iter_crops`` crops every
+    used frame). Stops early when ``cancel`` is set."""
+    from derot.core.stack.parallel import ordered_map
+
+    src: VideoSource = open_video(result.path, bayer)
+    layout = src.meta.layout
+    recs = list(records) if records is not None else result.used
+    size = result.crop
+
+    def reads() -> Iterator[tuple[FrameRecord, NDArray[Any]]]:
+        for r in recs:
+            if cancel is not None and cancel.is_set():
+                return
+            yield r, src.frame(r.index).data
+
+    def work(item: tuple[FrameRecord, NDArray[Any]]) -> tuple[FrameRecord, R]:
+        r, data = item
+        return r, fn(r, crop_frame(data, layout, r.x, r.y, size))
+
+    try:
+        yield from ordered_map(work, reads(), threads)
     finally:
         src.close()
 

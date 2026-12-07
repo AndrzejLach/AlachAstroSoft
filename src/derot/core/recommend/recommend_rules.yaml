@@ -44,7 +44,8 @@ defaults:
     auto: true                  # Saturn: ring handling on
 
   stack:                        # Phase 6: frames kept per capture when stacking (core/stack/quality.py)
-    keep_pct: 25                # the default (the owner's AS!3 / PIPP setting)
+    keep_pct: 25                # the default (the owner's AS!3 / PIPP setting); any % (e.g. 12.5)
+    keep_frames: null           # a fixed frame count instead of the % rules below (e.g. 800 -> AS_F800)
     poor_median_pct: 55         # quality curve falls fast: median frame below this % of the best ...
     poor_keep_pct: 15           # ... then keep only this %
     good_median_pct: 80         # flat curve: median frame at least this % of the best ...

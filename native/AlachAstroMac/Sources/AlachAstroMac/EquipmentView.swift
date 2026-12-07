@@ -230,6 +230,8 @@ final class EquipmentStore {
 
 struct SetupMenu: View {
     @Environment(AppModel.self) private var app
+    /// Symbol only (narrow windows); the setup's name stays in the tooltip.
+    var compact = false
 
     var body: some View {
         let eq = app.equipment
@@ -244,11 +246,10 @@ struct SetupMenu: View {
             Divider()
             SettingsLink { Text("Edit Equipment…") }
         } label: {
-            if eq.state?.configured == false {
-                Label("Set up equipment", systemImage: "exclamationmark.triangle").labelStyle(.titleAndIcon)
-            } else {
-                Label(eq.state?.active ?? "Equipment", systemImage: "scope").labelStyle(.titleAndIcon)
-            }
+            let label = eq.state?.configured == false
+                ? Label("Set up equipment", systemImage: "exclamationmark.triangle")
+                : Label(eq.state?.active ?? "Equipment", systemImage: "scope")
+            if compact { label.labelStyle(.iconOnly) } else { label.labelStyle(.titleAndIcon) }
         }
         .menuIndicator(.visible)
         .fixedSize()
@@ -257,6 +258,11 @@ struct SetupMenu: View {
     }
 
     private var helpText: String {
+        let name = compact ? "\(app.equipment.state?.active ?? "Equipment") · " : ""
+        return name + opticsText
+    }
+
+    private var opticsText: String {
         guard let s = app.equipment.state, let o = s.optics[s.active] else {
             return "No equipment yet: add a scope, a camera and a setup (image scale, expected disc, ADC checks)"
         }
