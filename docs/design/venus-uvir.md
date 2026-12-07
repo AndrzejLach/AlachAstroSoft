@@ -1,0 +1,77 @@
+# Venus in UV + IR: filters, IR ghost, colour mix, maps
+
+Owner's request (2026-12-07): derotate, stack and process Venus material shot in UV and IR, remove
+the IR ghost in the UV images, make the colour image from both, and carry it into the maps.
+
+## What the data shows
+
+- Captures: ASI462MC, RAW8 without debayer, one filter per capture (UV or IR), alternated through
+  the evening. ASICap logs no filter. The owner sorts stacks by hand into `uv/` and `ir/` folders
+  (`raw/uv`, `Venus/UV`, `venusIR`, ...), which gives a ground truth on ten 2026 nights.
+- Only AS!3 stacks remain on disk (240 x 240 px, mono); the AVIs are gone.
+- **The ghost** is an IR image let through by the UV filter, displaced by atmospheric dispersion
+  between UV and IR: a dimmer copy of the disc (often 20-50 % of the disc), beside it toward the
+  horizon side. Its offset grows as Venus sets (2026-05-09: predicted UV-IR spread 13 px at
+  17:49, altitude 28 deg, to 32 px at 19:22, altitude 15 deg). Early in the evening it overlaps
+  the disc. (The 2026-12-06 note in phase-10.md called it a reflection; corrected.)
+
+## Decisions (owner, 2026-12-07)
+
+- UV or IR per stack: suggested automatically, confirmed by the owner in a table.
+- Colour: R = IR, G = 1/2 IR + 1/2 UV (the owner's Photoshop recipe: UV layer at 50 % opacity
+  over IR), B = UV, L = UV. Improvement over the layer recipe: both channels are brought to the
+  same planet white point before mixing, so the colour does not depend on how each layer was
+  stretched. The G weight is adjustable.
+- IR images need nothing beyond normal processing.
+
+## Plan
+
+- **V1 Filters + ghost** (built 2026-12-07, docs/validation/venus-uvir.md)
+  - `core/filters.py`: a filter tag per stack from, in order: derot.toml `[filters]` (lists of
+    frame tags `HHMM_T`, UT ranges `HH:MM-HH:MM` or `*` per filter), the file name (`_UV`,
+    `-IR685`, `CH4`), the folder name or its parent's (`uv`, `venusUV2`, `UVenus`, `IrPass`;
+    `UvIrCut` = L; `UVIR` / `IRRGB` composites are no filter). Untagged stacks get a suggestion
+    per night:
+    1. two groups by the shape of the disc and its surroundings (centred on the bright core,
+       in units of its radius): IR stacks look alike, UV stacks carry the ghost;
+    2. which group is UV: central stacks of each group fitted as two copies (planet + ghost) of
+       the other group's, the ghost copy allowed to be negative. UV fitted with IR copies needs
+       a positive ghost, IR fitted with UV copies a negative one. When the signs come out that
+       way they decide; else the group with the clearly higher median ghost score (off-disc
+       light in its strongest direction) is UV; else the night is "unsure";
+    3. every stack of the IR group is fitted with its central stack: early in the evening the
+       UV ghost overlaps the disc and the shapes are close, but the fit still sees its light.
+  - `derot filters <folder> [--set 1749_0=IR ...] [--write]`: the table (stack, UT, ghost score,
+    filter, source); `--write` stores `[filters]` in derot.toml and links the stacks into
+    `<folder>/filters/UV/` and `.../IR/` (raw + `_conv`, copies of their measurement sidecars,
+    the folder's `[pairing]`), the same layout the owner makes by hand.
+  - `core/ghost.py`, with an IR stack of the night (the usual case): the UV stack is fitted as
+    two copies of the IR stack nearest in time, the planet and the ghost, plus a wider halo of
+    the planet's own and the sky:
+    `seen = b + a0 G_s0(T(x - p)) + h G_sh(T(x - p)) + a1 G_s1(T(x - p - d))`. The ghost's shape,
+    phase and halo come from real IR light; nothing is assumed about the light beside the disc
+    (an earlier "the halo is round" criterion failed on the gibbous disc, whose terminator side
+    falls off faster). Only the a1 term is subtracted. Without an IR stack the ghost is a copy
+    of the UV image itself (seen = U + G(U), solved as a series) and the light beside the disc
+    must come out round: rougher, the fall-back. A fit that does not at least halve the ghost's
+    light is refused and the stack linked unchanged.
+  - `derot deghost <uv folder> [--ir DIR] [--template auto|ir|self] [--out DIR]`: cleaned stacks
+    (raw and `_conv`, each fitted with the IR twin of the same kind) in `<uv folder>/deghost/`
+    + `deghost.json` (offset, strength, blur, ghost light before/after, template file). A folder
+    with `[filters]` is split first; its UV part is cleaned. Originals never change.
+  - Night discovery: a folder split by `[filters]` is replaced by its `filters/<TAG>` folders, a
+    folder with `deghost/deghost.json` by that folder; nothing is counted twice.
+- **V2 Filter set derotation + colour mix**: UV and IR derotated to one epoch and one output frame,
+  `core/compose.py` mix (`derot compose`), per-channel recipes in the Process tab.
+- **V3 Maps + app**: UV, IR and colour maps from the same grid, globe on the colour map,
+  `venus-uvir` night preset, filter chips and the ghost before/after in the app.
+- **V4 Stacking**: ghost-proof centring and AP alignment (brightest disc only), filter tag at
+  capture time in the Capture tab. Needs new captures.
+
+## Tests
+
+Synthetic: ghost recovered (a within 5 %, d within 0.5 px, light beside the disc down to the
+noise), overlapping ghost, no ghost left untouched; filter sources and precedence; suggestion on
+a mixed synthetic night; split folder links; discovery replacement. Real: suggestion vs the
+owner's folders on the 2026 nights; ghost removal before/after on 2026-05-09
+(out/compare/venus-uvir/), docs/validation/venus-uvir.md.

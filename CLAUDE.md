@@ -202,6 +202,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Process a map (globe texture follows): `uv run derot process <night>/maps [--recipe ...]` or a map .tif →
   `<map>_proc.tif` + `.map.json` + PNG + polar views; `uv run derot globe <night> --map processed|original`;
   in the app: Derotate tab → Map → Process map… (Process tab in map mode), "Processed map" switch
+- Venus UV + IR (V1, docs/design/venus-uvir.md): `uv run derot filters <folder> [--set 1749_0=IR] [--write]` → the filter
+  of each stack (derot.toml `[filters]`, file/folder name, else suggested from the IR ghost); `--write` stores `[filters]`
+  and links `<folder>/filters/UV|IR/`; `uv run derot deghost <uv folder | tagged folder> [--ir DIR] [--template auto|ir|self]`
+  → `<uv folder>/deghost/` + `deghost.json` (night discovery then takes filters/ and deghost/ instead of the originals)
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -277,6 +281,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     flat ring maps (strip, plan view, profile), rings on the Python and SceneKit globes (auto for Saturn, switch);
     synthetic profile within 8 %, ring ellipse within 1.5 px (docs/validation/phase-10.md); ring-map processing
     (map mode, "Process rings…") and rings turning with the globe
+- [ ] Venus UV + IR (design docs/design/venus-uvir.md)
+  - [x] V1 (2026-12-07): filter tags + suggestion (`derot filters`), IR ghost removal (`derot deghost`), night discovery
+    takes filters/ and deghost/; docs/validation/venus-uvir.md
+  - [ ] V2 filter-set derotation + colour mix, V3 maps + app, V4 ghost-proof stacking + filter tag at capture
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -612,3 +620,15 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   map (none on polar views); unseen parts fade into the sheet; footer brand "Alach" white + "AstroSoft" accent. The
   cylindrical map's right margin names belts and zones found from the latitude profile (core/mapfeatures.py, nominal
   latitudes approximate). In-map feature labels (GRS, barges, festoons) were tried and dropped by the owner.
+
+- 2026-12-07: Venus UV + IR, V1 (owner: UV/IR tagged by suggestion + confirmation, colour R=IR, G=IR/2+UV/2, B=L=UV; IR gets
+  normal processing only). The ghost in UV stacks is IR light leaking through the UV filter, shifted by atmospheric
+  dispersion (2026-05-09: fitted offsets track the predicted UV-IR dispersion, corr 0.999). It is removed by fitting the
+  UV stack as two copies of the nearest IR stack (planet + ghost) plus a wider UV halo and sky; only the ghost copy is
+  subtracted. A "light beside the disc is round" criterion was tried first and failed: the gibbous disc's terminator
+  side falls off faster, so it over-subtracted there. The UV stack itself is the template only when a night has no IR.
+  Filter suggestion per night: shape groups; UV group by evidence = (signed ghost fitted one way minus the other) / 0.1
+  + doublings of the median ghost score (each alone failed on some nights); then every IR-group stack is fitted with the
+  group's central stack (overlapping early-evening ghosts). Stacks of the whole season are never pooled: thresholds are
+  per night. Originals never change: filters/<TAG>/ holds links + sidecar copies, deghost/ cleaned copies (refused fits
+  linked unchanged). File-name times skip placeholder dates (PIPP's `0001-01-01-0000_0-` prefix).

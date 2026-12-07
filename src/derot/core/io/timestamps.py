@@ -118,17 +118,16 @@ def time_from_filename(path: str | Path) -> TimeStamp | None:
     path = Path(path)
     name = path.name
     for label, rx, parse in FILENAME_PATTERNS:
-        m = rx.search(name)
-        if not m:
-            continue
-        try:
-            dt = parse(m, path)
-        except ValueError:  # e.g. month 13: not a date, try the next pattern
-            continue
-        if dt is not None:
-            return TimeStamp(
-                Time(dt, scale="utc"), TimeSource.FILENAME, Instant.UNKNOWN, detail=label
-            )
+        for m in rx.finditer(name):
+            try:
+                dt = parse(m, path)
+            except ValueError:  # e.g. month 13: not a date, try the next match or pattern
+                continue
+            # a placeholder date (PIPP writes 0001-01-01-0000_0- for captures without one)
+            if dt is not None and dt.year >= 1900:
+                return TimeStamp(
+                    Time(dt, scale="utc"), TimeSource.FILENAME, Instant.UNKNOWN, detail=label
+                )
     return None
 
 

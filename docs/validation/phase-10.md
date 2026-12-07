@@ -218,8 +218,9 @@ On synthetic Venus at two rotations (tests/test_measure.py) the result is within
   - at UV resolution of ~50–70 px only the broad pattern is real: brighter polar regions and a
     darker low-latitude band (clearest 04-24, 05-01, 05-19);
   - finer texture is noise;
-  - several nights' stacks show a faint ghost disc beside Venus (reflection in the UV
-    filter train); it did not throw the limb fit off.
+  - several nights' stacks show a ghost disc beside Venus: IR light leaking through the UV
+    filter, shifted by atmospheric dispersion (not a reflection, corrected 2026-12-07); it did
+    not throw the limb fit off. `derot deghost` removes it (docs/validation/venus-uvir.md).
 - No multi-night mosaic: the clouds change within days, so one map per night is the honest
   product.
 
