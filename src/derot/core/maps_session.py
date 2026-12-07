@@ -215,7 +215,7 @@ def run_map(
             pic = (
                 annotate_cylindrical(disp, m.lon, m.lat, facts, seen)
                 if proj == "cyl"
-                else annotate_polar(disp, planet, proj, facts)
+                else annotate_polar(disp, planet, proj, facts, seen=seen)
             )
             cv2.imwrite(str(ann), pic)
             run.paths.append(ann)

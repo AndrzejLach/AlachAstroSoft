@@ -255,7 +255,7 @@ def write_products(source: Path, target: Path, out: F32, recipe_dict: dict[str, 
         pdisp = to_display(pv, pseen, white=1.0)
         cv2.imwrite(str(pp), pdisp)
         pa = annotated_name(pp)
-        cv2.imwrite(str(pa), annotate_polar(pdisp, m.planet, pole, facts))
+        cv2.imwrite(str(pa), annotate_polar(pdisp, m.planet, pole, facts, seen=pseen))
         paths += [tif, pp, pa]
     return paths
 

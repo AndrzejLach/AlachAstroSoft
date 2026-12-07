@@ -606,3 +606,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   columns Night / Stacks / UT / Longitudes (/ Photo when `[gallery] link` is set; empty by default so testers never link
   to the owner's site); HTML with inline styles on every cell (forum editors drop <style>); the app copies HTML + text to
   the clipboard. Map pictures (`_map_`, `_globe`) are never taken for stacks (pairs.DERIVED_MARKERS).
+- 2026-12-07: Annotated maps, second look (owner, after mockups): header with the planet in the accent and a facts line
+  (span, nights, stacks, coverage); grid antialiased and inked by the ground under it (dark on bright, light on dark),
+  main lines solid at the labelled 30/20 deg, sub lines dashed every 5 deg, equator in the accent; labels only outside the
+  map (none on polar views); unseen parts fade into the sheet; footer brand "Alach" white + "AstroSoft" accent. The
+  cylindrical map's right margin names belts and zones found from the latitude profile (core/mapfeatures.py, nominal
+  latitudes approximate). In-map feature labels (GRS, barges, festoons) were tried and dropped by the owner.
