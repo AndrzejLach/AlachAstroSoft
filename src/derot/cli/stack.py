@@ -12,6 +12,7 @@ import typer
 
 from derot.core.io.video import VIDEO_SUFFIXES
 from derot.core.stack.ingest import INGEST_VERSION, IngestResult
+from derot.core.stack.quality import parse_keep
 
 
 def capture_files(paths: list[Path]) -> list[Path]:
@@ -123,7 +124,11 @@ def _grade_one(args: tuple[Path, Path | None, float | None, int | None, int | No
 def grade_cmd(
     paths: Annotated[list[Path], typer.Argument(help="SER/AVI captures or folders", exists=True)],
     keep: Annotated[
-        str | None, typer.Option(help="Frames to keep: '25%' or '800' (default: the rules)")
+        str | None,
+        typer.Option(
+            help="Frames to keep: any '%' ('25%', '12.5%') or a frame count ('800'); "
+            "default: the rules"
+        ),
     ] = None,
     noise_robust: Annotated[
         int | None, typer.Option(help="Quality metric smoothing k (lapl<k>, default 6)")
@@ -139,16 +144,11 @@ def grade_cmd(
     if not caps:
         typer.echo("No SER/AVI captures found.", err=True)
         raise typer.Exit(1)
-    pct = frames = None
-    if keep:
-        try:
-            if keep.endswith("%"):
-                pct = float(keep[:-1])
-            else:
-                frames = int(keep)
-        except ValueError as exc:
-            typer.echo("--keep takes '25%' or a frame count", err=True)
-            raise typer.Exit(1) from exc
+    try:
+        pct, frames = parse_keep(keep)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
     jobs = [(c, out, pct, frames, noise_robust) for c in caps]
     lines: Iterator[str]
     if workers <= 1 or len(caps) == 1:
@@ -162,7 +162,11 @@ def grade_cmd(
 def stack_cmd(
     paths: Annotated[list[Path], typer.Argument(help="SER/AVI captures or folders", exists=True)],
     keep: Annotated[
-        str | None, typer.Option(help="Frames to stack: '25%' or '800' (default: the rules)")
+        str | None,
+        typer.Option(
+            help="Frames to stack: any '%' ('25%', '12.5%') or a frame count ('800' -> AS_F800); "
+            "default: the rules"
+        ),
     ] = None,
     ap_size: Annotated[
         int | None, typer.Option(help="Alignment point size, px (default auto)")
@@ -180,7 +184,8 @@ def stack_cmd(
 ) -> None:
     """Captures to stacks (Phase 6, replaces PIPP + AutoStakkert!3): ingest, grade, align
     (global + alignment points) and stack every capture. Writes AS!3-style raw + _conv TIFFs
-    in <stacks>/AS_P<pct>/ named after the mid-time, so measure/derotate run on them as before."""
+    in <stacks>/AS_P<pct>/ (or AS_F<n>/ for a frame count) named after the mid-time, so
+    measure/derotate run on them as before."""
     from derot.core.stack.ingest import IngestOptions
     from derot.core.stack.pipeline import StackJob, find_captures, run_many
     from derot.core.stack.quality import GradeOptions
@@ -190,13 +195,11 @@ def stack_cmd(
     if not caps:
         typer.echo("No SER/AVI captures found.", err=True)
         raise typer.Exit(1)
-    pct = frames = None
-    if keep:
-        try:
-            pct, frames = (float(keep[:-1]), None) if keep.endswith("%") else (None, int(keep))
-        except ValueError as exc:
-            typer.echo("--keep takes '25%' or a frame count", err=True)
-            raise typer.Exit(1) from exc
+    try:
+        pct, frames = parse_keep(keep)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
     jobs = [
         StackJob(
             c,

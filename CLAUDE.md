@@ -144,10 +144,11 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   `uv run derot animate <that folder> [--fps 8] [--reverse] [--formats gif,apng,webp]`; night presets `rolling-5`, `rolling-5-anim`
 - Phase 6 ingest (PIPP replacement): `uv run derot ingest <captures|folders> [--crop N] [--bayer RGGB] [--ser] [--out DIR] [--workers 4]`
   → `<capture folder>/stacks/ingest/<capture>.ingest.json` (+ cropped SER with timestamps); `derot info` reads AVI too
-- Phase 6 grading (AS!3 analysis): `uv run derot grade <captures|folders> [--keep 25%|800] [--noise-robust 6] [--out DIR]` → `<capture>.grade.json`;
-  keep rules in recommend_rules.yaml `stack:`
-- Phase 6 stacking (PIPP + AS!3 replacement): `uv run derot stack <captures|folders> [--keep 25%|N] [--ap-size N] [--drizzle 1.5] [--no-conv]`
-  → `<capture folder>/stacks/AS_P<pct>/<mid UT>-<Planet>_lapl<k>_ap<n>[_conv].tif` + `.stack.json`;
+- Phase 6 grading (AS!3 analysis): `uv run derot grade <captures|folders> [--keep 25%|12.5%|800] [--noise-robust 6] [--out DIR]` → `<capture>.grade.json`;
+  keep rules in recommend_rules.yaml `stack:` (`keep_pct` any %, or a fixed `keep_frames`)
+- Phase 6 stacking (PIPP + AS!3 replacement): `uv run derot stack <captures|folders> [--keep 25%|12.5%|N] [--ap-size N] [--drizzle 1.5] [--no-conv] [--workers 4]`
+  → `<capture folder>/stacks/AS_P<pct>/` (or `AS_F<n>/` for a frame count) `<mid UT>-<Planet>_lapl<k>_ap<n>[_conv].tif` + `.stack.json`;
+  frame work on threads (`DEROT_THREADS`, default all cores, shared between `--workers`);
   whole night from captures: `uv run derot night <folder> --preset stack-and-derotate` (or `stack-only`);
   compare with AS!3: `uv run python scripts/compare_stacks.py <ours.tif> <as3.tif> --out out/compare/x.png`
 - Link ASICap captures + their PIPP/AS!3 results into testdata (symlinks): `uv run python scripts/link_captures.py ~/ASICAP/Saturn/2026-11-27Z/<capture>.AVI ...`
@@ -612,3 +613,15 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   map (none on polar views); unseen parts fade into the sheet; footer brand "Alach" white + "AstroSoft" accent. The
   cylindrical map's right margin names belts and zones found from the latitude profile (core/mapfeatures.py, nominal
   latitudes approximate). In-map feature labels (GRS, barges, festoons) were tried and dropped by the owner.
+
+- 2026-12-07: Stacking keeps any share of frames (owner): one parser (`quality.parse_keep`: "25%", "12.5%", "800") for the CLI,
+  service, night presets (`stack_keep`, also a bare number in derot.toml) and rules (`keep_pct` any %, or `keep_frames`);
+  folders like AS!3: `AS_P<pct>` (whole numbers as before, else up to 2 decimals, never AS_P0) or `AS_F<n>` for a frame count.
+  Stack tab: Rules / Percent / Frames with quick values and the frames it keeps.
+- 2026-12-07: Faster stacking without changing a byte (owner): per-frame work of ingest, grading and stacking runs on threads
+  (core/stack/parallel.py: OpenCV/NumPy release the GIL; frames read in one thread, results in frame order, sums made in
+  that order, bounded read-ahead), so outputs are identical for any thread count (tests compare bytes). Only the frames
+  needed are read (the stack pass used to crop and debayer every used frame). The app's Stack job stacks captures in
+  parallel processes like `derot stack`; `DEROT_THREADS` per capture = cores / parallel captures.
+- 2026-12-07: The tab switcher follows the window's width (labels -> symbols -> pop-up menu): in the toolbar it was pushed
+  into the ">>" overflow and vanished even at 1320 px with the sidebar and inspector open. Minimum window 900 x 600.

@@ -45,7 +45,7 @@ import numpy as np
 from astropy.time import Time
 from numpy.typing import NDArray
 
-from derot.core.stack.ingest import IngestResult, iter_crops
+from derot.core.stack.ingest import IngestResult, map_crops
 from derot.core.stack.quality import GradeResult
 
 F32 = NDArray[np.float32]
@@ -287,6 +287,16 @@ class _FieldKernel:
 # --- the stack ------------------------------------------------------------------------------------
 
 
+@dataclass
+class _Aligned:
+    """One frame's contribution: global shift, weighted warped frame, its weights, APs dropped."""
+
+    shift: tuple[float, float]
+    part: NDArray[np.float32]
+    weight: NDArray[np.float32]
+    dropped: int
+
+
 def stack_capture(
     ingested: IngestResult,
     graded: GradeResult,
@@ -310,13 +320,15 @@ def stack_capture(
         raise ValueError(f"{Path(ingested.path).name}: no frames to stack")
     # 1. reference from the best kept frames
     best = sorted(keep, key=lambda i: -score[i])[: int(np.clip(len(keep) // 10, 5, 50))]
-    best_set = set(best)
-    best_crops: dict[int, NDArray[Any]] = {}
-    for rec, crop in iter_crops(ingested):
-        if rec.index in best_set:
-            best_crops[rec.index] = crop
-            if len(best_crops) == len(best_set):
-                break
+    by_index = {r.index: r for r in ingested.used}
+    best_crops: dict[int, NDArray[Any]] = {  # read only these frames (time order, as before)
+        rec.index: crop
+        for rec, crop in map_crops(
+            ingested, lambda _r, c: c, [by_index[i] for i in sorted(best)], cancel=cancel
+        )
+    }
+    if len(best_crops) < len(best):
+        raise ValueError(f"{Path(ingested.path).name}: cancelled")
     ref_lum, _ref = build_reference([best_crops[i] for i in best], o.global_align)
     win = _hann(ref_lum.shape)
     ref_mask = planet_mask(ref_lum).astype(np.float32)
@@ -337,34 +349,33 @@ def stack_capture(
     oh, ow = round(h * s), round(w * s)
     sample = next(iter(best_crops.values()))
     nch = sample.shape[2] if sample.ndim == 3 else 1
+    del best_crops, sample
     acc = np.zeros((oh, ow, nch), np.float64)
     wsum = np.zeros((oh, ow), np.float64)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    if s != 1.0:  # drizzle: each output pixel samples the frame at its position on the input grid
+        oy, ox = np.mgrid[0:oh, 0:ow].astype(np.float32)
+        iy, ix = (oy + 0.5) / s - 0.5, (ox + 0.5) / s - 0.5
     gmax = max(score[i] for i in keep) or 1.0
-    shifts: list[tuple[float, float]] = []
-    dropped = total = 0
-    n = len(keep)
-    done = 0
-    for rec, crop in iter_crops(ingested):
-        if rec.index not in keep:
-            continue
-        if cancel is not None and cancel.is_set():
-            break
+    pw = o.weight_power
+
+    def align(rec: Any, crop: NDArray[Any]) -> _Aligned:
+        """One frame: global shift, AP shifts + sharpness, warp field, the weighted warped frame.
+        Pure (no shared state), so it runs on threads; the sums are made in frame order."""
         lum = luminance(crop)
         gdx, gdy = global_shift(ref_lum, lum, win, ref_mask, o.global_align)
         match = _bandpass(lum) if o.bandpass else lum
-        shifts.append((round(gdx, 3), round(gdy, 3)))
         # local shifts and sharpness per AP (around the global shift)
         dxs = np.zeros(grid.count, np.float32)
         dys = np.zeros(grid.count, np.float32)
         qs = np.zeros(grid.count, np.float32)
         ok = np.zeros(grid.count, bool)
+        dropped = 0
         for j, (cx, cy) in enumerate(grid.centres):
             tpl = match_ref[cy - half : cy + half, cx - half : cx + half]
             x0 = round(cx + gdx) - half - search
             y0 = round(cy + gdy) - half - search
             x1, y1 = x0 + size + 2 * search, y0 + size + 2 * search
-            total += 1
             if x0 < 0 or y0 < 0 or x1 > w or y1 > h:
                 dropped += 1
                 continue
@@ -382,7 +393,6 @@ def stack_capture(
             qs[j] = _lap_var(box) / max(float(ref_q[j]), 1e-9) if box.shape == tpl.shape else 0.0
         fx = kernel.dense(dxs, ok, gdx)
         fy = kernel.dense(dys, ok, gdy)
-        pw = o.weight_power
         g = (score[rec.index] / gmax) ** pw
         qp = qs**pw
         wq = kernel.dense(qp, ok & (qs > 0), g * float(np.median(qp[ok])) if ok.any() else g)
@@ -393,20 +403,27 @@ def stack_capture(
             warped = cv2.remap(
                 img, xx + fx, yy + fy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT
             )
-            warped = warped.reshape(h, w, nch)
-            acc += warped * wq[..., None]
-            wsum += wq
-        else:  # drizzle: each output pixel samples the frame at its position on the input grid
-            oy, ox = np.mgrid[0:oh, 0:ow].astype(np.float32)
-            iy, ix = (oy + 0.5) / s - 0.5, (ox + 0.5) / s - 0.5
-            fxs = cv2.resize(fx, (ow, oh), interpolation=cv2.INTER_LINEAR)
-            fys = cv2.resize(fy, (ow, oh), interpolation=cv2.INTER_LINEAR)
-            wqs = cv2.resize(wq, (ow, oh), interpolation=cv2.INTER_LINEAR)
-            warped = cv2.remap(
-                img, ix + fxs, iy + fys, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT
-            )
-            acc += warped.reshape(oh, ow, nch) * wqs[..., None]
-            wsum += wqs
+            part = warped.reshape(h, w, nch) * wq[..., None]
+            return _Aligned((gdx, gdy), part, wq, dropped)
+        fxs = cv2.resize(fx, (ow, oh), interpolation=cv2.INTER_LINEAR)
+        fys = cv2.resize(fy, (ow, oh), interpolation=cv2.INTER_LINEAR)
+        wqs = np.asarray(cv2.resize(wq, (ow, oh), interpolation=cv2.INTER_LINEAR), np.float32)
+        warped = cv2.remap(
+            img, ix + fxs, iy + fys, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT
+        )
+        return _Aligned((gdx, gdy), warped.reshape(oh, ow, nch) * wqs[..., None], wqs, dropped)
+
+    shifts: list[tuple[float, float]] = []
+    dropped = total = 0
+    kept_recs = [r for r in ingested.used if r.index in keep]
+    n = len(kept_recs)
+    done = 0
+    for _rec, a in map_crops(ingested, align, kept_recs, cancel=cancel):
+        shifts.append((round(a.shift[0], 3), round(a.shift[1], 3)))
+        dropped += a.dropped
+        total += grid.count
+        acc += a.part  # in frame order: the same sums whatever the number of threads
+        wsum += a.weight
         done += 1
         if progress and done % 200 == 0:
             progress(f"{Path(ingested.path).name}: stacked {done}/{n}")
@@ -424,7 +441,7 @@ def stack_capture(
     top = float(np.percentile(lum_out[m], 99.9)) if m.any() else float(lum_out.max())
     scale = (o.normalize * 65535.0) / max(top, 1e-9)
     raw16 = np.clip(result * scale, 0, 65535).astype(np.uint16)
-    # names: <mid UT>-<Planet>_lapl<k>_ap<n>[_conv].tif in <out>/AS_P<pct>/
+    # names: <mid UT>-<Planet>_lapl<k>_ap<n>[_conv].tif in <out>/AS_P<pct>/ or AS_F<n>/
     stamp = (
         _ut_stamp(graded.mid_utc)
         if graded.mid_utc
@@ -434,7 +451,7 @@ def stack_capture(
     tag = f"_lapl{graded.noise_robust}_ap{grid.count}" + (
         f"_Drizzle{round(s * 10)}" if s > 1 else ""
     )
-    folder = out_dir / f"AS_P{round(graded.keep_pct)}"
+    folder = out_dir / graded.folder_name
     folder.mkdir(parents=True, exist_ok=True)
     cfg = folder / "derot.toml"
     if not cfg.exists():  # measure our stacks on the raw twin: a sharpened _conv biases the limb

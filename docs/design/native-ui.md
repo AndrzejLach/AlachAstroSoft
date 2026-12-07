@@ -50,6 +50,17 @@ with glass button groups and a segmented tab switcher, SF Symbols, a native insp
 `.glassEffect`) over the black image stage. The same outline frame as the Qt app is drawn on
 top: limb and axes in astro teal, rings and moons in run orange.
 
+Tab switcher at any window size (2026-12-07): the switcher lives in each tab's toolbar (principal
+item) beside the tab's own buttons. When they did not all fit, AppKit moved items into the toolbar's
+">>" overflow menu and the switcher went with them; with the sidebar and inspector open this already
+happened at 1320 px. `TabPicker` now follows the window's width (`AppModel.windowWidth`, from the
+window's resize notifications): labelled segments + setup name (wide), symbol segments + setup icon
+(medium), one pop-up menu + setup icon (narrow). The tab's own buttons may still go to ">>" on narrow
+windows, as usual on macOS; the switcher stays. The tab view is rebuilt when the style changes (`.id`): AppKit
+never brought an item back from the overflow when it got narrower (window shrunk 1800 -> 1320 px in one step).
+Minimum window 900 x 600. `DEROT_TABS_STYLE=labels|symbols|menu`
+forces one style for snapshots. Snapshots before/after: `out/compare/toolbar/`.
+
 ### Options
 
 #### (a) Keep PySide6 and make it feel native
@@ -440,5 +451,5 @@ Risks and mitigations:
 #### Round 6: Stack tab (2026-11-30, Phase 6d)
 Tabs are now Night, Stack, Measure, Derotate, Process, Ephemeris. The Stack tab lists a folder's SER/AVI captures,
 shows the best frame or the stack (AP grid overlay) and the quality curve, and runs Analyse / Stack as service
-jobs (`service/stack_api.py`). Finished stacks are handed to Measure (newest `stacks/AS_P<pct>`).
+jobs (`service/stack_api.py`). Finished stacks are handed to Measure (newest `stacks/AS_P<pct>` or `AS_F<n>`).
 

@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let host = NSHostingController(
             rootView: RootView()
                 .environment(app)
-                .frame(minWidth: 980, minHeight: 600))
+                .frame(minWidth: 900, minHeight: 600))
         host.sceneBridgingOptions = [.toolbars, .title]
         let w = MainWindow(contentViewController: host)
         // docs screenshots: draw as the active window even when another app has the focus
@@ -32,6 +32,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.setFrameAutosaveName("MainWindow")
         w.makeKeyAndOrderFront(nil)
         window = w
+        // the tab switcher adapts to the window's width (TabPicker.style)
+        app.windowWidth = w.frame.width
+        NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak self] n in
+            guard let win = n.object as? NSWindow else { return }
+            let width = win.frame.width
+            MainActor.assumeIsolated { self?.app.windowWidth = width }
+        }
         NSApp.activate()
 
         // start empty: only a folder given on the command line is opened (no last/placeholder session)

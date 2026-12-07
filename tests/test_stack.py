@@ -163,3 +163,49 @@ def test_global_shift_on_soft_noisy_frames() -> None:
             got = global_shift(ref, frame(d[0], d[1], 6.0), win, method=method)
             errs.append(np.hypot(got[0] - d[0], got[1] - d[1]))
         assert max(errs) < 0.35, (method, max(errs))
+
+
+def test_threads_give_identical_output(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Ingest, grading and stacking on threads (core/stack/parallel.py): the same bytes with one
+    thread and with four, also with drizzle; a frame count lands in AS_F<n>."""
+    frames, _ = seeing_frames(16)
+    p = write_avi(tmp_path / "2026-11-27-2008_6-Saturn.AVI", frames)
+    outs = {}
+    for n in (1, 4):
+        monkeypatch.setenv("DEROT_THREADS", str(n))
+        ing = ingest(p, IngestOptions(crop=160))
+        g = grade(ing, GradeOptions(keep_frames=9), rules=RULES)
+        a = stack_capture(ing, g, tmp_path / f"t{n}", StackOptions(), planet="saturn")
+        b = stack_capture(ing, g, tmp_path / f"d{n}", StackOptions(drizzle=1.5), planet="saturn")
+        outs[n] = (ing.frames, g.scores, g.keep, a, b)
+    (f1, s1, k1, a1, b1), (f4, s4, k4, a4, b4) = outs[1], outs[4]
+    assert f1 == f4 and s1 == s4 and k1 == k4 and len(k1) == 9
+    for x, y in ((a1, a4), (b1, b4)):
+        assert Path(x.raw).read_bytes() == Path(y.raw).read_bytes()
+        assert x.global_shifts == y.global_shifts and x.ap_dropped_share == y.ap_dropped_share
+    assert Path(a1.conv).read_bytes() == Path(a4.conv).read_bytes()
+    assert Path(a1.raw).parent.name == "AS_F9"
+
+
+def test_ordered_map_keeps_order_and_stops_early() -> None:
+    import time
+
+    from derot.core.stack.parallel import ordered_map
+
+    def slow(i: int) -> int:
+        time.sleep(0.002 * (7 - i % 7))  # later items often finish first
+        return i * i
+
+    assert list(ordered_map(slow, range(40), threads=4)) == [i * i for i in range(40)]
+    assert list(ordered_map(slow, range(5), threads=1)) == [0, 1, 4, 9, 16]
+    seen = []
+
+    def items():  # type: ignore[no-untyped-def]
+        for i in range(1000):
+            seen.append(i)
+            yield i
+
+    it = ordered_map(slow, items(), threads=2, prefetch=3)
+    assert [next(it) for _ in range(3)] == [0, 1, 4]
+    it.close()
+    assert len(seen) < 10  # bounded read-ahead

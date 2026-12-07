@@ -55,7 +55,7 @@ class Preset:
     rings: bool | None = None  # Saturn ring handling (None: on for Saturn)
     overwrite: bool = False
     stack: bool = False  # Phase 6: stack the night's SER/AVI captures first (ingest, grade, align)
-    stack_keep: str | None = None  # "25%" or a frame count; None = the stack rules
+    stack_keep: str | None = None  # any "12.5%" or a frame count "800"; None = the stack rules
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -131,6 +131,10 @@ def _coerce(raw: dict[str, Any], base: Preset) -> Preset:
     for k in ("formats", "exclude_dirs", "outputs", "exclude", "animate"):
         if k in vals:
             vals[k] = tuple(vals[k])
+    if vals.get("stack_keep") is not None:  # derot.toml may say stack_keep = 800 (a number)
+        from derot.core.stack.quality import keep_text, parse_keep
+
+        vals["stack_keep"] = keep_text(*parse_keep(str(vals["stack_keep"]))) or None
     p = replace(base, **vals)
     if p.mode not in ("series", "mid", "count", "rolling"):
         raise ValueError(f"mode must be series, mid, count or rolling, not {p.mode!r}")

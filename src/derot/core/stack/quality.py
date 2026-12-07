@@ -14,9 +14,11 @@ on each frame's own planet region (frames have no fitted disc):
   less signal and is worse - per-frame normalisation ranked faint frames' noise as detail;
 - the capture's quality curve is the scores sorted, best = 100.
 
-Selection: an explicit ``keep_pct`` / ``keep_frames``, else the rules (recommend_rules.yaml,
-``stack:``): 25 %, fewer when the curve falls fast (median frame < poor_median_pct of the best),
-more when it is flat, within min/max frames. Every choice has a reason string.
+Selection: an explicit ``keep_pct`` / ``keep_frames`` (any percentage or count, ``parse_keep``:
+"25%", "12.5%", "800"), else the rules (recommend_rules.yaml, ``stack:``): a fixed ``keep_frames``
+when set, else 25 %, fewer when the curve falls fast (median frame < poor_median_pct of the best),
+more when it is flat, within min/max frames. Every choice has a reason string. Stacks go to
+``AS_P<pct>`` (percent asked or from the rules) or ``AS_F<n>`` (frame count), like AS!3.
 Mid-time = quality-weighted mean time of the kept frames.
 """
 
@@ -35,7 +37,7 @@ import numpy as np
 from astropy.time import Time
 from numpy.typing import NDArray
 
-from derot.core.stack.ingest import IngestResult, iter_crops
+from derot.core.stack.ingest import IngestResult, map_crops
 
 
 def frame_quality(
@@ -80,11 +82,51 @@ def frame_quality(
     return math.sqrt(max(detail, 0.0) * max(edge, 0.0)), detail, edge, own
 
 
+def parse_keep(text: str | None) -> tuple[float | None, int | None]:
+    """(percent, frames) from "25%", "12.5 %", "800"; None / "" / "rules" = the rules (None, None).
+
+    Any percentage in (0, 100] and any frame count >= 1; anything else raises ValueError with a
+    message for the user. The one parser behind the CLI, the service, night presets and the app."""
+    t = (text or "").strip().lower().replace(",", ".")
+    if t in ("", "rules", "auto"):
+        return None, None
+    if t.endswith("%"):
+        try:
+            pct = float(t[:-1].strip())
+        except ValueError:
+            raise ValueError(f"keep {text!r}: a percentage like '25%' or a frame count") from None
+        if not (0 < pct <= 100) or not math.isfinite(pct):
+            raise ValueError(f"keep {text!r}: the percentage must be above 0 and at most 100")
+        return pct, None
+    try:
+        f = float(t)
+    except ValueError:
+        raise ValueError(f"keep {text!r}: a percentage like '25%' or a frame count") from None
+    if f != int(f) or f < 1:
+        raise ValueError(f"keep {text!r}: a frame count is a whole number, at least 1")
+    return None, int(f)
+
+
+def keep_text(pct: float | None, frames: int | None) -> str:
+    """The inverse of ``parse_keep`` ("" = the rules)."""
+    if frames:
+        return str(int(frames))
+    if pct:
+        return f"{round(pct, 2):g}%"
+    return ""
+
+
 @dataclass
 class GradeOptions:
     noise_robust: int | None = None  # None: from the rules (6)
     keep_pct: float | None = None  # explicit selection (else the rules)
     keep_frames: int | None = None
+
+    @classmethod
+    def from_keep(cls, keep: str | None, noise_robust: int | None = None) -> GradeOptions:
+        """Options from a keep text ("25%", "800", None = the rules); ValueError when invalid."""
+        pct, frames = parse_keep(keep)
+        return cls(noise_robust, pct, frames)
 
 
 @dataclass
@@ -99,6 +141,17 @@ class GradeResult:
     mid_utc: str | None
     seconds: float
     curve: list[float] = field(default_factory=list)  # sorted scores, best = 100 (<= 500 points)
+    keep_frames: int | None = None  # a frame count was asked (option or rule): folder AS_F<n>
+
+    @property
+    def folder_name(self) -> str:
+        """``AS_F<n>`` for a frame count, else ``AS_P<pct>`` (the percent asked or from the rules:
+        whole numbers as before, otherwise up to two decimals, e.g. AS_P12.5; never AS_P0)."""
+        if self.keep_frames:
+            return f"AS_F{int(self.keep_frames)}"
+        p = float(self.keep_pct)
+        txt = f"{round(p)}" if abs(p - round(p)) < 0.05 and round(p) >= 1 else f"{round(p, 2):g}"
+        return f"AS_P{txt}"
 
     @property
     def frames_per_s(self) -> float:
@@ -147,10 +200,21 @@ def choose_keep(
         return 0, 0.0, "no frames"
     if o.keep_frames:
         k = min(n, o.keep_frames)
-        return k, 100.0 * k / n, f"{k} frames as asked"
+        why = f"{o.keep_frames} frames as asked" + (
+            f" (only {n} usable)" if k < o.keep_frames else ""
+        )
+        return k, 100.0 * k / n, why
     if o.keep_pct:
-        k = max(1, round(n * o.keep_pct / 100))
+        k = min(n, max(1, round(n * o.keep_pct / 100)))
         return k, o.keep_pct, f"{o.keep_pct:g} % as asked"
+    if rules.get("keep_frames"):
+        want = int(rules["keep_frames"])
+        k = min(n, max(1, want))
+        return (
+            k,
+            100.0 * k / n,
+            f"{want} frames (rules)" + (f", only {n} usable" if k < want else ""),
+        )
     best = max(scores) or 1.0
     median_pct = 100.0 * float(np.median(scores)) / best
     pct = float(rules.get("keep_pct", 25))
@@ -189,10 +253,8 @@ def grade(
     idx: list[int] = []
     raw: list[tuple[float, float, float]] = []  # detail, edge, brightness - each frame's own
     n = len(ingested.used)
-    for i, (rec, crop) in enumerate(iter_crops(ingested)):
-        if cancel is not None and cancel.is_set():
-            break
-        _s, d, e, lvl = frame_quality(crop, k)
+    scored = map_crops(ingested, lambda _r, crop: frame_quality(crop, k), cancel=cancel)
+    for i, (rec, (_s, d, e, lvl)) in enumerate(scored):
         idx.append(rec.index)
         raw.append((d * lvl, e * lvl, lvl))  # back to absolute units
         if progress and (i + 1) % 500 == 0:
@@ -218,4 +280,10 @@ def grade(
     return GradeResult(
         ingested.path, k, idx, [round(s, 6) for s in sc], keep, pct, why, mid,
         _time.perf_counter() - t0, [round(c, 2) for c in curve],
+        o.keep_frames or (None if o.keep_pct else _rule_frames(r)),
     )  # fmt: skip
+
+
+def _rule_frames(rules: dict[str, Any]) -> int | None:
+    v = rules.get("keep_frames")
+    return int(v) if v else None

@@ -79,3 +79,48 @@ def test_grade_end_to_end_and_cli(tmp_path: Path) -> None:
     assert res.exit_code == 0, res.output
     assert "keep 24 (40 %)" in res.output and (tmp_path / "o" / f"{p.name}.grade.json").exists()
     assert CliRunner().invoke(app, ["grade", str(p), "--keep", "lots"]).exit_code != 0
+
+
+def test_parse_keep_any_value() -> None:
+    from derot.core.stack.quality import keep_text, parse_keep
+
+    assert parse_keep("25%") == (25.0, None)
+    assert parse_keep(" 12.5 % ") == (12.5, None)
+    assert parse_keep("12,5%") == (12.5, None)  # decimal comma
+    assert parse_keep("0.4%") == (0.4, None)
+    assert parse_keep("100%") == (100.0, None)
+    assert parse_keep("800") == (None, 800)
+    assert parse_keep("1") == (None, 1)
+    for empty in (None, "", "rules", "Auto"):
+        assert parse_keep(empty) == (None, None)
+    for bad in ("0%", "101%", "-5%", "abc", "12.5", "0", "-3", "%"):
+        with pytest.raises(ValueError):
+            parse_keep(bad)
+    assert keep_text(12.5, None) == "12.5%" and keep_text(None, 800) == "800"
+    assert keep_text(None, None) == ""
+    assert GradeOptions.from_keep("37%").keep_pct == 37.0
+    assert GradeOptions.from_keep("650").keep_frames == 650
+
+
+def test_choose_keep_arbitrary_and_rule_frames() -> None:
+    mid = list(np.linspace(0.5, 1.0, 1000))
+    assert choose_keep(mid, RULES, GradeOptions(keep_pct=12.5))[:2] == (125, 12.5)
+    assert choose_keep(mid, RULES, GradeOptions(keep_pct=0.04))[0] == 1  # never 0 frames
+    k, pct, why = choose_keep(mid, RULES, GradeOptions(keep_frames=5000))
+    assert (k, pct) == (1000, 100.0) and "only 1000" in why
+    k, pct, why = choose_keep(mid, {**RULES, "keep_frames": 333})
+    assert (k, round(pct, 1)) == (333, 33.3) and "rules" in why
+
+
+def test_stack_folder_names() -> None:
+    from derot.core.stack.quality import GradeResult
+
+    def g(pct: float, frames: int | None = None) -> str:
+        return GradeResult("x", 6, [], [], [], pct, "", None, 0.0, [], frames).folder_name
+
+    assert g(25.0) == "AS_P25"
+    assert g(12.5) == "AS_P12.5"
+    assert g(33.333) == "AS_P33.33"
+    assert g(0.4) == "AS_P0.4"  # not AS_P0
+    assert g(25.02) == "AS_P25"
+    assert g(16.0, 800) == "AS_F800"

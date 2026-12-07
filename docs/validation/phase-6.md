@@ -58,7 +58,7 @@ The capture notes live here rather than in `testdata/` (read-only by project rul
 
 ## 6b Quality grading (2026-11-30)
 
-`derot grade <captures|folders> [--keep 25%|N] [--noise-robust 6] [--out DIR]` (`core/stack/quality.py`;
+`derot grade <captures|folders> [--keep 25%|12.5%|N] [--noise-robust 6] [--out DIR]` (`core/stack/quality.py`;
 rules in `recommend_rules.yaml`, `stack:`). Writes `<capture>.grade.json` (scores, quality curve, kept frames,
 reason, quality-weighted mid-time).
 
@@ -93,7 +93,7 @@ onto ours, reports the offset and the app's sharpness score of both, writes side
   reference is bright and structured); local shift per AP by normalised cross-correlation (+-size/6), sub-pixel;
   warp field by Gaussian interpolation (sigma = spacing); weights = local sharpness per AP (power 1); optional
   drizzle; RGB aligned on the stack; scaled to 70 % (AS!3's normalisation on these nights); `_conv` twin.
-- Output: `<capture folder>/stacks/AS_P<pct>/<mid UT>-<Planet>_lapl<k>_ap<n>[_Drizzle15][_conv].tif` + `.stack.json`
+- Output: `<capture folder>/stacks/AS_P<pct>/` (`AS_F<n>/` for a frame count, since 2026-12-07) `<mid UT>-<Planet>_lapl<k>_ap<n>[_Drizzle15][_conv].tif` + `.stack.json`
   (frames, AP grid, global shifts, dropped AP share, RGB shift, timing). The time is the quality-weighted
   **mid-time** of the stacked frames (AS!3 names the stack after the capture's start, ~50 s earlier on these
   100 s captures), which is what derotation needs.
@@ -218,3 +218,37 @@ comparison canvas (0.99-1.04x on our own masks), _conv 1.05-1.08x. Measurement f
 (4 flagged for review -> 1), so the derotation now uses all 6 stacks (18 min). The 2026-11-27 captures that the
 earlier "+2 to +15 % sharper than AS!3" came from are no longer on disk, so that night could not be re-run.
 `StackOptions.global_align` = "centroid" | "ls" | "phase"; test: `test_global_shift_on_soft_noisy_frames`.
+
+## Faster stacking, same bytes (2026-12-07)
+
+Owner: stacking was slow, and only 15/25/35/50 % could be chosen. Profile (Saturn 2026-12-03 1901_7, 3.5 GB AVI,
+4823 usable frames, 1206 stacked, M-series Mac with 14 cores): everything ran on one core, the app's Stack tab
+stacked captures one after another, and the stack pass cropped and debayered every usable frame to use a quarter.
+
+Now (`core/stack/parallel.py`): the per-frame work of ingest (planet detection), grading (frame score) and
+stacking (global shift, AP matching, warp field, remap, weights) runs on threads. Frames are read in one thread
+and results come back in frame order, and the sums are made in that order, so **the output is the same bytes for
+any number of threads** (tests: 1 vs 4 threads, with and without drizzle; parallel processes vs one at a time).
+Only the frames needed are read. The app's Stack job now stacks captures in parallel processes like `derot stack`,
+with the cores shared between them (`DEROT_THREADS`).
+
+| One capture (1901_7) | before | after |
+|---|---|---|
+| ingest | 6.1 s | 1.9 s |
+| grade | 9.1 s | 3.2 s |
+| stack (reference, APs, warp, RGB, `_conv`, TIFFs) | 7.3 s | 3.6 s |
+| total | 22.5 s | 8.7 s (2.6x) |
+
+| Whole night (6 captures, 20.8 GB) | before | after |
+|---|---|---|
+| app Stack tab (one capture at a time) | 123 s | 28 s (4.4x) |
+| `derot stack --workers 4` | 52 s | 28 s (1.9x) |
+| `derot stack --workers 1` | 123 s | 54 s |
+
+Quality: all 12 TIFFs (raw + `_conv`) of every after-run are byte-identical to the before-run (`cmp`); scores,
+kept frames and ingest records identical. Against AS!3 (`scripts/compare_stacks.py`, unchanged by construction):
+sharpness 1.01 / 1.01 / 0.94 x AS!3 on 1901_7 / 1912_9 / 1914_6; images in `out/compare/stack-speed/`.
+
+Keep: any percentage or frame count (`--keep 12.5%|800`, service `keep`, night preset `stack_keep`, rules
+`keep_pct` / `keep_frames`, Stack tab Rules / Percent / Frames). Frame counts stack into `AS_F<n>/` like AS!3;
+percentages into `AS_P<pct>/` (whole numbers unchanged, else up to two decimals, never `AS_P0`).

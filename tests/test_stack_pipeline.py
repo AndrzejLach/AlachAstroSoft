@@ -56,6 +56,24 @@ def test_run_many_stacks_and_reuses_ingest(tmp_path: Path) -> None:
     assert not bad[0].ok and bad[0].error  # a broken capture is reported, not raised
 
 
+def test_run_many_parallel_processes_same_stacks(tmp_path: Path) -> None:
+    """Captures in parallel processes (threads shared): the same files as one at a time."""
+    import shutil
+
+    from derot.core.stack.pipeline import StackJob, run_many
+    from derot.core.stack.quality import GradeOptions
+
+    caps = _night(tmp_path / "a")
+    shutil.copytree(tmp_path / "a", tmp_path / "b")
+    one = run_many([StackJob(c, grade=GradeOptions(keep_pct=37.5)) for c in caps], workers=1)
+    caps_b = [tmp_path / "b" / c.name for c in caps]
+    two = run_many([StackJob(c, grade=GradeOptions(keep_pct=37.5)) for c in caps_b], workers=2)
+    assert all(r.ok for r in one + two), [r.error for r in one + two]
+    for x, y in zip(one, two, strict=True):
+        assert x.stack and y.stack and Path(x.stack["raw"]).parent.name == "AS_P37.5"
+        assert Path(x.stack["raw"]).read_bytes() == Path(y.stack["raw"]).read_bytes()
+
+
 def test_stack_cli_and_stack_only_night(tmp_path: Path) -> None:
     from typer.testing import CliRunner
 
@@ -65,6 +83,8 @@ def test_stack_cli_and_stack_only_night(tmp_path: Path) -> None:
     r = CliRunner().invoke(app, ["stack", str(tmp_path / "n"), "--keep", "50%", "--workers", "1"])
     assert r.exit_code == 0, r.output
     assert r.output.count("_lapl6_ap") == 2
+    bad = CliRunner().invoke(app, ["stack", str(tmp_path / "n"), "--keep", "150%"])
+    assert bad.exit_code == 1 and "at most 100" in bad.output
     r = CliRunner().invoke(app, ["night", str(tmp_path / "n"), "--preset", "stack-only"])
     assert r.exit_code == 0, r.output
     assert "capture  2026-11-27-2010_0-Saturn.AVI" in r.output and "stack (2)" in r.output

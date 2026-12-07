@@ -8,6 +8,7 @@ stacks in ``<capture folder>/stacks/AS_P<pct>/`` (or under ``out``).
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
@@ -16,6 +17,7 @@ from typing import Any
 
 from derot.core.io.video import VIDEO_SUFFIXES
 from derot.core.stack.ingest import INGEST_VERSION, IngestOptions, IngestResult, ingest
+from derot.core.stack.parallel import share_threads
 from derot.core.stack.quality import GradeOptions, GradeResult, grade
 from derot.core.stack.stack import StackLog, StackOptions, stack_capture
 
@@ -97,6 +99,10 @@ def run_one(job: StackJob, progress: Callable[[str], None] | None = None) -> Cap
         return CaptureOutcome(str(job.capture), False, error=f"{type(exc).__name__}: {exc}")
 
 
+def _set_threads(n: int) -> None:
+    os.environ["DEROT_THREADS"] = str(n)
+
+
 def run_many(
     jobs: list[StackJob],
     workers: int = 4,
@@ -104,7 +110,9 @@ def run_many(
     on_done: Callable[[CaptureOutcome], None] | None = None,
     cancel: Any = None,
 ) -> list[CaptureOutcome]:
-    """Run jobs, captures in parallel (``workers`` processes); results in job order."""
+    """Run jobs, captures in parallel (``workers`` processes, the cores shared between them for
+    the frame threads, core/stack/parallel.py); results in job order. One worker: one capture at
+    a time with every core."""
     results: dict[int, CaptureOutcome] = {}
     if workers <= 1 or len(jobs) <= 1:
         for i, j in enumerate(jobs):
@@ -114,7 +122,10 @@ def run_many(
             if on_done:
                 on_done(results[i])
     else:
-        with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
+        nproc = min(workers, len(jobs))
+        with ProcessPoolExecutor(  # each process gets its share of the cores for its frame threads
+            max_workers=nproc, initializer=_set_threads, initargs=(share_threads(nproc),)
+        ) as pool:
             futs = {pool.submit(run_one, j): i for i, j in enumerate(jobs)}
             for fut in as_completed(futs):
                 i = futs[fut]

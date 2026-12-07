@@ -467,20 +467,15 @@ def _stack_captures(
     roots: list[Path], preset: Preset, say: Callable[..., None], cancel: threading.Event | None
 ) -> list[str]:
     """Phase 6: stack every SER/AVI capture under the night folder (core/stack/pipeline); the
-    stacks land in <capture folder>/stacks/AS_P<pct>/ and are then found as ordinary groups."""
+    stacks land in <capture folder>/stacks/AS_P<pct>/ (AS_F<n>/) and are then found as ordinary
+    groups."""
     from derot.core.stack.pipeline import StackJob, find_captures, run_many
     from derot.core.stack.quality import GradeOptions
 
     caps = find_captures(roots, recursive=True)
     if not caps:
         return ["no SER/AVI captures to stack"]
-    keep = preset.stack_keep
-    g = GradeOptions()
-    if keep:
-        if keep.endswith("%"):
-            g.keep_pct = float(keep[:-1])
-        else:
-            g.keep_frames = int(keep)
+    g = GradeOptions.from_keep(preset.stack_keep)  # any "12.5%" / "800"; ValueError when invalid
     say(kind="step", group="captures", step="stack", n=len(caps), index=0, total=1)
     notes = []
     done = 0

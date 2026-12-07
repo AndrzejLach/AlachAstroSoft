@@ -728,3 +728,10 @@ def test_stack_tab_api_and_job(tmp_path: Path, server: Any) -> None:
     assert _req(server, f"/api/stack/result?{pq}").read()[:4] == b"\x89PNG"
     assert _req(server, f"/api/stack/frame?{pq}").read()[:4] == b"\x89PNG"  # best graded frame
     assert _wait(server.jobs.start("stack", {"captures": []}))["kind"] == "error"
+    # any keep value: a frame count -> AS_F<n>; an invalid one is refused with the reason
+    last = _wait(server.jobs.start("stack", {"captures": [str(cap)], "keep": "7"}), 300)
+    assert last["kind"] == "done", last
+    c = json.load(_req(server, f"/api/stack/captures?{q}"))["captures"][0]
+    assert "/AS_F7/" in c["stack"]["raw"]
+    bad = _wait(server.jobs.start("stack", {"captures": [str(cap)], "keep": "0%"}))
+    assert bad["kind"] == "error" and "above 0" in json.dumps(bad)
