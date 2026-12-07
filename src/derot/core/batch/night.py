@@ -100,6 +100,17 @@ def _excluded(path: Path, root: Path, patterns: tuple[str, ...]) -> bool:
     return False
 
 
+def _replaced(folder: Path, seen: dict[Path, bool]) -> bool:
+    """A folder whose stacks another folder stands in for: split by filter (derot.toml
+    [filters] + filters/<TAG>/) or cleaned of the IR ghost (deghost/ with its log)."""
+    if folder not in seen:
+        from derot.core.filters import is_split
+        from derot.core.ghost import DEGHOST_DIR, DEGHOST_LOG
+
+        seen[folder] = is_split(folder) or (folder / DEGHOST_DIR / DEGHOST_LOG).exists()
+    return seen[folder]
+
+
 def discover(roots: list[Path], preset: Preset) -> tuple[list[Group], list[str]]:
     """Find stack groups under the given night folders (or stack folders). Raw stacks and their
     sharpened twins (``<name>_conv.tif``) form one stack. Returns groups and human-readable
@@ -114,9 +125,12 @@ def discover(roots: list[Path], preset: Preset) -> tuple[list[Group], list[str]]
                 f for f in root.rglob("*") if f.is_file() and f.suffix.lower() in IMAGE_SUFFIXES
             )
         )
+        replaced: dict[Path, bool] = {}
         for f in files:
             if root.is_dir() and _excluded(f, root, preset.exclude_dirs):
                 continue
+            if root.is_dir() and _replaced(f.parent, replaced):
+                continue  # its filters/<TAG>/ or deghost/ folder stands in for it
             if is_derived(f) or is_winjupos_derotated(f):
                 continue
             ts = capture_time(f)
