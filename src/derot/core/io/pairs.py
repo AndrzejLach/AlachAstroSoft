@@ -118,7 +118,10 @@ def conv_suffix(folder: Path | None, override: str | None = None) -> str:
 
 
 # folders that hold our own outputs, never raw stacks
-_NOT_TWIN_DIRS = {"derotated", "processed", "animation", "derot-night", "logs", "measurements"}
+_NOT_TWIN_DIRS = {
+    "derotated", "processed", "animation", "derot-night", "logs", "measurements", "filters",
+    "deghost",
+}  # fmt: skip
 # words that tell a raw-stack folder from a sharpened-stack folder (saturnRaw / saturnConv)
 _TWIN_WORDS = re.compile(
     r"(unsharpened|sharpened|unsharp|sharp|raw|conv|ws|stacks?|tif+s?|png|fits?)", re.I

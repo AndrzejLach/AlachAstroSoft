@@ -1,0 +1,80 @@
+# Venus UV + IR, V1: filter tags and IR ghost removal (2026-12-07)
+
+Design: docs/design/venus-uvir.md. Data: the owner's 2026 Venus nights (ASI462MC, AS!3 stacks,
+240 x 240 px, UV and IR captures alternated through the evening). Every check below ran on
+linked copies in `out/compare/venus-uvir/`; the owner's folders were never changed.
+
+## The ghost is dispersed IR light
+
+On 2026-05-09 the fitted ghost offset of the ten UV stacks (18:45-19:22 UT, altitude 19.7 ->
+14.6 deg) follows the UV (0.37 um) - IR (0.80 um) dispersion predicted from the site and the
+ephemeris (`equipment.dispersion_arcsec`) with a correlation of 0.999 and one constant scale,
+5.13 px per arcsec (28.6 px at 18:45 -> 39.1 px at 19:22). The direction stays fixed. So it is
+IR light leaking through the UV filter, shifted by the atmosphere, not a reflection (the
+2026-12-06 note in phase-10.md is corrected).
+
+## Ghost removal
+
+Model: the UV stack = two copies of the IR stack nearest in time (the planet and the ghost)
+plus a wider halo of the planet's own and the sky; only the ghost copy is subtracted.
+
+| case | result |
+|---|---|
+| synthetic, ghost beside the disc (-30, -25 px, 35 %) | offset within 0.1 px, strength 0.343, 1.6 % of the ghost left |
+| synthetic, ghost overlapping the disc (-14, -10 px, 30 %) | offset within 0.4 px, strength 0.272, 7 % left |
+| synthetic, no ghost | refused, image unchanged |
+| no IR stack (the UV image as its own template) | offset within 1.2 px, ~13 % left: the rough fall-back |
+| 2026-05-09, 10 UV stacks, raw and `_conv` | 20/20 cleaned; ghost light beside the disc 0.18-0.35 -> 0.02-0.045 of the disc; raw and `_conv` agree on the offset within 0.6 px; 27 s for all 20 |
+
+The first approach ("once the ghost is gone the light beside the disc is round") was
+dropped: the disc is gibbous and its terminator side falls off faster than the bright limb, so
+the round-halo criterion pushed the ghost too far and left a black crescent. With the IR
+template the cleaned UV profile across the ghost matches the IR stack's own profile (within
+0.02 of the peak from 1.4 to 2.4 radii).
+
+Residue: at a 4x stretch a faint arc remains on the far edge of the ghost (`_conv` most): the
+ghost is a little softer on one side than the IR template. It is below 3 % of the planet's
+peak and invisible at normal stretch.
+
+![2026-05-09 UV stacks before (left of each pair) and after, at 1x and 4x stretch, raw and _conv](img/venus-uvir-deghost.png)
+
+## Filter suggestion
+
+Ground truth: the stacks the owner sorted by hand into UV and IR folders on ten nights (209
+stacks), linked together into one folder per night with no filter in the names.
+
+| night | stacks (UV / IR) | right | ghost score: lowest UV / highest IR |
+|---|---|---|---|
+| 2026-03-21 | 13 / 10 | 23 | 0.032 / 0.025 |
+| 2026-04-11 | 10 / 9 | 19 | 0.091 / 0.027 |
+| 2026-04-19 | 14 / 7 | 21 | 0.018 / 0.036 |
+| 2026-04-24 | 10 / 6 | 16 | 0.205 / 0.036 |
+| 2026-05-01 | 15 / 15 | 30 | 0.026 / 0.049 |
+| 2026-05-09 | 7 / 4 | 11 | 0.120 / 0.059 |
+| 2026-05-19 | 15 / 10 | 25 | 0.040 / 0.074 |
+| 2026-05-27 | 8 / 13 | 21 | 0.074 / 0.063 |
+| 2026-06-19 | 8 / 10 | 18 | 0.280 / 0.103 |
+| 2026-07-25 | 15 / 10 | 25 | 0.328 / 0.200 |
+| **all** | **115 / 94** | **209 (100 %)**, none unsure | |
+
+On 2026-05-09 the 19 stacks before 18:45 that the owner did not sort are all suggested IR:
+their disc has the IR shape, and a UV ghost of the predicted 13-28 px would show plainly.
+
+Found on the way: PIPP names some stacks `0001-01-01-0000_0-<real name>`; the time parser now
+skips such placeholder dates (they had made 2026-03-21 look like two nights).
+
+Each step alone failed somewhere: the ghost score alone could not split five of the ten nights
+(the UV ghost overlaps the disc early in the evening, and some IR stacks carry off-disc light
+of their own); the cross-fit sign alone flipped 2026-04-11 (a faint ghost, IR stacks with a
+broad blob of their own). Their sum (fit evidence + score doublings) settled every night tried.
+Per-stack refits of the IR group catch the early UV stacks whose ghost overlaps the disc
+(2026-03-21 17:02-17:13, 2026-04-19 17:51-18:07).
+
+Time: about 1-2 s per stack (shape groups, 6 cross-fits, one fit per IR-group stack).
+
+## Tests
+
+tests/test_venus_uvir.py: ghost recovery (beside and overlapping), no ghost left alone, the
+self-template fall-back, hot pixels on the frame edge, integer types kept, filter names, tag
+sources and precedence, the suggestion on a synthetic mixed night, the split folder and night
+discovery, deghost with an IR sibling (refused fits linked unchanged), an untagged folder refused.

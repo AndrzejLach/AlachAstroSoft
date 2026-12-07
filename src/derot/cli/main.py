@@ -22,6 +22,7 @@ def _register() -> None:
     from derot.cli.derotate import derotate_cmd
     from derot.cli.ephem import ephem, kernels_app
     from derot.cli.equipment import equipment_app
+    from derot.cli.filters import deghost_cmd, filters_cmd
     from derot.cli.globe import globe_cmd
     from derot.cli.maps import map_cmd, map_combine_cmd, map_sessions_cmd
     from derot.cli.measure import import_winjupos_cmd, measure
@@ -49,6 +50,8 @@ def _register() -> None:
     app.command("ingest")(ingest_cmd)
     app.command("grade")(grade_cmd)
     app.command("stack")(stack_cmd)
+    app.command("filters")(filters_cmd)
+    app.command("deghost")(deghost_cmd)
     app.add_typer(presets_app, name="presets")
     app.add_typer(collimate_app, name="collimate")
     app.add_typer(equipment_app, name="equipment")
