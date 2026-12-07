@@ -207,8 +207,8 @@ def test_map_job(tmp_path: Path) -> None:
 
 
 def test_annotated_pictures_grid_and_description() -> None:
-    """Annotated map: a dark sheet bigger than the map, the map pasted inside, grid lines at the
-    right longitudes and latitudes; the description names the system and the time span."""
+    """Annotated map: a dark sheet bigger than the map, the map pasted inside, solid grid lines
+    every 30 deg of longitude (dark on a bright map), the header naming the time span."""
     import cv2
 
     from derot.core.mapsheet import MapFacts, annotate_cylindrical, annotate_polar
@@ -219,21 +219,54 @@ def test_annotated_pictures_grid_and_description() -> None:
     )  # fmt: skip
     disp = np.full((180, 360, 3), 128, np.uint8)
     facts = MapFacts("Jupiter", "II", "2026-03-08 20:02", "2026-03-08 20:31", 23, 64.0)
-    assert facts.summary().startswith("2026-03-08 20:02 \u2013 20:31 UT")
-    assert "23 images" in facts.summary() and facts.system_label == "System II"
+    assert facts.summary().startswith("8 Mar 2026, 20:02\u201320:31 UT")
+    assert "23 stacks" in facts.summary() and facts.system_label == "System II"
     seen = np.zeros((180, 360), bool)
     seen[20:160] = True  # +70 .. -70: cropped to the seen latitudes
     sheet = annotate_cylindrical(disp, m.lon, m.lat, facts, seen)
-    assert sheet.shape[1] > 1400 and sheet.shape[0] > 0.39 * 1400  # 140 of 180 deg kept
+    assert sheet.shape[1] > 1600 and sheet.shape[0] > 0.39 * 1600  # 140 of 180 deg kept
     grey = cv2.cvtColor(sheet, cv2.COLOR_BGR2GRAY).astype(int)
     rows = np.flatnonzero((np.abs(grey - 128) < 3).sum(axis=1) > 1000)  # plain map rows
-    cols = np.flatnonzero((np.abs(grey - 128) < 3).sum(axis=0) > 0.5 * len(rows))
+    cols = np.flatnonzero((np.abs(grey - 128) < 3).sum(axis=0) > 0.3 * len(rows))
     top, bottom, left, right = rows[0], rows[-1], cols[0], cols[-1]
     assert abs((bottom - top + 1) / (right - left + 1) - 140 / 360) < 0.02
-    mid = grey[(top + bottom) // 2 - 3 : (top + bottom) // 2 + 4, left : right + 1].mean(axis=0)
-    lines = np.flatnonzero(mid > 138)  # the grid is lighter than the map
-    gaps = np.diff(lines)
-    big = gaps[gaps > 5]
-    assert len(big) >= 30 and abs(np.median(big) - (right - left) / 36) < 2  # every 10 deg
+    y = round(top + (70 - 2.5) / 140 * (bottom - top))  # +2.5 deg: between latitude lines
+    mid = grey[y - 2 : y + 3, left : right + 1].mean(axis=0)
+    ink = np.convolve(128 - mid, np.ones(3), "same")  # antialiased: a line spreads over 2 px
+    main = np.flatnonzero(ink > 40)  # solid main lines, darker than the bright map
+    starts = main[np.concatenate([[True], np.diff(main) > 3])]
+    assert 10 <= len(starts) <= 12 and abs(np.median(np.diff(starts)) - (right - left) / 12) < 3
+    sub = np.flatnonzero((ink > 6) & (ink <= 40))  # dashed sub lines, fainter, every 5 deg
+    assert len(sub) > 30
     polar = annotate_polar(disp[:100, :100].copy(), Planet.JUPITER, "south", facts)
-    assert polar.shape[0] > 760 and polar[5, 5].tolist() == [18, 15, 13]  # dark sheet (BGR)
+    assert polar.shape[0] > 820 and polar[5, 5].tolist() == [18, 15, 13]  # dark sheet (BGR)
+
+
+def test_map_facts_nights_and_span() -> None:
+    from derot.core.mapsheet import facts_from_log
+
+    frames = [{"time": t} for t in ("2026-03-04T20:00:00", "2026-03-04T21:30:00",
+                                    "2026-03-05T01:10:00", "2026-03-09T19:40:00")]  # fmt: skip
+    f = facts_from_log({"planet": "jupiter", "system": "II", "frames": frames,
+                        "longitude_covered_pct": 99.6, "processed": True})  # fmt: skip
+    assert f.nights == 2 and f.images == 4 and f.processed
+    assert f.summary() == (
+        "4 Mar \u2013 9 Mar 2026  ·  2 nights  ·  4 stacks  ·  100 % of longitudes  ·  processed"
+    )
+
+
+def test_belts_and_zones_named_from_the_profile() -> None:
+    """Dark rows near the NEB and SEB latitudes are named; a belt that is not there is not."""
+    from derot.core.mapfeatures import bands
+
+    lat = 90.0 - (np.arange(720) + 0.5) / 4
+    prof = 160 + 0 * lat
+    for c, depth in ((14.0, 50), (-15.5, 45), (27.0, 25)):  # NEB, SEB, NTB
+        prof = prof - depth * np.exp(-0.5 * ((lat - c) / 2.5) ** 2)
+    img = np.repeat(np.repeat(prof[:, None], 1440, axis=1)[..., None], 3, axis=2)
+    seen = np.abs(lat)[:, None].repeat(1440, axis=1) < 70
+    found = {b.name: b for b in bands(img.astype(np.uint8), seen, lat, "jupiter")}
+    assert {"NEB", "SEB", "NTB", "EZ"} <= set(found)
+    assert abs(found["NEB"].lat - 14.0) < 0.5 and found["NEB"].kind == "belt"
+    assert "STB" not in found and "NPR" in found and found["NPR"].kind == "region"
+    assert bands(img.astype(np.uint8), seen, lat, "mars") == []

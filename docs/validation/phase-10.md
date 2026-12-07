@@ -258,6 +258,29 @@ Text is drawn by Pillow in Geist (bundled, SIL OFL). Test: tests/test_maps.py, w
 file list, that the grid falls every 10° of longitude, the crop to seen latitudes and the
 description text. Real nights: Jupiter 2025-12 and Saturn 2026-08/11.
 
+### Annotated map pictures, second look (2026-12-07)
+
+Redesigned with the owner over several mockup rounds (out/compare/annotated-v2), then built into
+core/mapsheet.py with the same file names and callers:
+
+- **Header** in one size: planet in the accent (Mars rust), kind and system; facts line below
+  (span, nights grouped by 8 h gaps, stacks, longitude coverage, processed).
+- **Grid** antialiased (masks at up to 4x, scaled down), coloured by the ground under it (dark on
+  bright cloud, light on dark ground, like a printed atlas). Main lines solid at the labelled 30°
+  of longitude / 20° of latitude, sub lines dashed and fainter every 5°; equator in the accent.
+  Polar views: circles every 5° (solid every 20°), meridians every 10° (solid every 30°), no numbers
+  on the planet. Unseen parts fade into the sheet.
+- **Belt key** on the right of the cylindrical map (core/mapfeatures.py): the latitude brightness
+  profile's minima/maxima named after the nearest standard band within 5°. Jupiter 2026-03: NPR,
+  NNTB, NTB, NTrZ, NEB, EZ, SEB, STrZ, STB, SSTB, SPR, as expected. Saturn's bands are faint and the
+  ring shadow hides the NEB, so its names are less certain. Nominal latitudes are approximate
+  (Rogers 1995; ALPO Saturn) and still to be checked against the published tables.
+- Tried and dropped by the owner: in-map labels of spots (GRS, barges, festoons, ovals) and region
+  names along the bands; the key in the margin is all that stays.
+
+Tests: tests/test_maps.py (solid lines every 30°, dashed sub lines, crop, header text, nights and
+span, belts named from a synthetic profile and a missing belt left unnamed).
+
 ## Combine nights into one map (2026-12-06)
 
 `derot map-combine` / Derotate tab → Map → **Combine nights…** (core/mapcombine.py) and sessions tables
