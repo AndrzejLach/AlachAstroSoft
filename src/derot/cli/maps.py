@@ -59,8 +59,20 @@ def map_cmd(
             help="Also <picture>_annotated.png: title, description, grid and degree labels",
         ),
     ] = True,
+    uvir: Annotated[
+        bool,
+        typer.Option(
+            "--uvir",
+            help="Venus UV + IR night: UV map, IR map and the colour map mixed from them",
+        ),
+    ] = False,
 ) -> None:
     """Planet map (WinJUPOS-style map projection) from a night's measured stacks."""
+    if uvir:
+        _uvir_maps(
+            paths, system, proj, res, lat_limit, source, lon_right, grid, all_frames, annotate
+        )
+        return
     from derot.core.derotate.session import find_measured
     from derot.core.maps import MapOptions
     from derot.core.maps_session import parse_projections, run_map, system_for
@@ -99,6 +111,63 @@ def map_cmd(
         f"{log['longitude_covered_pct']} % of longitudes seen"
     )
     for p in run.paths:
+        typer.echo(f"  {p}")
+
+
+def _uvir_maps(
+    paths: list[Path],
+    system: str | None,
+    proj: str,
+    res: float,
+    lat_limit: float,
+    source: str,
+    lon_right: bool,
+    grid: bool,
+    all_frames: bool,
+    annotate: bool,
+) -> None:
+    from derot.core.ephem.bodies import Planet
+    from derot.core.maps import MapOptions
+    from derot.core.maps_session import parse_projections, system_for
+    from derot.core.mapuvir import run_uvir_maps
+
+    if len(paths) != 1 or not paths[0].is_dir():
+        raise typer.BadParameter("--uvir takes one night folder (or its UV folder)")
+    try:
+        opts = MapOptions(
+            system=system_for(Planet.VENUS, system),
+            res_deg=res,
+            lat_limit=lat_limit,
+            lon_increasing="right" if lon_right else "left",
+        )
+        res_ = run_uvir_maps(
+            paths[0],
+            opts,
+            projections=parse_projections(proj),
+            source=source,
+            grid=grid,
+            all_frames=all_frames,
+            annotate=annotate,
+            progress=lambda t: typer.echo(t, err=True),
+        )
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    for note in res_.notes:
+        typer.echo(note, err=True)
+    for name, run in (("UV", res_.uv), ("IR", res_.ir), ("colour", res_.colour)):
+        for w in run.warnings if name != "colour" else []:
+            typer.echo(f"{name}: {w}", err=True)
+        typer.echo(
+            f"{name}: {len(run.frames)} stacks, {run.map.log['longitude_covered_pct']} % of "
+            f"longitudes seen -> {run.out_dir}"
+        )
+    u = res_.colour.map.log["uvir"]
+    typer.echo(
+        f"colour: both filters seen on {u['both_seen_pct']} % of the map, "
+        f"UV only on {u['uv_only_pct']} %"
+    )
+    for p in res_.colour.paths:
         typer.echo(f"  {p}")
 
 

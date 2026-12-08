@@ -209,7 +209,11 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   → `<uv folder>/deghost/` + `deghost.json` (night discovery then takes filters/ and deghost/ instead of the originals);
   colour (V2): `uv run derot compose <night | uv folder> [--ref HH:MM] [--window 30m --every 5m] [--g-ir 0.5] [--lum uv|none]
   [--source proc|derot] [--colour-glow] [--rederotate]` → `<night>/compose/<time>-Venus_UVIR[_preview].tif/.png` + compose.json
-  (UV and IR derotations kept in compose/UV, compose/IR; `_proc` versions of them are used when present)
+  (UV and IR derotations kept in compose/UV, compose/IR; `_proc` versions of them are used when present);
+  maps (V3): `uv run derot map <night> --uvir` → UV map, IR map and `<night>/maps/<mid>-Venus_map_Clouds_UVIR.*`;
+  whole night: `uv run derot night <folder> --preset venus-uvir` (stops with the suggestion table until filters are confirmed);
+  in the app: Filters (Measure toolbar / Derotate → Colour), Derotate → Colour (UV + IR), Map → Map of Colour/UV/IR;
+  screenshots: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_FILTERS=1` or `DEROT_SNAPSHOT_COLOUR=<png>`
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -290,7 +294,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     takes filters/ and deghost/; docs/validation/venus-uvir.md
   - [x] V2 (2026-12-07): UV + IR derotated to shared moments and one frame, colour mix with brightness from UV,
     `derot compose`; 2026-05-09 IR onto UV within 0.2 px (docs/validation/venus-uvir.md)
-  - [ ] V3 maps + app, V4 ghost-proof stacking + filter tag at capture
+  - [x] V3 (2026-12-08): UV, IR and colour maps (`derot map --uvir`), `venus-uvir` night preset, app Filters sheet
+    (table + ghost before/after), UV/IR chips, Derotate Colour section, Map of Colour/UV/IR; docs/validation/venus-uvir.md
+  - [ ] V4 ghost-proof stacking + filter tag at capture (needs new captures)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -657,3 +663,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   wider halo turned it orange); blurring UV to IR's sharpness was tried and dropped (the difference is in the wings).
   Folders split by `derot filters --write` and `deghost/` now carry the parent's whole derot.toml minus `[filters]`
   (a file with only `[pairing]` hid planet, orientation and site, since the nearest derot.toml wins).
+- 2026-12-08: Venus V3. The colour map mixes a UV map and an IR map made from all of each filter's stacks (same grid), not
+  a map of the colour images: more coverage, each filter levelled once (white = p99.5 of its seen map, black 0). UV-only
+  areas are grey UV, IR-only areas blank (UV gives the brightness); no grey-world display balance on it. The venus-uvir
+  preset never takes unconfirmed filters: it reports the suggestion table (`needs-filters` event) and stops for that
+  folder. `run_map` was split into build + `write_map` so mixed maps share the writer. The self-test session now holds a
+  synthetic Venus night (venus/AS_P25), so the combine-nights check is pinned to Jupiter.

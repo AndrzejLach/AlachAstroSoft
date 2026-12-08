@@ -175,13 +175,51 @@ def run_map(
             scale = 65535.0
         frames.append(MapFrame(data, mi.meas, mi.path.name))
     m = build_map(frames, opts, progress)
-    times = Time([f.meas.time for f in frames])
-    mid = Time(float(np.mean(times.jd)), format="jd", scale="utc")
-    planet = frames[0].meas.target
-    base = output_name(planet.value, mid).removesuffix("_derot.tif") + f"_map_{m.system}"
     out = out_dir or (session_dir / "maps")
+    return write_map(
+        m,
+        [f.meas.time for f in frames],
+        out,
+        scale,
+        projections=projections,
+        grid=grid,
+        balance=balance,
+        annotate=annotate,
+        warnings=warnings,
+        frame_names=[f.name for f in frames],
+        extra_log={"source": source, "pairing": notes},
+        ring_frames=frames if rings else None,
+        progress=progress,
+    )
+
+
+def write_map(
+    m: PlanetMap,
+    times_list: list[Time],
+    out: Path,
+    scale: float,
+    *,
+    projections: tuple[str, ...] = PROJECTIONS,
+    grid: bool = True,
+    balance: bool = True,
+    annotate: bool = True,
+    warnings: list[str] | None = None,
+    frame_names: list[str] | None = None,
+    extra_log: dict[str, Any] | None = None,
+    ring_frames: list[MapFrame] | None = None,
+    suffix: str = "",
+    progress: Callable[[str], None] | None = None,
+) -> MapRun:
+    """Write a built map: TIFF (``image * scale`` as 16 bit), PNG, polar views, annotated
+    pictures, coverage strip, ``.map.json`` and the sessions table. ``times_list``: the times
+    of the stacks in it (the name's mid time, the facts line)."""
+    warnings = warnings or []
+    times = Time(times_list)
+    mid = Time(float(np.mean(times.jd)), format="jd", scale="utc")
+    planet = m.planet
+    base = output_name(planet.value, mid).removesuffix("_derot.tif") + f"_map_{m.system}{suffix}"
     out.mkdir(parents=True, exist_ok=True)
-    run = MapRun(m, out, warnings=warnings, frames=[f.name for f in frames])
+    run = MapRun(m, out, warnings=warnings, frames=list(frame_names or []))
     gains = colour_balance(m) if balance else None
     white = display_white(m, gains)  # one white point for the map and its polar views
     import tifffile
@@ -197,7 +235,7 @@ def run_map(
         {
             "planet": planet.value,
             "system": m.system,
-            "frames": [{"time": str(f.meas.time.isot)} for f in frames],
+            "frames": [{"time": str(t.isot)} for t in times],
             "longitude_covered_pct": m.log.get("longitude_covered_pct"),
         }
     )
@@ -236,20 +274,21 @@ def run_map(
             seen = (pv if pv.ndim == 2 else pv.max(axis=2)) > 0
             write(pv, seen, f"{base}_{pole}", pole, False)
     ring_note = None
-    if rings and planet is Planet.SATURN and "cyl" in projections:
-        ring_note = _write_rings(frames, m, out / f"{base}.tif", scale, gains, white, mid, progress)
+    if ring_frames and planet is Planet.SATURN and "cyl" in projections:
+        ring_note = _write_rings(
+            ring_frames, m, out / f"{base}.tif", scale, gains, white, mid, progress
+        )
         run.paths += ring_note.pop("paths")
     log = dict(m.log)
     log.update(
         {
             "rings": ring_note,
             "mid_time": str(mid.isot),
-            "source": source,
             "display_balance": gains,
             "grid": grid,
             "projections": list(projections),
             "warnings": warnings,
-            "pairing": notes,
+            **(extra_log or {}),
             "files": [p.name for p in run.paths],
         }
     )

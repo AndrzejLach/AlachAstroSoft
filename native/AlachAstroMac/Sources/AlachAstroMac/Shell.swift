@@ -46,6 +46,7 @@ final class AppModel {
     let equipment: EquipmentStore
     let capture: CaptureStore
     let adc: AdcStore
+    let uvir: UvirStore   // Venus UV + IR: filters, ghost, colour (shared by Measure and Derotate)
     /// Bumped to open Settings -> Equipment from code (snapshots, "set up your equipment" links).
     var settingsRequest = 0
     /// Settings tab to show (setups, scopes, cameras, site).
@@ -92,9 +93,16 @@ final class AppModel {
         collimate.capture = capture
         capture.equipment = equipment
         adc = AdcStore(service: service)
+        uvir = UvirStore(service: service)
         adc.capture = capture
         adc.equipment = equipment
         tab = AppTab.allCases[0]   // a new app always opens on the first tab
+    }
+
+    /// The filter table closed: chips and the Derotate tab's colour / map follow the new tags.
+    func uvirSheetClosed() async {
+        await uvir.refresh(tab == .derotate ? derotate.folder : measure.folder)
+        derotate.uvirRoot = uvir.tagged ? uvir.root : nil
     }
 
     func select(_ t: AppTab) {
@@ -127,6 +135,10 @@ struct RootView: View {
         .onChange(of: app.settingsRequest) { openSettings() }
         .sheet(isPresented: Binding(get: { app.showWelcome }, set: { app.showWelcome = $0 })) {
             WelcomeSheet().environment(app)
+        }
+        .sheet(isPresented: Binding(get: { app.uvir.showFilters }, set: { app.uvir.showFilters = $0 }),
+               onDismiss: { Task { await app.uvirSheetClosed() } }) {
+            FiltersSheet().environment(app.uvir)
         }
         .task { app.welcomeIfFirstLaunch() }
     }

@@ -3,9 +3,52 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, firstRun), (.capture, cameraContract), (.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.capture, captureFocus), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.process, process), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.ephemeris, firstRun), (.capture, cameraContract), (.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.capture, captureFocus), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.derotate, venus), (.process, process), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
+
+    /// Venus UV + IR (make_selftest_session.py's venus/AS_P25, no filters in the names): filter
+    /// table -> save + ghost removal -> chips -> colour image -> UV, IR and colour maps.
+    static func venus(_ app: AppModel, _ folder: String) async {
+        let night = folder + "/venus/AS_P25"
+        guard FileManager.default.fileExists(atPath: night) else { check(false, "venus: no synthetic Venus night"); return }
+        let u = app.uvir
+        await u.openTable(for: night)
+        check(u.venus && u.layout == "untagged" && u.showFilters, "venus: untagged night opens the filter table")
+        await u.suggest()
+        let truth = ["1840_0": "IR", "1842_0": "UV", "1844_0": "IR", "1846_0": "UV",
+                     "1848_0": "IR", "1850_0": "UV", "1852_0": "IR", "1854_0": "UV"]
+        check(u.rows.count == 8 && u.rows.allSatisfy { truth[$0.tag] == $0.choice },
+              "venus: filters suggested from the ghost (\(u.rows.map { $0.tag + "=" + $0.choice }.joined(separator: " ")))")
+        await u.saveAndClean()
+        check(u.tagged && u.deghosted, "venus: table saved, folder split, ghost removed (\(u.tableStatus))")
+        check(u.ghosts.count == 4 && u.ghosts.allSatisfy(\.ok), "venus: 4 UV stacks cleaned")
+        check(u.ghostImage != nil, "venus: ghost before / after picture")
+        u.showFilters = false
+        let out = await u.compose(reference: nil)
+        check(out.count == 2 && out.allSatisfy { FileManager.default.fileExists(atPath: $0) },
+              "venus: colour image raw + preview (\(u.colourStatus))")
+        let d = app.derotate
+        let saved = d.folder
+        await d.open(u.uvDir ?? night)   // measured by the colour step
+        await app.uvirSheetClosed()
+        check(u.filters.count == 16, "venus: a filter chip for every stack file (\(u.filters.count))")
+        check(d.uvirRoot != nil && d.uvirRoot == u.root, "venus: Derotate knows the UV + IR night")
+        if let p = out.first { d.showColour(p) }
+        check(d.image != nil && d.colourOnStage != nil, "venus: colour image on the stage")
+        d.mapProj = ["cyl"]
+        d.mapRes = 0.5
+        await d.makeMap()
+        check(d.mapTif?.hasSuffix("_UVIR.tif") == true && d.hasMapKinds, "venus: colour map + UV / IR maps (\(d.mapStatus))")
+        d.setMapKind("UV")
+        check(d.mapTif?.contains("/filters/UV/") == true, "venus: UV map shown")
+        d.setMapKind("colour")
+        await waitFor(5) { d.mapTif?.hasSuffix("_UVIR.tif") == true }
+        check(d.mapTif?.hasSuffix("_UVIR.tif") == true, "venus: back to the colour map")
+        if let f = saved { await d.open(f); await app.uvir.refresh(f); d.uvirRoot = nil }   // the next tests' session
+    }
+
+    static func waitFor(_ secs: Double, _ cond: @MainActor () -> Bool) async { await SelfTest.waitFor(secs, cond) }
 
     static func utc(_ s: String) -> Date {
         let f = ISO8601DateFormatter()
@@ -110,7 +153,10 @@ extension TabTests {
         n.outputs = "preview"
         n.add(folder)
         await SelfTest.waitFor(30) { !n.groups.isEmpty }
-        check(n.groups.count == 1, "night: one stack group found (\(n.groups.first?.frames ?? "-") frames)")
+        // the session holds a Jupiter night and the synthetic Venus UV + IR night
+        let planets = Set(n.groups.map { $0.planet.lowercased() })
+        check(planets == ["jupiter", "venus"] && n.groups.count == 2,
+              "night: stack groups found (\(n.groups.map { "\($0.planet) \($0.frames)" }.joined(separator: ", ")))")
         await n.run(dryRun: true)
         check(n.job?.finished == "done" && n.log.contains { $0.kind == "plan" }, "night: dry run lists the plan")
         await n.run()
@@ -201,7 +247,7 @@ extension TabTests {
         // combine nights: the scan finds this night (UserDefaults restored afterwards)
         let savedRoots = d.combine.roots, savedPlanet = d.combine.planet
         d.combine.roots = [URL(fileURLWithPath: d.folder ?? "").deletingLastPathComponent().path]
-        d.combine.planet = "auto"
+        d.combine.planet = "jupiter"   // the session also holds a Venus night (venus/)
         await d.combine.findNights()
         check(!d.combine.nights.isEmpty && !d.combine.picked.isEmpty && d.combine.coveragePct > 0,
               "derotate: combine nights scan (\(d.combine.status.prefix(80))\(d.combine.error ?? ""))")
@@ -867,6 +913,17 @@ extension TabTests {
                 if let cm = env["DEROT_SNAPSHOT_GLOBE_CM"].flatMap(Double.init) { d.globe.cm = cm }
             }
             if env["DEROT_SNAPSHOT_GLOBE"] != nil { return }
+            if env["DEROT_SNAPSHOT_FILTERS"] == "1" {   // Venus: the filter table (+ ghost when tagged)
+                await app.uvir.openTable(for: d.folder ?? app.measure.folder)
+                if !app.uvir.tagged { await app.uvir.suggest() }
+                return
+            }
+            if let c = env["DEROT_SNAPSHOT_COLOUR"] {   // Venus: a colour (UV + IR) picture on the stage
+                await app.uvir.refresh(d.folder)
+                d.uvirRoot = app.uvir.tagged ? app.uvir.root : nil
+                d.showColour(c)
+                return
+            }
             await SelfTest.waitFor(120) { d.analysis != nil }
             if env["DEROT_SNAPSHOT_RUN"] == "1" { await d.applyRecommended(save: false); await d.run("preview") }
             if env["DEROT_SNAPSHOT_ROLLING"] == "1" {

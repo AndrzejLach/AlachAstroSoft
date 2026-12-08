@@ -186,8 +186,21 @@ def _combine(job: Job) -> dict[str, Any]:
     return combine_job(job)
 
 
+def _uvir(name: str) -> Runner:
+    def run(job: Job) -> dict[str, Any]:
+        from derot.service import uvir_api
+
+        fn: Runner = getattr(uvir_api, name)
+        return fn(job)
+
+    return run
+
+
 RUNNERS: dict[str, Runner] = {
     "map": _map,
+    "filters-classify": _uvir("classify_job"),
+    "deghost": _uvir("deghost_job"),
+    "compose": _uvir("compose_job"),
     "combine-scan": _combine_scan,
     "combine": _combine,
     "globe": _globe,
