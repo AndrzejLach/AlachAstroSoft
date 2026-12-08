@@ -37,6 +37,8 @@ DEGHOST_VERSION = 1
 OFF_DISC = 1.02  # light beyond this many radii counts as "beside the disc" (the round
 # fall-off of the limb is in the halo term, so the fit may start right at the limb)
 MIN_GAIN = 0.5  # the fit must leave at most this share of the light beside the disc
+FIT_OUTSIDE = 3.0  # px: the planet's outline (the IR stack at the planet) widened by this blur
+PLANET_EDGE = 0.02  # ... and left out of the ghost fit down to this share of its brightness
 
 
 @dataclass
@@ -207,7 +209,9 @@ def _xcorr_peak(img: F32, t: F32, exclude: tuple[float, float] | None = None,
     return float(ix - w), float(iy - h)
 
 
-def _fit_with_ir(a: F32, ir: NDArray[Any], fit: GhostFit, signed: bool = False) -> GhostFit:
+def _fit_with_ir(
+    a: F32, ir: NDArray[Any], fit: GhostFit, signed: bool = False, outside_only: bool = True
+) -> GhostFit:
     """Two copies of the IR stack: the planet itself (stands in for the UV disc's outline and
     halo; same phase, same scale) and the ghost. seen = b + a0 G_s0(T(x - p0)) + a1 G_s1(T(x - p0
     - d)). No assumption about the shape of the light beside the disc."""
@@ -241,8 +245,17 @@ def _fit_with_ir(a: F32, ir: NDArray[Any], fit: GhostFit, signed: bool = False) 
     weight = np.ones_like(an)
     weight[:e] = weight[-e:] = 0.0
     weight[:, :e] = weight[:, -e:] = 0.0
-    inner = main > 0.6 * float(main.max())  # the UV disc's own markings are not the IR's
-    weight[inner] = 0.3
+    inner = main > 0.6 * float(main.max())
+    # the ghost is fitted beside the planet only: inside it (and its blurred limb) UV and IR
+    # differ for real (markings, a softer UV terminator), and letting the planet steer the
+    # ghost over-subtracted a crescent beside the limb (2026-06-19). Telling UV from IR
+    # (``outside_only=False``) keeps the planet at a lower weight: a ghost lying on the disc
+    # is evidence there, not a removal to get right
+    if outside_only:
+        planet = cv2.GaussianBlur(main, (0, 0), FIT_OUTSIDE)
+        weight[planet > PLANET_EDGE * float(planet.max())] = 0.0
+    else:
+        weight[inner] = 0.3
     sw = np.sqrt(weight)
 
     def parts(q: NDArray[np.float64]) -> tuple[F32, F32]:
@@ -271,7 +284,11 @@ def _fit_with_ir(a: F32, ir: NDArray[Any], fit: GhostFit, signed: bool = False) 
     q = sol.x
     m0, m1 = parts(q)
     fit.dx, fit.dy = float(q[4]), float(q[5])
-    fit.amp = float(q[6] / (q[2] + q[9]))  # ghost relative to the planet
+    # ghost relative to the planet; the planet's scale comes from inside the disc, since the
+    # fit itself sees only the light beside it
+    lit = (an - q[8] - m1)[inner]  # the planet without the ghost lying on it
+    level = float(np.sum(main[inner] * lit) / max(float(np.sum(main[inner] ** 2)), 1e-9))
+    fit.amp = float(q[6] / max(level, 1e-6)) if outside_only else float(q[6] / (q[2] + q[9]))
     fit.sigma = float(q[7])
     fit.background = float(q[8] * peak)
     ghost = (m1 * peak).astype(np.float32)
@@ -292,8 +309,8 @@ def _fit_with_ir(a: F32, ir: NDArray[Any], fit: GhostFit, signed: bool = False) 
     cx, cy = d.cx + q[0], d.cy + q[1]
     fit.extra["disc"] = [round(cx, 2), round(cy, 2), round(d.r, 2)]
     fit.extra["planet_blur"] = round(float(q[3]), 3)
-    fit.extra["uv_halo"] = [round(float(q[9] / (q[2] + q[9])), 4), round(float(q[10]), 2)]
-    fit.extra["ghost_share"] = round(float(m1.sum() / max(float(m0.sum()), 1e-9)), 4)
+    fit.extra["uv_halo"] = [round(float(q[9] / max(level, 1e-6)), 4), round(float(q[10]), 2)]
+    fit.extra["ghost_share"] = round(float(m1.sum() / max(level * float(main.sum()), 1e-9)), 4)
     fit.extra["_ghost"] = ghost
     if fit.amp < 0.01 or not where.any():
         fit.note = "no ghost"
@@ -309,12 +326,14 @@ def fit_ghost(
     template: NDArray[Any] | None = None,
     guess: tuple[float, float] | None = None,
     signed: bool = False,
+    outside_only: bool = True,
 ) -> GhostFit:
     """Fit the ghost of one UV image. ``template``: an IR stack of the same night and image
     scale (any crop); None uses the UV image itself. ``guess``: a starting offset (dx, dy) for
     the fit without a template. ``signed``: the ghost copy may be negative (to tell which of
     two stacks carries the ghost: one fitted with the other gives a positive copy, the other
-    way round a negative one).
+    way round a negative one). ``outside_only``: fit the ghost beside the planet only (for removal);
+    False also weighs the disc, where an overlapping ghost is evidence (filter suggestion).
 
     Without a template the criterion is: once the ghost is gone, the light beside the disc is
     round (the seeing halo and the limb's own fall-off, the median at each radius)."""
@@ -322,7 +341,7 @@ def fit_ghost(
     a = a - float(np.percentile(a, 5))
     fit = GhostFit(template="ir" if template is not None else "self")
     if template is not None:
-        return _fit_with_ir(a, template, fit, signed)
+        return _fit_with_ir(a, template, fit, signed, outside_only)
     d = find_disc(a)
 
     def frame(dd: Disc) -> tuple[F32, NDArray[np.bool_], float]:

@@ -261,8 +261,8 @@ def _suggest_night(rs: list[StackFilter], images: dict[str, NDArray[Any]]) -> bo
     central = [g[np.argsort(dist[np.ix_(g, g)].sum(axis=1))][:PAIRS] for g in groups]
     amps: list[list[float]] = [[], []]
     for i, j in zip(central[0], central[1], strict=False):
-        amps[0].append(fit_ghost(imgs[i], imgs[j], signed=True).amp)
-        amps[1].append(fit_ghost(imgs[j], imgs[i], signed=True).amp)
+        amps[0].append(fit_ghost(imgs[i], imgs[j], signed=True, outside_only=False).amp)
+        amps[1].append(fit_ghost(imgs[j], imgs[i], signed=True, outside_only=False).amp)
     # evidence that group 0 is UV: its ghost fitted with group 1's stacks minus the other way
     # round (in units of AMP_UNIT), plus how much higher its ghost scores are (in doublings)
     fit_ev = (float(np.median(amps[0])) - float(np.median(amps[1]))) / AMP_UNIT
@@ -277,7 +277,7 @@ def _suggest_night(rs: list[StackFilter], images: dict[str, NDArray[Any]]) -> bo
     for i in groups[ir]:
         if i == meds[ir]:
             continue
-        f = fit_ghost(imgs[i], imgs[meds[ir]])
+        f = fit_ghost(imgs[i], imgs[meds[ir]], outside_only=False)
         light[int(i)] = f.before if f.amp >= 0.01 else 0.0
     cut = _split_at_gap([FLOOR, *light.values()], MIN_GHOST)
     for i in groups[ir]:
