@@ -93,7 +93,8 @@ class ComposeResult:
 def filter_dirs(folder: Path) -> tuple[Path, Path, Path]:
     """(UV folder, IR folder, output root) for a folder split by ``derot filters --write``
     (``filters/UV`` - its ``deghost/`` when cleaned - and ``filters/IR``), a ``filters/UV``
-    folder, or a UV folder with an IR sibling (the owner's ``raw/uv`` + ``raw/ir``)."""
+    folder, or a UV folder with an IR sibling (the owner's ``raw/uv`` + ``raw/ir``); an IR
+    folder stands for its UV sibling."""
     from derot.core import filters as fl
     from derot.core.ghost import DEGHOST_DIR, DEGHOST_LOG
 
@@ -103,6 +104,8 @@ def filter_dirs(folder: Path) -> tuple[Path, Path, Path]:
     if (folder / fl.FILTERS_DIR / "UV").is_dir() and (folder / fl.FILTERS_DIR / "IR").is_dir():
         return cleaned(folder / fl.FILTERS_DIR / "UV"), folder / fl.FILTERS_DIR / "IR", folder
     uv = folder.parent if folder.name == DEGHOST_DIR else folder
+    if fl.filter_from_folder(uv.name) == "IR":  # an IR folder: its UV sibling
+        uv = fl.sibling_filter_dir(uv, "UV") or uv
     if fl.filter_from_folder(uv.name) == "UV":
         ir = fl.sibling_filter_dir(uv, "IR")
         if ir is not None:

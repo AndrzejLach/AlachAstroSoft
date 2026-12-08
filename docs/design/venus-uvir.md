@@ -87,8 +87,33 @@ the IR ghost in the UV images, make the colour image from both, and carry it int
     `_conv` -> `_UVIR_preview.tif`, + PNGs and `compose.json` (stacks, levels, nudge, UV/IR
     correlation).
   - Per-channel recipes in the Process tab: later, with V3's app work.
-- **V3 Maps + app**: UV, IR and colour maps from the same grid, globe on the colour map,
-  `venus-uvir` night preset, filter chips and the ghost before/after in the app.
+- **V3 Maps, night preset, app** (built 2026-12-08, docs/validation/venus-uvir.md)
+  - Colour map (`core/mapuvir.py`, `derot map <night> --uvir`): a map of each filter from all its
+    stacks (`<UV folder>/maps`, `filters/IR/maps`, same grid and system), then mixed like V2:
+    each map to white = its p99.5 (maps carry no sky: black 0), R = IR, G = g IR + (1 - g) UV,
+    B = UV, brightness = UV. Where only UV was seen: UV in grey (the colour fades in over
+    an IR weight of 0.2); where UV was not seen: blank. Written by the same writer as every map
+    (`maps_session.write_map`): `<night>/maps/<mid>-Venus_map_<system>_UVIR` TIFF, PNG, polar views,
+    annotated pictures, `.map.json` (+ `uvir`: both / UV-only share), sessions table; no
+    grey-world display balance (the colour is the mix). Globe and map processing take it as is.
+    Mixing the maps (not mapping the colour images) uses every stack of each filter.
+  - Night preset `venus-uvir` (`core/batch/uvir.py`): per Venus stack folder of the night:
+    confirmed filters (else the suggestion table is reported, `needs-filters` event, and nothing
+    is written) -> split refreshed -> ghost removal (skipped when deghost.json is current) ->
+    colour at mid (or a series, preset mode) -> UV, IR and colour maps.
+  - Service (`service/uvir_api.py`): `POST /api/uvir/status` (layout, folders, filter per file,
+    colour pictures and maps), `/api/uvir/filters/table` (tags as set, quick),
+    `/api/uvir/filters/save` (derot.toml + split), `/api/uvir/ghost/table`, `GET /api/uvir/ghost`
+    (before/after picture, 1x and 4x, linear); jobs `filters-classify`, `deghost`, `compose`;
+    `map` with `uvir: true`.
+  - App (`VenusUVIR.swift`): Filters sheet (table with a UV / IR / – picker per stack, Find
+    filters, Save & remove ghost; ghost before/after with the fit), UV / IR chips in the Measure
+    list, a Filters toolbar button for Venus folders; Derotate tab "Colour (UV + IR)" section
+    (IR in green, brightness from UV, grey glow, processed sources, mid or the reference time;
+    Process UV… / Process IR… open the derotations in the Process tab), "Map of" Colour / UV / IR
+    picker; the globe shows whichever is picked.
+  - Per-filter recipes: none of their own. UV and IR derotations are processed in the Process tab
+    like any image; the colour step takes the newest `_proc` versions.
 - **V4 Stacking**: ghost-proof centring and AP alignment (brightest disc only), filter tag at
   capture time in the Capture tab. Needs new captures.
 

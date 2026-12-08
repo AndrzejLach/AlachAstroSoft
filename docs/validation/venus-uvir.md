@@ -1,4 +1,4 @@
-# Venus UV + IR: filter tags, IR ghost removal (V1) and the colour mix (V2), 2026-12-07
+# Venus UV + IR: filter tags, IR ghost removal (V1), colour mix (V2), maps and app (V3)
 
 Design: docs/design/venus-uvir.md. Data: the owner's 2026 Venus nights (ASI462MC, AS!3 stacks,
 240 x 240 px, UV and IR captures alternated through the evening). Every check below ran on
@@ -105,3 +105,33 @@ and the edge widths moved by < 0.4 px for 3 px of blur.
 
 ![2026-05-09 18:57 UT: UV, IR, the plain mix (UV 50 % over IR), brightness = UV, and the default
 with the glow in grey; raw (top) and _conv (bottom)](img/venus-uvir-compose.png)
+
+## V3: maps, night preset, app (2026-12-08)
+
+`derot map out/compare/venus-uvir/0509-night --uvir`: UV map from the 10 cleaned UV stacks,
+IR map from 11 IR stacks, colour map mixed from them. Both filters seen on 24 % of the map
+(33 % of longitudes), UV only on 0.3 %. Dark UV markings come out tan toward the equator, the
+polar collars blue-white. The globe (`derot globe <colour map>`) takes it unchanged.
+
+![2026-05-09 colour map (UV + IR), cloud-top system](img/venus-uvir-map.jpg)
+
+`derot night <night> --preset venus-uvir`:
+
+| case | result |
+|---|---|
+| untagged copy of 2026-05-09 (30 stacks) | stops: suggestion table reported (10 UV, 20 IR, same as the owner's folders), nothing written, 63 s (ghost scoring) |
+| after `derot filters --write` | ghost removal, colour at 18:57, UV / IR / colour maps: 47 s |
+| tagged night, ghost removal current | colour + maps only: 15 s |
+
+On the cleaned 18:45 UV stack the ghost side looked over-subtracted at 4x stretch (a dark notch
+above the disc). It is not: at 1.3 R the cleaned UV holds 10.9 % of the disc white toward the
+ghost and 31 % opposite; the IR stack itself 11.1 % and 38 %. The gibbous disc's dim side
+points that way. The before/after picture is now a linear stretch.
+
+App: the self-test runs the whole flow on a synthetic Venus night (UV stacks with a ghost of the
+IR light): suggestion right for 8/8, save + ghost removal, 16 chips, colour raw + preview on the
+stage, colour map and the UV / IR maps through the "Map of" picker.
+
+Tests: tests/test_uvir_v3.py (mix where both / UV only / IR only, brightness = UV, grid and
+system checks, preset waits for confirmed filters, night roots, service status / table / save /
+ghost picture).

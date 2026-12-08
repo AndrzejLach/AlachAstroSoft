@@ -17,6 +17,10 @@ def map_job(job: Any) -> dict[str, Any]:
     from derot.core.maps_session import parse_projections, run_map, system_for
 
     p = job.params
+    if p.get("uvir"):  # Venus UV + IR: the filter maps and the colour map mixed from them
+        from derot.service.uvir_api import uvir_map_job
+
+        return uvir_map_job(job)
     folder = Path(str(p.get("folder") or ""))
     if not folder.is_dir():
         raise ApiError(400, "folder: a night folder with measured stacks")
