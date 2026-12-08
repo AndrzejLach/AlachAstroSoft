@@ -730,7 +730,7 @@ struct DerotateSidebar: View {
                         Spacer()
                         Text(store.refLabel).font(Theme.brand(13, .medium).monospacedDigit())
                     }
-                    Slider(value: $store.refFraction, in: 0...1, step: 0.001) {
+                    SteppedSlider(value: $store.refFraction, range: 0...1, step: 0.001) {
                         Text("Reference time")
                     } onEditingChanged: { editing in
                         if !editing { store.referenceReleased() }
