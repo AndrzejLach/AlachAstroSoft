@@ -169,6 +169,7 @@ def stack_job(job: Any) -> dict[str, Any]:
         ap_size=int(p["ap_size"]) if p.get("ap_size") else None,
         drizzle=float(p.get("drizzle", 1.0) or 1.0),
         conv=bool(p.get("conv", True)),
+        conv_blend=min(max(float(p.get("conv_blend_pct", 0) or 0), 0.0), 100.0) / 100,
     )
     analyse_only = bool(p.get("analyse_only", False))
     out: list[dict[str, Any]] = []

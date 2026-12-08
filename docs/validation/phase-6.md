@@ -162,6 +162,38 @@ is matched, the algorithm is ours). On the 3 pairs: sharpness 1.10 / 1.16 / 1.20
 the gains above the C8 cutoff only brought it to 1.56-1.65x). Measurement of our stacks stays on the raw twin.
 Side by side: `out/compare/as3-2026-12-03/conv-new-vs-as3.png`.
 
+### `_conv` = AS!3's own kernel (2026-12-08)
+
+AS!3's "Sharpened" output is described (CloudyNights) as one fixed 5x5 convolution with an optional
+"Blend RAW in for %". A least-squares fit of a 5x5 kernel + offset to AS!3 3.1.4's raw -> `_conv` pairs,
+per channel, gave the same kernel on every pair to 0.005: Saturn 2026-11-27 (3 stacks), Uranus 2026-11-08,
+Jupiter 2026-01-17 (2), all channels, offset 0, residual 0.05 % of the signal:
+
+```
+            -2 -3 -3 -3 -2
+            -3 -1 -2 -1 -3
+  1/5  x    -3 -2 60 -2 -3        sum 0.8 (the _conv levels)
+            -3 -1 -2 -1 -3
+            -2 -3 -3 -3 -2
+```
+
+Edges are replicated (other border modes leave up to 100 levels of error on the outer 2 px). Run on AS!3's
+own raw stack, `conv_sharpen` gives AS!3's `_conv` to <= 12 of 65535 levels (73 % of pixels exact): the
+rounding of AS!3's saved raw stack x the kernel's weights. `StackOptions.conv_blend` / `derot stack
+--conv-blend %` mixes the raw back in like AS!3's option (default 0, as in all the owner's AS!3 outputs).
+
+On our own stacks of Saturn 2026-12-03 (sharpness / detail / limb vs AS!3's `_conv`):
+
+| stack | raw vs AS!3 raw | old FFT filter | AS!3 kernel |
+|---|---|---|---|
+| 1902_6 | 1.01 / 1.00 / 1.01 | 1.03 / 1.09 / 0.98 | 1.07 / 1.14 / 1.01 |
+| 1913_8 | 1.01 / 1.02 / 1.01 | 1.06 / 1.11 / 1.00 | 1.11 / 1.15 / 1.06 |
+| 1915_4 | 0.94 / 0.89 / 1.00 | 1.05 / 1.11 / 0.99 | 1.09 / 1.16 / 1.02 |
+
+Same operation as AS!3 now; what is left is the stacks: ours hold 1.3-1.4x AS!3's power at 0.15-0.35
+cycles/px with 1.04x its sky noise, and the kernel lifts those scales ~14x. Pictures:
+`out/compare/conv-as3/1203/`.
+
 ## 6d Whole night (2026-11-30)
 
 `derot stack <captures|folders> [--keep 25%|N] [--ap-size N] [--drizzle 1.5] [--no-conv] [--workers 4]`
