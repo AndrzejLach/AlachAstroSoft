@@ -44,7 +44,7 @@ the IR ghost in the UV images, make the colour image from both, and carry it int
   - `derot filters <folder> [--set 1749_0=IR ...] [--write]`: the table (stack, UT, ghost score,
     filter, source); `--write` stores `[filters]` in derot.toml and links the stacks into
     `<folder>/filters/UV/` and `.../IR/` (raw + `_conv`, copies of their measurement sidecars,
-    the folder's `[pairing]`), the same layout the owner makes by hand.
+    the folder's derot.toml without `[filters]`), the same layout the owner makes by hand.
   - `core/ghost.py`, with an IR stack of the night (the usual case): the UV stack is fitted as
     two copies of the IR stack nearest in time, the planet and the ghost, plus a wider halo of
     the planet's own and the sky:
@@ -61,8 +61,32 @@ the IR ghost in the UV images, make the colour image from both, and carry it int
     with `[filters]` is split first; its UV part is cleaned. Originals never change.
   - Night discovery: a folder split by `[filters]` is replaced by its `filters/<TAG>` folders, a
     folder with `deghost/deghost.json` by that folder; nothing is counted twice.
-- **V2 Filter set derotation + colour mix**: UV and IR derotated to one epoch and one output frame,
-  `core/compose.py` mix (`derot compose`), per-channel recipes in the Process tab.
+- **V2 Filter set derotation + colour mix** (built 2026-12-07, docs/validation/venus-uvir.md)
+  - `core/compose.py`, `derot compose <night | filters/UV | uv folder> [--ref] [--window --every]
+    [--g-ir 0.5] [--lum uv|none] [--source proc|derot] [--colour-glow] [--rederotate]`.
+  - Folders: `filters/UV` (its `deghost/` when cleaned) + `filters/IR`, or a UV folder with an
+    IR sibling. Stacks without a measurement are measured first (as `derot night` does).
+  - One frame for both filters: derotation's corrected view is unmirrored, pole up and centred,
+    with the radius = scale x the ephemeris radius; both sets are derotated with the same output
+    size and one shared scale (`DerotateOptions.scale_px_per_arcsec`, the median of all stacks),
+    into `<night>/compose/UV/` and `.../IR/` (kept and reused; `--rederotate`). A limb phase
+    correlation then nudges IR onto UV; more than 1 px is refused (a measurement is off).
+  - Moment ("mid", series): within the span both filters cover, since UV and IR are taken in
+    turns; a moment outside the UV run would push all of it one way.
+  - Mix: each filter to sky median 0 (beyond 1.3 R) and disc p99.5 = 1 (within 0.95 R); then
+    R = IR, G = g IR + (1 - g) UV, B = UV. Brightness = UV (owner, "yes to both"): the pixel's
+    colour scaled so its linear luminance Y (Rec. 709) equals UV; fades to grey where Y < 0.05
+    (sky noise). Chosen over Lab L replacement: Lab works on display-gamma values and shifts the
+    hue of the dim limb; the Y ratio keeps it exactly.
+  - Glow beyond the limb fades to grey from 1.0 to 1.15 R (`--colour-glow` keeps it): IR's halo
+    is wider than UV's (2026-05-09: 0.16 vs 0.10 of the disc white at 1.1 R) and turned orange.
+    Matching the two by blurring UV was tried and dropped: the difference is in the wings, not
+    the limb's sharpness, and a Gaussian does not reach it.
+  - Sources: the newest processed version (`_proc`, `_proc_v2`...) of each derotation when there
+    is one (owner, "yes to both"), else the derotation itself; raw -> `<time>-Venus_UVIR.tif`,
+    `_conv` -> `_UVIR_preview.tif`, + PNGs and `compose.json` (stacks, levels, nudge, UV/IR
+    correlation).
+  - Per-channel recipes in the Process tab: later, with V3's app work.
 - **V3 Maps + app**: UV, IR and colour maps from the same grid, globe on the colour map,
   `venus-uvir` night preset, filter chips and the ghost before/after in the app.
 - **V4 Stacking**: ghost-proof centring and AP alignment (brightest disc only), filter tag at

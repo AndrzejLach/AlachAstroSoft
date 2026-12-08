@@ -206,7 +206,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Venus UV + IR (V1, docs/design/venus-uvir.md): `uv run derot filters <folder> [--set 1749_0=IR] [--write]` → the filter
   of each stack (derot.toml `[filters]`, file/folder name, else suggested from the IR ghost); `--write` stores `[filters]`
   and links `<folder>/filters/UV|IR/`; `uv run derot deghost <uv folder | tagged folder> [--ir DIR] [--template auto|ir|self]`
-  → `<uv folder>/deghost/` + `deghost.json` (night discovery then takes filters/ and deghost/ instead of the originals)
+  → `<uv folder>/deghost/` + `deghost.json` (night discovery then takes filters/ and deghost/ instead of the originals);
+  colour (V2): `uv run derot compose <night | uv folder> [--ref HH:MM] [--window 30m --every 5m] [--g-ir 0.5] [--lum uv|none]
+  [--source proc|derot] [--colour-glow] [--rederotate]` → `<night>/compose/<time>-Venus_UVIR[_preview].tif/.png` + compose.json
+  (UV and IR derotations kept in compose/UV, compose/IR; `_proc` versions of them are used when present)
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -285,7 +288,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [ ] Venus UV + IR (design docs/design/venus-uvir.md)
   - [x] V1 (2026-12-07): filter tags + suggestion (`derot filters`), IR ghost removal (`derot deghost`), night discovery
     takes filters/ and deghost/; docs/validation/venus-uvir.md
-  - [ ] V2 filter-set derotation + colour mix, V3 maps + app, V4 ghost-proof stacking + filter tag at capture
+  - [x] V2 (2026-12-07): UV + IR derotated to shared moments and one frame, colour mix with brightness from UV,
+    `derot compose`; 2026-05-09 IR onto UV within 0.2 px (docs/validation/venus-uvir.md)
+  - [ ] V3 maps + app, V4 ghost-proof stacking + filter tag at capture
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -644,3 +649,11 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   parallel processes like `derot stack`; `DEROT_THREADS` per capture = cores / parallel captures.
 - 2026-12-07: The tab switcher follows the window's width (labels -> symbols -> pop-up menu): in the toolbar it was pushed
   into the ">>" overflow and vanished even at 1320 px with the sidebar and inspector open. Minimum window 900 x 600.
+- 2026-12-07: Venus colour, V2 (owner: brightness from UV, processed versions preferred). UV and IR share a frame by
+  derotating both with one output size and one scale (`DerotateOptions.scale_px_per_arcsec`), not by registering images;
+  a limb phase correlation only nudges IR (> 1 px refused). "mid" lies in the span both filters cover. Each filter is
+  levelled to sky 0 / disc p99.5 = 1 before the mix. Brightness = UV by scaling RGB so linear Rec. 709 Y = UV (not Lab
+  L, which works on gamma values and shifts the dim limb's hue). The glow beyond the limb fades to grey by 1.15 R (IR's
+  wider halo turned it orange); blurring UV to IR's sharpness was tried and dropped (the difference is in the wings).
+  Folders split by `derot filters --write` and `deghost/` now carry the parent's whole derot.toml minus `[filters]`
+  (a file with only `[pairing]` hid planet, orientation and site, since the nearest derot.toml wins).

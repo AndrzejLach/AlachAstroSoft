@@ -104,3 +104,64 @@ def deghost_cmd(
             f"light beside the disc {fit.before:.3f} -> {fit.after:.3f} ({state})"
         )
     typer.echo(f"{res.cleaned}/{len(res.fits)} stacks cleaned -> {res.folder}")
+
+
+def compose_cmd(
+    folder: Annotated[
+        Path,
+        typer.Argument(
+            help="Night folder with filters/UV + filters/IR, or a UV folder (IR sibling)"
+        ),
+    ],
+    ref: Annotated[
+        str, typer.Option("--ref", help="Moment: mid, HH:MM[:SS], ISO time or an image name")
+    ] = "mid",
+    window: Annotated[
+        str | None, typer.Option(help="Use only stacks within e.g. 30m around the moment")
+    ] = None,
+    every: Annotated[
+        str | None, typer.Option(help="Make a series: one image every e.g. 2m (needs --window)")
+    ] = None,
+    g_ir: Annotated[float, typer.Option("--g-ir", help="IR share of green (0..1)")] = 0.5,
+    lum: Annotated[
+        str, typer.Option("--lum", help="uv: brightness from UV | none: the mix as it is")
+    ] = "uv",
+    source: Annotated[
+        str,
+        typer.Option("--source", help="proc: newest processed version if any | derot"),
+    ] = "proc",
+    rederotate: Annotated[
+        bool, typer.Option("--rederotate", help="Derotate UV and IR again even if done")
+    ] = False,
+    colour_glow: Annotated[
+        bool,
+        typer.Option(
+            "--colour-glow", help="Keep the glow beyond the limb in colour (default grey)"
+        ),
+    ] = False,
+) -> None:
+    """Venus colour from UV + IR: derotate both to shared moments and frame, then mix
+    R = IR, G = IR/2 + UV/2, B = UV, brightness = UV -> <night>/compose/."""
+    from derot.cli.derotate import parse_step
+    from derot.core.compose import ComposeOptions, run_compose
+
+    opts = ComposeOptions(
+        g_ir=g_ir,
+        lum=lum,
+        source=source,
+        ref=ref,
+        window_min=parse_step(window).sec / 60.0 if window else None,
+        every_min=parse_step(every).sec / 60.0 if every else None,
+        rederotate=rederotate,
+        halo_grey=not colour_glow,
+    )
+    try:
+        res = run_compose(folder, opts, progress=lambda s: typer.echo(f"  {s}", err=True))
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from e
+    for note in res.notes:
+        typer.echo(note)
+    for p in res.outputs:
+        typer.echo(f"wrote {p}")
+    typer.echo(f"{len(res.outputs)} files -> {res.folder}")
