@@ -3,7 +3,8 @@
 1. Both filter sets are derotated to the same moment, frame size and image scale
    (``DerotateOptions.scale_px_per_arcsec``): the derotated discs then lie on top of each other
    by construction (unmirrored, pole up, centred, same radius). A sub-pixel nudge measured on
-   the limbs absorbs what the measurements leave (at most ``MAX_NUDGE_PX``; more is refused).
+   the lit limb absorbs what the measurements leave (at most ``MAX_NUDGE_PX``; a larger one is
+   not applied, with a note: the measurements are then trusted).
 2. Each filter is set to the same levels: black = the sky, white = the 99.5th percentile of the
    disc, so the colour does not depend on how bright each stack came out.
 3. The owner's mix (a Photoshop recipe: IR layer, UV layer at 50 % above it):
@@ -51,6 +52,9 @@ COMPOSE_DIR = "compose"
 COMPOSE_LOG = "compose.json"
 COMPOSE_VERSION = 1
 MAX_NUDGE_PX = 1.0
+LIT_LIMB = (
+    0.35  # an angle's limb counts as lit when its rim (0.85-0.95 R) is this bright in both filters
+)
 WHITE_PCT = 99.5
 OUT_WHITE = 0.92  # the planet's white point in the 16-bit output (headroom for highlights)
 HALO_GREY_R = 1.15  # colour fades to grey between the limb and this radius
@@ -212,15 +216,34 @@ def normalise(img: NDArray[Any], r: F32) -> tuple[F32, tuple[float, float]]:
     return out, (black, white)
 
 
+def lit_limb(uv: F32, ir: F32, r: F32, bins: int = 90) -> NDArray[np.bool_]:
+    """Pixels of the limb band (0.8-1.25 R) whose direction from the centre has a lit rim in
+    both filters. The terminator is left out: it lies inside the disc at other phases, is
+    softer in UV than in IR, and pulled the phase correlation by up to 1.2 px (2026-06-19)."""
+    yy, xx = np.mgrid[0 : r.shape[0], 0 : r.shape[1]].astype(np.float32)
+    m0 = r < 0.5
+    cy, cx = (float(yy[m0].mean()), float(xx[m0].mean())) if m0.any() else (0.0, 0.0)
+    ang = np.arctan2(yy - cy, xx - cx)
+    k = ((ang + np.pi) / (2 * np.pi) * bins).astype(int) % bins
+    rim = (r > 0.85) & (r < 0.95)
+    lit = np.ones(bins, bool)
+    for a in (uv, ir):
+        tot = np.bincount(k[rim], a[rim], bins)
+        n = np.maximum(np.bincount(k[rim], None, bins), 1)
+        lit &= tot / n > LIT_LIMB
+    out: NDArray[np.bool_] = lit[k] & (r > 0.8) & (r < 1.25)
+    return out
+
+
 def limb_shift(uv: F32, ir: F32, r: F32) -> tuple[float, float]:
-    """Shift (dx, dy) that moves the IR image onto the UV image, from the limb: phase
-    correlation of their gradient magnitudes near the disc edge (the disc interiors differ
-    between the filters, the edge does not)."""
+    """Shift (dx, dy) that moves the IR image onto the UV image, from the lit limb: phase
+    correlation of their gradient magnitudes near the disc edge, where the rim is lit in both
+    (the disc interiors and the terminator differ between the filters, the lit edge does not)."""
+    band = lit_limb(uv, ir, r)
 
     def edge(a: F32) -> F32:
         b = cv2.GaussianBlur(a, (0, 0), 1.0)
         g = np.hypot(cv2.Sobel(b, cv2.CV_32F, 1, 0), cv2.Sobel(b, cv2.CV_32F, 0, 1))
-        band = (r > 0.8) & (r < 1.25)
         return (g * band).astype(np.float32)
 
     win = cv2.createHanningWindow(uv.shape[::-1], cv2.CV_32F)
@@ -309,11 +332,15 @@ def compose_pair(
     uv, uv_lv = normalise(uv_raw, r)
     ir, ir_lv = normalise(ir_raw, r)
     dx, dy = limb_shift(uv, ir, r)
+    note = None
     if np.hypot(dx, dy) > MAX_NUDGE_PX:
-        raise ValueError(
-            f"UV and IR discs are {np.hypot(dx, dy):.1f} px apart after derotation (more than "
-            f"{MAX_NUDGE_PX:g}): check both sets' measurements"
+        note = (
+            f"{uv_path.stem}: the lit limbs of UV and IR look {np.hypot(dx, dy):.1f} px apart; "
+            f"not nudged (more than {MAX_NUDGE_PX:g} px), the measurements are used as they are "
+            "(a thin blue rim on the lit limb is normal: UV's limb is brighter and sharper)"
         )
+        found = [round(dx, 3), round(dy, 3)]
+        dx = dy = 0.0
     ir = shift(ir, dx, dy)
     disc = r < 0.9
     corr = float(np.corrcoef(uv[disc], ir[disc])[0, 1]) if disc.sum() > 20 else float("nan")
@@ -326,6 +353,9 @@ def compose_pair(
         "levels_ir": [round(v, 1) for v in ir_lv],
         "uv_ir_correlation": None if np.isnan(corr) else round(corr, 3),
     }
+    if note:
+        log["note"] = note
+        log["limb_offset_px"] = found
     return to_rgb16(rgb), log
 
 
@@ -404,6 +434,8 @@ def run_compose(
             target = out / uvir_name(uv_t.name)
             _write_rgb(target, rgb16)
             res.outputs.append(target)
+            if "note" in log:
+                res.notes.append(log["note"])
             entry["outputs"][target.name] = log
         entries.append(entry)
     res.log = {

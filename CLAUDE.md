@@ -657,7 +657,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   into the ">>" overflow and vanished even at 1320 px with the sidebar and inspector open. Minimum window 900 x 600.
 - 2026-12-07: Venus colour, V2 (owner: brightness from UV, processed versions preferred). UV and IR share a frame by
   derotating both with one output size and one scale (`DerotateOptions.scale_px_per_arcsec`), not by registering images;
-  a limb phase correlation only nudges IR (> 1 px refused). "mid" lies in the span both filters cover. Each filter is
+  a limb phase correlation only nudges IR (> 1 px refused; since 2026-12-08 lit limb only, > 1 px skipped with a note). "mid" lies in the span both filters cover. Each filter is
   levelled to sky 0 / disc p99.5 = 1 before the mix. Brightness = UV by scaling RGB so linear Rec. 709 Y = UV (not Lab
   L, which works on gamma values and shifts the dim limb's hue). The glow beyond the limb fades to grey by 1.15 R (IR's
   wider halo turned it orange); blurring UV to IR's sharpness was tried and dropped (the difference is in the wings).

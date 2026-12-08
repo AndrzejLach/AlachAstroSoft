@@ -96,15 +96,42 @@ def _pair(tmp: Path, dx: float) -> tuple[Path, Path]:
     return uvp, irp
 
 
-def test_compose_pair_nudges_and_refuses_far_apart_discs(tmp_path: Path) -> None:
+def test_compose_pair_nudges_and_skips_far_apart_discs(tmp_path: Path) -> None:
     uvp, irp = _pair(tmp_path, 0.5)
     rgb16, log = cp.compose_pair(uvp, irp, meas(), cp.ComposeOptions())
     assert rgb16.dtype == np.uint16 and rgb16.shape == (H, H, 3)
-    assert abs(log["nudge_px"][0] + 0.5) < 0.1
+    assert abs(log["nudge_px"][0] + 0.5) < 0.1 and "note" not in log
     assert -1 <= log["uv_ir_correlation"] <= 1
-    uvp, irp = _pair(tmp_path, 3.0)
-    with pytest.raises(ValueError, match="apart"):
-        cp.compose_pair(uvp, irp, meas(), cp.ComposeOptions())
+    uvp, irp = _pair(tmp_path, 3.0)  # too far for a nudge: measurements trusted, with a note
+    rgb16, log = cp.compose_pair(uvp, irp, meas(), cp.ComposeOptions())
+    assert log["nudge_px"] == [0.0, 0.0] and log["limb_offset_px"][0] < -2.0
+    assert "not nudged" in log["note"]
+
+
+def phased(dx: float = 0.0, terminator: float = 0.0, soft: float = 1.5) -> np.ndarray:
+    """A gibbous disc lit from the right (+x); the terminator ellipse at ``terminator`` x R
+    from the centre, blurred by ``soft`` px (UV's is softer than IR's)."""
+    yy, xx = np.mgrid[0:H, 0:H].astype(np.float32)
+    x, y = xx - CX - dx, yy - CY
+    rr = np.hypot(x, y)
+    inside = np.clip(R - rr + 0.5, 0, 1)
+    half = np.sqrt(np.clip(1 - (y / R) ** 2, 0, 1)) * R  # half-chord at this row
+    lit = np.clip((x - terminator * half) / soft + 0.5, 0, 1)
+    img = cv2.GaussianBlur((inside * lit).astype(np.float32), (0, 0), 1.5)
+    return (0.02 + 0.8 * img).astype(np.float32)
+
+
+def test_limb_nudge_ignores_the_terminator() -> None:
+    """UV and IR in the same place, terminators of different softness (2026-06-19: the old
+    whole-band correlation called that a 1.1 px offset): no nudge."""
+    r = cp.disc_radius_map(meas(), (H, H))
+    uv = cp.normalise(phased(terminator=-0.3, soft=6.0), r)[0]
+    ir = cp.normalise(phased(terminator=-0.3, soft=1.0), r)[0]
+    dx, dy = cp.limb_shift(uv, ir, r)
+    assert np.hypot(dx, dy) < 0.15
+    ir = cp.normalise(phased(0.5, terminator=-0.3, soft=1.0), r)[0]
+    dx, dy = cp.limb_shift(uv, ir, r)
+    assert abs(dx + 0.5) < 0.15 and abs(dy) < 0.15
 
 
 def test_filter_folders(tmp_path: Path) -> None:
