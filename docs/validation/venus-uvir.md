@@ -75,7 +75,7 @@ Time: about 1-2 s per stack (shape groups, 6 cross-fits, one fit per IR-group st
 ## Tests
 
 tests/test_compose.py: levels, the limb nudge, the mix formula, luminance = UV, grey glow, a
-nudge > 1 px refused, folder layouts, the newest processed version, the shared moment, the
+nudge > 1 px skipped with a note, the terminator ignored, folder layouts, the newest processed version, the shared moment, the
 split folders' settings. tests/test_venus_uvir.py: ghost recovery (beside and overlapping), no ghost left alone, the
 self-template fall-back, hot pixels on the frame edge, integer types kept, filter names, tag
 sources and precedence, the suggestion on a synthetic mixed night, the split folder and night
@@ -92,7 +92,7 @@ stacks 17:49-19:10, 11 IR selected): measures what has no measurement, derotates
 | IR onto UV after derotation (limb phase correlation) | 0.15 px raw, 0.19 px `_conv`: the shared frame alone lines them up |
 | UV / IR disc correlation | 0.987 raw, 0.98 `_conv` |
 | processed versions | `_derot_preview_proc.tif` of both taken when present |
-| synthetic: nudge | 0.6 px found within 0.1 px; 3 px refused |
+| synthetic: nudge | 0.6 px found within 0.1 px; 3 px not applied, noted; terminators of different softness: < 0.15 px |
 | synthetic: mix | R, G, B exactly IR, g IR + (1 - g) UV, UV; luminance = UV within 1e-5 |
 
 The glow beyond the limb: IR's halo is wider (0.16 vs 0.10 of the disc white at 1.1 R), so the
@@ -135,3 +135,16 @@ stage, colour map and the UV / IR maps through the "Map of" picker.
 Tests: tests/test_uvir_v3.py (mix where both / UV only / IR only, brightness = UV, grid and
 system checks, preset waits for confirmed filters, night roots, service status / table / save /
 ghost picture).
+
+## 2026-06-19: "UV and IR discs are 1.2 px apart" (2026-12-08)
+
+The owner's colour image of 2026-06-19 (gibbous Venus, R 37 px) failed: the limb phase correlation
+said IR sat 1.1-1.2 px off UV, beyond the 1 px limit. On the lit limb the two half-brightness edges
+agree to 0.3 px left-right (0.9 px up-down, which the edge shapes can explain); the correlation also
+used the terminator, which is softer in UV. Taking the terminator out still gave ~1 px: IR's lit limb
+is darker and its glow wider than UV's, so the two edge shapes do not line up exactly whatever the shift.
+Side by side (no nudge, the 1 px nudge, the half-brightness offset) all show a thin blue rim on the
+lit limb (UV's brighter, sharper limb); the nudge thickens it on one side. So the nudge now uses the
+lit limb only, and one over 1 px is not applied: the image is made from the measurements as they are,
+with a note. 2026-05-09 is unchanged (nudge 0.07 px). Picture: `out/compare/venus-uvir/0619/nudge-compare.png`.
+

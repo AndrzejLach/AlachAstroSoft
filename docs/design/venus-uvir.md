@@ -70,7 +70,8 @@ the IR ghost in the UV images, make the colour image from both, and carry it int
     with the radius = scale x the ephemeris radius; both sets are derotated with the same output
     size and one shared scale (`DerotateOptions.scale_px_per_arcsec`, the median of all stacks),
     into `<night>/compose/UV/` and `.../IR/` (kept and reused; `--rederotate`). A limb phase
-    correlation then nudges IR onto UV; more than 1 px is refused (a measurement is off).
+    correlation on the lit limb (rim lit in both filters, terminator left out) then nudges IR onto UV;
+    more than 1 px is not applied and noted, the measurements are trusted (changed 2026-12-08).
   - Moment ("mid", series): within the span both filters cover, since UV and IR are taken in
     turns; a moment outside the UV run would push all of it one way.
   - Mix: each filter to sky median 0 (beyond 1.3 R) and disc p99.5 = 1 (within 0.95 R); then
