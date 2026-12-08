@@ -674,6 +674,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   planet steered the ghost into a soft blob that left a dark crescent. `amp` = ghost / the planet's level inside the disc
   with the ghost taken off. Raw + `_conv` pairs clean better than `_conv` only (AS!3 clips ~21 % of the sky at 0).
   The filter suggestion keeps the old weighting (`outside_only=False`): an overlapping ghost is evidence there.
+  The removal fit runs twice (whole image, then beside the planet from there, halo width held): one pass beside the
+  planet wandered to the evaluation limit (~30 s a stack).
 - 2026-12-08: `_conv` (stack.conv_sharpen) = AS!3's fixed 5x5 kernel (`CONV_KERNEL`, 1/5 x [60 centre, -1/-2 inner ring,
   -2/-3 outer ring], sum 0.8) on every channel, edges replicated; found by a least-squares fit to AS!3's raw/_conv pairs
   (same kernel on Saturn, Uranus, Jupiter nights; AS!3's own raw -> its _conv within 12/65535), not from AS!3's files.
