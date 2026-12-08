@@ -1,6 +1,6 @@
 [project]
 name = "derot"
-version = "0.12.0"
+version = "0.13.0"
 description = "Planetary ephemerides, measurement and derotation for macOS — a modern WinJUPOS alternative"
 requires-python = ">=3.12"
 license = "MPL-2.0"
