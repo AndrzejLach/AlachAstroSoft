@@ -66,6 +66,25 @@ def test_ghost_found_and_removed_with_an_ir_template(dx: int, dy: int, amp: floa
     assert np.abs(clean - SKY - uv)[uv > 0.05].mean() < 0.015
 
 
+def test_ghost_fit_ignores_uv_markings() -> None:
+    """UV and IR differ inside the disc (UV cloud bands, a softer UV terminator): the ghost is
+    fitted beside the planet only, so it does not try to explain them and over-subtract a dark
+    crescent beside the limb (2026-06-19)."""
+    seen, uv, ghost = ghosted(-20, 14, 0.15)
+    yy, xx = np.mgrid[0:240, 0:240].astype(np.float32)
+    bands = (0.25 * np.sin((yy - 120) / 6.0) * np.exp(-(((xx - 120) / 20) ** 2))).astype(np.float32)
+    marks = (uv * bands).astype(np.float32)
+    seen, uv = seen + marks, uv + marks
+    fit = fit_ghost(seen, IR)
+    assert fit.ok, fit.note
+    assert abs(fit.dx + 20) < 1.0 and abs(fit.dy - 14) < 1.0
+    assert abs(fit.amp - 0.15) < 0.04
+    err = remove(seen, fit) - SKY - uv
+    beside = (venus() < 0.05) & (ghost > 0.01)
+    assert err[beside].min() > -0.03  # no dark crescent
+    assert np.abs(err)[ghost > 0.02].mean() < 0.2 * ghost[ghost > 0.02].mean()
+
+
 def test_no_ghost_is_left_alone() -> None:
     seen, _, _ = ghosted(0, 0, 0.0)
     for tpl in (IR, None):

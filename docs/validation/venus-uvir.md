@@ -20,8 +20,9 @@ plus a wider halo of the planet's own and the sky; only the ghost copy is subtra
 
 | case | result |
 |---|---|
-| synthetic, ghost beside the disc (-30, -25 px, 35 %) | offset within 0.1 px, strength 0.343, 1.6 % of the ghost left |
-| synthetic, ghost overlapping the disc (-14, -10 px, 30 %) | offset within 0.4 px, strength 0.272, 7 % left |
+| synthetic, ghost beside the disc (-30, -25 px, 35 %) | offset within 0.1 px, strength 0.351, 1.2 % of the ghost left |
+| synthetic, ghost overlapping the disc (-14, -10 px, 30 %) | offset within 0.1 px, strength 0.298, 1.5 % left (was 7 % before the fit left the planet out) |
+| synthetic, UV cloud bands the IR template lacks (-20, 14 px, 15 %) | offset within 1 px, no dark crescent |
 | synthetic, no ghost | refused, image unchanged |
 | no IR stack (the UV image as its own template) | offset within 1.2 px, ~13 % left: the rough fall-back |
 | 2026-05-09, 10 UV stacks, raw and `_conv` | 20/20 cleaned; ghost light beside the disc 0.18-0.35 -> 0.02-0.045 of the disc; raw and `_conv` agree on the offset within 0.6 px; 27 s for all 20 |
@@ -37,6 +38,38 @@ ghost is a little softer on one side than the IR template. It is below 3 % of th
 peak and invisible at normal stretch.
 
 ![2026-05-09 UV stacks before (left of each pair) and after, at 1x and 4x stretch, raw and _conv](img/venus-uvir-deghost.png)
+
+### The ghost left on 2026-06-19 (fit beside the planet only)
+
+The owner's processed colour image of 2026-06-19 still showed the ghost: a dark patch beside the
+limb and a bright remnant along it. The ghost there is small (~11-14 % of the planet, ~20 px off,
+mostly over the disc) and the fit let the planet steer it: the planet copy is the IR stack, but
+inside the disc UV and IR differ for real (UV cloud bands, a softer UV terminator, `_conv`
+sharpening). To explain those differences the fit made the ghost a large soft blob (strength
+0.24-0.38, blur 4-7 px), which over-subtracted a dark crescent beside the limb. On the owner's
+`_conv`-only folder this is worse: AS!3's sharpening clips the sky noise at 0 (~21 % of the
+pixels are exactly 0), so the light beside the disc is not linear any more.
+
+Now the ghost is fitted only where the planet is not: the IR planet's outline, blurred by 3 px,
+is left out down to 2 % of its brightness. The ghost's strength is read against the planet's
+brightness inside the disc (with the fitted ghost taken off it).
+
+| 2026-06-19 (8 UV stacks) | before | now |
+|---|---|---|
+| `_conv` (owner's folder): strength / blur | 0.24-0.28 / 4.2-6.2 px | 0.11-0.21 / 1.1-2.2 px |
+| `_conv`: light beside the disc left | ~0.06 of the disc, dark crescent | 0.03, no crescent |
+| raw: light beside the disc left | dark crescent + bright rim | 0.003-0.005 |
+
+2026-05-09 (20 stacks): light left beside the disc 0.021-0.045 -> 0.002-0.006 (raw) and
+0.014-0.031 (`_conv`); offsets unchanged within 1 px. Synthetic: a UV disc with cloud bands the
+IR template lacks no longer gets a dark crescent (test). Pictures:
+`out/compare/venus-uvir/0619/edge-test.png` (1846_5 raw and `_conv`: before, the old fit, the
+new fit), `colour-after-fix.png` (colour images of both nights). Raw + `_conv` pairs in the
+night folder give the cleaner result: the `_conv`-only folder keeps a faint (0.03) residue.
+
+The filter suggestion keeps the earlier fit (disc weighted 0.3): fitted beside the planet only,
+the five early UV stacks of 2026-04-19 (17:51-18:07, ghost lying on the disc) were suggested IR.
+With the split, the ten nights are again 209/209 right.
 
 ## Filter suggestion
 

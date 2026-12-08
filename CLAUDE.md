@@ -669,6 +669,11 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   preset never takes unconfirmed filters: it reports the suggestion table (`needs-filters` event) and stops for that
   folder. `run_map` was split into build + `write_map` so mixed maps share the writer. The self-test session now holds a
   synthetic Venus night (venus/AS_P25), so the combine-nights check is pinned to Jupiter.
+- 2026-12-08: Venus ghost fit beside the planet only (owner: the ghost was left on 2026-06-19): the IR planet's outline
+  (blurred 3 px, down to 2 % of its brightness) gets no weight, since UV and IR differ for real inside the disc and the
+  planet steered the ghost into a soft blob that left a dark crescent. `amp` = ghost / the planet's level inside the disc
+  with the ghost taken off. Raw + `_conv` pairs clean better than `_conv` only (AS!3 clips ~21 % of the sky at 0).
+  The filter suggestion keeps the old weighting (`outside_only=False`): an overlapping ghost is evidence there.
 - 2026-12-08: `_conv` (stack.conv_sharpen) = AS!3's fixed 5x5 kernel (`CONV_KERNEL`, 1/5 x [60 centre, -1/-2 inner ring,
   -2/-3 outer ring], sum 0.8) on every channel, edges replicated; found by a least-squares fit to AS!3's raw/_conv pairs
   (same kernel on Saturn, Uranus, Jupiter nights; AS!3's own raw -> its _conv within 12/65535), not from AS!3's files.
