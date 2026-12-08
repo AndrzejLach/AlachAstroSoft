@@ -378,7 +378,7 @@ struct ColourSection: View {
             } else {
                 LabeledContent("IR in green") {
                     HStack {
-                        Slider(value: $s.gIR, in: 0...1, step: 0.05).frame(width: 120).tint(Theme.astro)
+                        SteppedSlider(value: $s.gIR, range: 0...1, step: 0.05).frame(width: 120).tint(Theme.astro)
                         Text("\(Int((s.gIR * 100).rounded())) %").font(.body.monospacedDigit()).frame(width: 40, alignment: .trailing)
                     }
                 }

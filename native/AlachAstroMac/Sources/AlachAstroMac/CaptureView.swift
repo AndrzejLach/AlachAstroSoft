@@ -757,8 +757,8 @@ struct CaptureInspector: View {
                 .help("Planets: short enough to freeze the seeing (5–20 ms), long enough for a 50–70 % histogram peak")
                 LabeledContent("Gain") {
                     HStack {
-                        Slider(value: Binding(get: { Double(store.settings.gain) }, set: { store.settings.gain = Int($0) }),
-                               in: range(.gain, 0, 600), step: 1)
+                        SteppedSlider(value: Binding(get: { Double(store.settings.gain) }, set: { store.settings.gain = Int($0) }),
+                                      range: range(.gain, 0, 600), step: 1)
                         Text("\(store.settings.gain)").monospacedDigit().frame(width: 36, alignment: .trailing)
                     }
                 }
@@ -801,8 +801,8 @@ struct CaptureInspector: View {
             Section("USB") {
                 LabeledContent("USB limit") {
                     HStack {
-                        Slider(value: Binding(get: { Double(store.settings.bandwidth) }, set: { store.settings.bandwidth = Int($0) }),
-                               in: range(.bandwidth, 40, 100), step: 1)
+                        SteppedSlider(value: Binding(get: { Double(store.settings.bandwidth) }, set: { store.settings.bandwidth = Int($0) }),
+                                      range: range(.bandwidth, 40, 100), step: 1)
                         Text("\(store.settings.bandwidth)").monospacedDigit().frame(width: 30, alignment: .trailing)
                     }
                 }
@@ -814,10 +814,10 @@ struct CaptureInspector: View {
             if store.info?.bayer != nil {
                 Section("White balance") {
                     LabeledContent("Red") {
-                        Slider(value: Binding(get: { Double(store.settings.wbR) }, set: { store.settings.wbR = Int($0) }), in: range(.wbR, 1, 99), step: 1)
+                        SteppedSlider(value: Binding(get: { Double(store.settings.wbR) }, set: { store.settings.wbR = Int($0) }), range: range(.wbR, 1, 99), step: 1)
                     }
                     LabeledContent("Blue") {
-                        Slider(value: Binding(get: { Double(store.settings.wbB) }, set: { store.settings.wbB = Int($0) }), in: range(.wbB, 1, 99), step: 1)
+                        SteppedSlider(value: Binding(get: { Double(store.settings.wbB) }, set: { store.settings.wbB = Int($0) }), range: range(.wbB, 1, 99), step: 1)
                     }
                 }
             }

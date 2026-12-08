@@ -35,7 +35,9 @@ enum AppTab: Int, CaseIterable, Identifiable {
 @MainActor @Observable
 final class AppModel {
     let service: DerotService
-    var tab: AppTab = .measure
+    var tab: AppTab = .measure { didSet { if tab != oldValue { onTabChange?(tab) } } }
+    /// The window shows the new tab's (kept) view: set by the AppDelegate.
+    @ObservationIgnored var onTabChange: ((AppTab) -> Void)?
     let measure: MeasureStore
     let ephemeris: EphemerisStore
     let night: NightStore
@@ -111,13 +113,21 @@ final class AppModel {
     }
 }
 
-struct RootView: View {
+/// One tab's whole view (split view, toolbar, inspector) in its own hosting controller. The
+/// AppDelegate builds it the first time the tab is shown and keeps it, swapping only the window's
+/// content: rebuilding a tab's split view and bridged toolbar on every switch cost ~0.4 s
+/// (docs/design/performance.md). A tab out of the window gets no keys, toolbar or title, and its
+/// `.task`s stop, as before; its view state (inspector open, scroll, zoom) is kept.
+struct TabRoot: View {
+    let tab: AppTab
     @Environment(AppModel.self) private var app
     @Environment(\.openSettings) private var openSettings
 
+    private var shown: Bool { app.tab == tab }
+
     var body: some View {
         Group {
-            switch app.tab {
+            switch tab {
             case .capture: CaptureView().environment(app.capture).environment(app.adc)
             case .night: NightView().environment(app.night)
             case .stack: StackView().environment(app.stack)
@@ -128,15 +138,16 @@ struct RootView: View {
             case .collimate: CollimateView().environment(app.collimate).environment(app.capture)
             }
         }
-        // each tab brings its own split view, toolbar and inspector; rebuilt also when the tab
-        // switcher's style changes: AppKit does not bring an item back from the ">>" overflow when
-        // it gets narrower (a window shrunk 1800 -> 1320 px in one step kept the switcher hidden)
-        .id("\(app.tab.rawValue)-\(TabPicker.style(for: app.windowWidth))")
-        .onChange(of: app.settingsRequest) { openSettings() }
-        .sheet(isPresented: Binding(get: { app.showWelcome }, set: { app.showWelcome = $0 })) {
+        // rebuilt when the tab switcher's style changes: AppKit does not bring an item back from the
+        // ">>" overflow when it gets narrower (a window shrunk 1800 -> 1320 px in one step kept the
+        // switcher hidden)
+        .id(TabPicker.style(for: app.windowWidth))
+        // app-wide sheets and requests: only the tab in the window acts on them
+        .onChange(of: app.settingsRequest) { if shown { openSettings() } }
+        .sheet(isPresented: Binding(get: { shown && app.showWelcome }, set: { app.showWelcome = $0 })) {
             WelcomeSheet().environment(app)
         }
-        .sheet(isPresented: Binding(get: { app.uvir.showFilters }, set: { app.uvir.showFilters = $0 }),
+        .sheet(isPresented: Binding(get: { shown && app.uvir.showFilters }, set: { app.uvir.showFilters = $0 }),
                onDismiss: { Task { await app.uvirSheetClosed() } }) {
             FiltersSheet().environment(app.uvir)
         }
@@ -197,6 +208,39 @@ struct TabPicker: View {
                 SetupMenu(compact: true)
             }
         }
+    }
+}
+
+/// A system slider that snaps to `step` without tick marks. On macOS 26 `Slider(value:in:step:)`
+/// draws one mark per step and lays them all out whenever its tab is built: the reference slider's
+/// 1001 marks and Gain's 601 took ~68 % of the main thread on tab switches (docs/design/performance.md).
+/// Never give a system Slider a `step:`; use this.
+struct SteppedSlider<Label: View>: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    var onEditingChanged: (Bool) -> Void
+    var label: () -> Label
+
+    init(value: Binding<Double>, range: ClosedRange<Double>, step: Double,
+         @ViewBuilder label: @escaping () -> Label = { EmptyView() },
+         onEditingChanged: @escaping (Bool) -> Void = { _ in }) {
+        _value = value
+        self.range = range
+        self.step = step
+        self.label = label
+        self.onEditingChanged = onEditingChanged
+    }
+
+    private func snap(_ x: Double) -> Double {
+        let c = min(max(x, range.lowerBound), range.upperBound)
+        guard step > 0 else { return c }
+        return min(((c - range.lowerBound) / step).rounded() * step + range.lowerBound, range.upperBound)
+    }
+
+    var body: some View {
+        Slider(value: Binding(get: { value }, set: { value = snap($0) }), in: range,
+               label: label, onEditingChanged: onEditingChanged)
     }
 }
 

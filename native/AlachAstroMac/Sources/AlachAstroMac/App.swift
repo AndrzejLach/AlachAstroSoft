@@ -17,12 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(250, forKey: "NSInitialToolTipDelay")
         Theme.registerFonts()
         Theme.installAccent()   // AppKit controls in the app's accent, not system blue
-        let host = NSHostingController(
-            rootView: RootView()
-                .environment(app)
-                .frame(minWidth: 900, minHeight: 600))
-        host.sceneBridgingOptions = [.toolbars, .title]
-        let w = MainWindow(contentViewController: host)
+        let w = MainWindow(contentViewController: host(for: app.tab))
         // docs screenshots: draw as the active window even when another app has the focus
         w.drawsActive = ProcessInfo.processInfo.environment["DEROT_SNAPSHOT"] != nil
         w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
@@ -32,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.setFrameAutosaveName("MainWindow")
         w.makeKeyAndOrderFront(nil)
         window = w
+        app.onTabChange = { [weak self] t in self?.show(t) }
         // the tab switcher adapts to the window's width (TabPicker.style)
         app.windowWidth = w.frame.width
         NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak self] n in
@@ -47,9 +43,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await measure.open(f) }
         }
         if ProcessInfo.processInfo.environment["DEROT_SELFTEST"] == "1" { SelfTest.run(app) }
+        if ProcessInfo.processInfo.environment["DEROT_TABBENCH"] != nil {
+            TabBench.run(app, window: { [weak self] in self?.window }, forget: { [weak self] t in self?.forget(t) })
+        }
         if let path = ProcessInfo.processInfo.environment["DEROT_SNAPSHOT"] {
             Snapshot.schedule(to: path, app: app)
         }
+    }
+
+    /// One hosting controller per tab, made on the first visit and kept (TabRoot).
+    private var hosts: [AppTab: NSHostingController<TabHost>] = [:]
+
+    private func host(for tab: AppTab) -> NSHostingController<TabHost> {
+        if let h = hosts[tab] { return h }
+        let h = NSHostingController(rootView: TabHost(tab: tab, app: app))
+        h.sceneBridgingOptions = [.toolbars, .title]
+        // the window takes its content controller's size: give it the current one
+        if let content = window?.contentView { h.view.frame = content.frame }
+        hosts[tab] = h
+        return h
+    }
+
+    /// Throw a tab's kept view away (TabBench's rebuild comparison); never the one in the window.
+    func forget(_ tab: AppTab) {
+        if let h = hosts[tab], window?.contentViewController !== h { hosts[tab] = nil }
+    }
+
+    /// Put a tab's kept view in the window (its toolbar and title come with it).
+    private func show(_ tab: AppTab) {
+        guard let w = window else { return }
+        let h = host(for: tab)
+        guard w.contentViewController !== h else { return }
+        let frame = w.frame
+        if let content = w.contentView { h.view.frame = content.frame }
+        // a kept controller bridges its toolbar and title only when they change: off while away,
+        // on again here, so the window takes this tab's (else it kept the last tab's)
+        (w.contentViewController as? NSHostingController<TabHost>)?.sceneBridgingOptions = []
+        w.contentViewController = h
+        (h as? NSHostingController<TabHost>)?.sceneBridgingOptions = [.toolbars, .title]
+        if w.frame != frame { w.setFrame(frame, display: true) }
+        w.makeFirstResponder(nil)   // keys go to the new tab, not a field of the old one
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -81,6 +114,13 @@ struct AlachAstroMacApp: App {
                 }
             }
     }
+}
+
+/// A tab's root as the hosting controller's (nameable) view type.
+struct TabHost: View {
+    let tab: AppTab
+    let app: AppModel
+    var body: some View { TabRoot(tab: tab).environment(app).frame(minWidth: 900, minHeight: 600) }
 }
 
 /// The app window. For screenshots it can draw as active (key) while another app is in front, so

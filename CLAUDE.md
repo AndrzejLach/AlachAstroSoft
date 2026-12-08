@@ -214,6 +214,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   whole night: `uv run derot night <folder> --preset venus-uvir` (stops with the suggestion table until filters are confirmed);
   in the app: Filters (Measure toolbar / Derotate → Colour), Derotate → Colour (UV + IR), Map → Map of Colour/UV/IR;
   screenshots: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_FILTERS=1` or `DEROT_SNAPSHOT_COLOUR=<png>`
+- Tab-switch timing: `DEROT_TABBENCH=3 [DEROT_TABBENCH_TOOLBAR=1] [DEROT_TABBENCH_REBUILD=1]` on the app binary with a
+  session folder → per-switch ms, first visit vs kept (docs/design/performance.md)
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -678,3 +680,13 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   -2/-3 outer ring], sum 0.8) on every channel, edges replicated; found by a least-squares fit to AS!3's raw/_conv pairs
   (same kernel on Saturn, Uranus, Jupiter nights; AS!3's own raw -> its _conv within 12/65535), not from AS!3's files.
   Replaces the 2026-12-04 FFT response filter. `--conv-blend %` = AS!3's "Blend RAW in" (default 0).
+
+- 2026-12-08: App responsiveness (owner: "slow, long delay between switching tabs"; docs/design/performance.md). A profile of
+  tab switching found ~1.4 s of main-thread work per switch: ~68 % SwiftUI laying out slider tick marks (on macOS 26
+  `Slider(value:in:step:)` draws one mark per step: Derotate's reference slider had 1001, Capture's Gain 601), the rest
+  rebuilding the tab's split view and bridged toolbar. Never give a system Slider a `step:`; use `SteppedSlider` (Shell.swift).
+  Each tab now lives in its own NSHostingController (TabRoot), made on its first visit and kept; a switch swaps the window's
+  content controller; its `sceneBridgingOptions` go off on the tab leaving and on again on the one coming in (a kept
+  controller does not re-send its toolbar and title otherwise). A tab out of the window gets no keys and its `.task`s stop
+  as before. Revisits 150-230 ms (were 1.2-4.3 s, growing with uptime). The service was not the bottleneck (1-90 ms per
+  request, also during a job).
