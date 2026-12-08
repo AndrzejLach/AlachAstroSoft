@@ -110,6 +110,13 @@ def night_cmd(
                 typer.echo(f"    {ev['text']}", err=True)
             elif k == "error":
                 typer.echo(f"    ERROR {ev['text']}", err=True)
+            elif k == "needs-filters":
+                typer.echo(f"\n{ev['text']}")
+                for r in ev["rows"]:
+                    sc = "-" if r["score"] is None else f"{r['score']:.3f}"
+                    typer.echo(
+                        f"    {r['tag']:8s} {sc:>6s}  {r['filter'] or r['suggestion'] or '?'}"
+                    )
             elif k == "note" and ev.get("text") and ev["text"] not in shown_notes:
                 typer.echo(f"    note: {ev['text']}", err=True)
             elif k == "group-done":

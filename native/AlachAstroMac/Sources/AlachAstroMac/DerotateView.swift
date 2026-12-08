@@ -100,6 +100,13 @@ final class DerotateStore {
     var mapCoverage: String?
     var mapOutDir: String?
     var mapStatus = "Unrolls every stack in use into one map of the planet."
+    /// Venus UV + IR night (its root): "Make map" makes the UV, IR and colour maps.
+    var uvirRoot: String?
+    var mapKind = "colour"   // colour | UV | IR (Venus UV + IR maps on the stage and the globe)
+    private var mapKindPreviews: [String: [String: String]] = [:]
+    private var mapKindTifs: [String: String] = [:]
+    /// A colour (UV + IR) picture on the stage.
+    var colourOnStage: String?
     /// Projection shown on the stage (nil: a frame or a derotation result is shown; "globe": 3D).
     var mapOnStage: String?
     var mapTif: String?
@@ -430,13 +437,26 @@ final class DerotateStore {
         let j = JobState(title: "Planet map")
         job = j
         let proj = ["cyl", "north", "south"].filter { mapProj.contains($0) }.joined(separator: ",")
+        var params = base.merging([
+            "system": .string(system), "proj": .string(proj), "res": .number(mapRes),
+            "source": .string(mapSource), "grid": .bool(mapGrid), "balance": .bool(mapBalance)]) { $1 }
+        if let root = uvirRoot {
+            params["folder"] = .string(root)
+            params["uvir"] = .bool(true)
+            params["system"] = .string("")   // Venus' default: the cloud-top system
+        }
         do {
-            try await service.runJob("map", params: base.merging([
-                "system": .string(system), "proj": .string(proj), "res": .number(mapRes),
-                "source": .string(mapSource), "grid": .bool(mapGrid), "balance": .bool(mapBalance)]) { $1 }, into: j)
+            try await service.runJob("map", params: params, into: j)
             if j.finished == "done", let r = j.raw {
                 var prev: [String: String] = [:]
                 if case .object(let o)? = r["previews"] { for (k, v) in o { if let s = v.string { prev[k] = s } } }
+                mapKindPreviews = ["colour": prev]
+                mapKindTifs = [:]
+                for flt in ["UV", "IR"] {
+                    mapKindPreviews[flt] = (r["filter_maps"]?[flt]?.object ?? [:]).compactMapValues(\.string)
+                    if let t = r["filter_tifs"]?[flt]?.string { mapKindTifs[flt] = t }
+                }
+                mapKind = "colour"
                 mapPreviews = prev
                 mapCoverage = r["coverage"]?.string
                 mapOutDir = r["out_dir"]?.string
@@ -450,6 +470,10 @@ final class DerotateStore {
                 let n = Int(r["frames"]?.double ?? 0)
                 let pct = r["covered_pct"]?.double ?? 0
                 mapStatus = "\(n) stacks · system \(r["system"]?.string ?? system) · \(pct.formatted(.number.precision(.fractionLength(0...1)))) % of longitudes seen"
+                if let u = r["uvir"], let both = u["both_seen_pct"]?.double {
+                    mapStatus += " · UV + IR on \(both.formatted(.number.precision(.fractionLength(0...1)))) % of the map"
+                }
+                if mapTif != nil { mapKindTifs["colour"] = mapTif }
                 if let first = ["cyl", "north", "south"].first(where: { prev[$0] != nil }) { showMap(first) }
             } else if j.finished == "error" {
                 mapStatus = "Failed: \(j.text)"
@@ -505,6 +529,7 @@ final class DerotateStore {
         let rep = img.representations.first
         let size = CGSize(width: rep?.pixelsWide ?? Int(img.size.width), height: rep?.pixelsHigh ?? Int(img.size.height))
         mapOnStage = proj
+        colourOnStage = nil
         shownFrame = nil
         limb = nil
         image = img
@@ -512,6 +537,43 @@ final class DerotateStore {
         camera.imageSize = size
         fitRect = CGRect(origin: .zero, size: size)
         camera.show(fitRect)
+    }
+
+    /// Venus: show the colour, UV or IR map (stage and globe).
+    func setMapKind(_ kind: String) {
+        guard let prev = mapKindPreviews[kind], !prev.isEmpty else { return }
+        mapKind = kind
+        mapPreviews = prev
+        mapTif = mapKindTifs[kind]
+        mapShown = mapTif
+        mapHasProcessed = false
+        Task {
+            await refreshMapVersion()
+            if let p = mapOnStage { if p == "globe" { await showGlobe() } else { showMap(p) } }
+        }
+    }
+
+    var hasMapKinds: Bool { (mapKindPreviews["UV"]?.isEmpty == false) || (mapKindPreviews["IR"]?.isEmpty == false) }
+
+    /// A colour (UV + IR) PNG on the stage.
+    func showColour(_ path: String) {
+        guard let img = NSImage(contentsOfFile: path) else { return }
+        globe.spinning = false
+        let rep = img.representations.first
+        let size = CGSize(width: rep?.pixelsWide ?? Int(img.size.width), height: rep?.pixelsHigh ?? Int(img.size.height))
+        mapOnStage = nil
+        colourOnStage = path
+        resultKinds = []
+        shownFrame = nil
+        limb = nil
+        image = img
+        imageSize = size
+        camera.imageSize = size
+        fitRect = CGRect(origin: .zero, size: size)
+        // derotation centres the planet: open on it (the frame around it is mostly sky)
+        let k = 0.45
+        camera.show(CGRect(x: size.width * (1 - k) / 2, y: size.height * (1 - k) / 2,
+                           width: size.width * k, height: size.height * k))
     }
 
     func revealMap() {
@@ -562,8 +624,14 @@ struct DerotateView: View {
                 }
                 .overlay(alignment: .top) { if let e = store.error { ErrorBanner(text: e) { store.error = nil } } }
                 .overlay(alignment: .topLeading) {
-                    if let p = store.mapOnStage {
-                        Text("Map · \(DerotateStore.mapNames[p] ?? p)")
+                    if let c = store.colourOnStage {
+                        Text(c.contains("_preview") ? "Colour · preview" : "Colour · raw")
+                            .font(Theme.brand(12, .medium))
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .glassEffect(.regular, in: .capsule)
+                            .padding(14)
+                    } else if let p = store.mapOnStage {
+                        Text("Map · \(store.uvirRoot != nil && store.hasMapKinds ? store.mapKind + " · " : "")\(DerotateStore.mapNames[p] ?? p)")
                             .font(Theme.brand(12, .medium))
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .glassEffect(.regular, in: .capsule)
@@ -615,6 +683,10 @@ struct DerotateView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button { showOptions.toggle() } label: { Label("Options", systemImage: "sidebar.trailing") }
             }
+        }
+        .task(id: store.folder) {
+            await app.uvir.refresh(store.folder)
+            store.uvirRoot = app.uvir.tagged ? app.uvir.root : nil
         }
         .task {
             // load the previous step's outcome: Measure's folder, again whenever it changed there
@@ -744,6 +816,7 @@ struct DerotateSidebar: View {
                     Button("Reveal in Finder", systemImage: "folder") { store.revealRolling() }
                 }
             }
+            if app.uvir.venus { ColourSection() }
             MapSection()
         }
         .formStyle(.grouped)
@@ -1003,6 +1076,17 @@ struct MapSection: View {
             .buttonStyle(.glass)
             .disabled(store.running)
             .help("One map from several nights: finds your nights, suggests the shortest run that sees every longitude, builds a session folder of links and maps it")
+            if store.uvirRoot != nil {
+                Text("Venus UV + IR: makes the UV map, the IR map and the colour map mixed from them.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if store.hasMapKinds {
+                Picker("Map of", selection: Binding(get: { store.mapKind }, set: { store.setMapKind($0) })) {
+                    Text("Colour").tag("colour"); Text("UV").tag("UV"); Text("IR").tag("IR")
+                }
+                .pickerStyle(.segmented)
+                .help("The colour map (R = IR, G = ½ IR + ½ UV, B = UV, brightness = UV) or one filter's own map")
+            }
             if !store.mapPreviews.isEmpty {
                 Picker("Show", selection: Binding(get: { store.mapOnStage ?? "" }, set: { store.showMap($0) })) {
                     ForEach(["cyl", "north", "south", "rings", "rings_plan"].filter { store.mapPreviews[$0] != nil } + (store.mapTif != nil ? ["globe"] : []), id: \.self) {

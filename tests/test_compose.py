@@ -120,6 +120,8 @@ def test_filter_folders(tmp_path: Path) -> None:
     (raw / "uv").mkdir(parents=True)
     (raw / "ir").mkdir()
     assert cp.filter_dirs(raw / "uv") == (raw / "uv", raw / "ir", raw)
+    assert cp.filter_dirs(raw / "ir") == (raw / "uv", raw / "ir", raw)
+    assert cp.filter_dirs(night / "filters/IR")[2] == night
     with pytest.raises(ValueError, match="derot filters"):
         cp.filter_dirs(raw)
 

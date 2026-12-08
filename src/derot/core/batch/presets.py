@@ -57,6 +57,8 @@ class Preset:
     overwrite: bool = False
     stack: bool = False  # Phase 6: stack the night's SER/AVI captures first (ingest, grade, align)
     stack_keep: str | None = None  # any "12.5%" or a frame count "800"; None = the stack rules
+    uvir: bool = False  # Venus UV + IR: filters -> deghost -> colour -> maps (core/batch/uvir.py)
+    uvir_maps: bool = True  # uvir: also the UV, IR and colour maps
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -105,6 +107,13 @@ BUILTIN: dict[str, Preset] = {
         window_min=20.0,
         description="Captures -> stacks (raw + _conv) -> measure -> one derotated image + preview "
         "per session",
+    ),
+    "venus-uvir": Preset(
+        name="venus-uvir",
+        mode="mid",
+        uvir=True,
+        description="Venus UV + IR: confirmed filters -> IR ghost removed -> colour image at "
+        "mid-session -> UV, IR and colour maps",
     ),
     "stack-only": Preset(
         name="stack-only",

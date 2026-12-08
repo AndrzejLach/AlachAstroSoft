@@ -20,6 +20,7 @@ struct MeasureView: View {
         }
         .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "AlachAstroSoft")
         .navigationSubtitle(store.status)
+        .task(id: store.folder) { await app.uvir.refresh(store.folder) }
         .task {
             // the previous step's outcome: the stacks the Stack tab just made (newest AS_P<pct> / AS_F<n>)
             let s = app.stack
@@ -42,6 +43,14 @@ struct MeasureView: View {
                     .help("Open a night's folder (⌘O)")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
+            if app.uvir.venus {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { Task { await app.uvir.openTable(for: store.folder) } } label: {
+                        Label("Filters", systemImage: "camera.filters")
+                    }
+                    .help("Venus: UV or IR per stack (suggested from the IR ghost), and the ghost removal")
+                }
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Toggle(isOn: $store.showRaw) { Label("Raw", systemImage: "square.on.square") }
                     .disabled(!(store.current?.paired ?? false))
@@ -75,13 +84,15 @@ struct MeasureView: View {
 
 struct FrameList: View {
     @Environment(MeasureStore.self) private var store
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         @Bindable var store = store
         List(selection: $store.selection) {
             Section(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "No session") {
                 ForEach(store.frames) { f in
-                    FrameRowView(frame: f, edited: store.hasDraft(f.id), service: store.service).tag(f.id)
+                    FrameRowView(frame: f, edited: store.hasDraft(f.id), service: store.service,
+                                 filter: app.uvir.filters[f.name]).tag(f.id)
                 }
             }
         }
@@ -103,6 +114,7 @@ struct FrameRowView: View {
     let frame: FrameRow
     var edited = false
     let service: DerotService
+    var filter: String?   // Venus: UV | IR
 
     var body: some View {
         HStack(spacing: 10) {
@@ -115,6 +127,7 @@ struct FrameRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(frame.clock + " UT").font(Theme.brand(13, .medium).monospacedDigit())
+                    if let filter { FilterChip(filter: filter) }
                     if edited {
                         Circle().fill(Theme.run).frame(width: 6, height: 6).help("Unsaved outline edits")
                     }

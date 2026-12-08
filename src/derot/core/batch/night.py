@@ -223,6 +223,18 @@ def process_night(
         report.notes += notes
         for n in notes:
             say(kind="note", text=n)
+    if preset.uvir:
+        from derot.core.batch.uvir import run_uvir_night
+
+        entries, notes, errors = run_uvir_night(groups, preset, say, cancel)
+        report.groups += entries
+        report.notes += notes
+        report.errors += errors
+        report.cancelled = bool(cancel and cancel.is_set())
+        report.finished = datetime.now(UTC).isoformat(timespec="seconds")
+        _write_report(report)
+        say(kind="done", report=report.__dict__ | {"night": str(report.night)})
+        return report
     say(
         kind="plan",
         groups=[
