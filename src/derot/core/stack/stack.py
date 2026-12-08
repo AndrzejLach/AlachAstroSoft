@@ -67,6 +67,9 @@ class StackOptions:
     align_rgb: bool = True
     normalize: float = 0.70  # planet 99.9th percentile -> this fraction of full scale
     conv: bool = True  # write the sharpened twin
+    conv_blend: float = (
+        0.0  # share of the raw stack mixed into the _conv twin (AS!3's "Blend RAW in")
+    )
     # frame weight = (local sharpness) ** power; 0 = equal weights. On Saturn 2026-11-27 2008_6
     # power 1 gave the sharpest stack with the least noise (2 concentrated the weight on fewer
     # frames: 35 % more sky noise; 0 slightly softer)
@@ -464,7 +467,7 @@ def stack_capture(
     conv_path = None
     if o.conv:
         conv_path = raw_path.with_name(raw_path.stem + "_conv.tif")
-        tifffile.imwrite(conv_path, conv_sharpen(raw16), photometric=photometric)
+        tifffile.imwrite(conv_path, conv_sharpen(raw16, o.conv_blend), photometric=photometric)
     seconds = _time.perf_counter() - t0
     log = StackLog(
         str(ingested.path), str(raw_path), str(conv_path) if conv_path else None, sorted(keep),
@@ -482,36 +485,38 @@ def _ut_stamp(isot: str) -> str:
     return f"{t:%Y-%m-%d-%H%M}_{int(t.second // 6)}"
 
 
-# _conv response: gain per spatial frequency (cycles/px) applied to the brightness. Measured as
-# the ratio of AS!3 3.1.4's _conv to its raw stack (radially averaged spectra, Saturn 2026-12-03,
-# 3 pairs, AP 32-37); only the output response is matched, AS!3's algorithm is unpublished and
-# not copied. The DC gain 0.82 gives AS!3's levels (its _conv: ~0.84 of the raw's highlights).
-CONV_RESPONSE: tuple[tuple[float, float], ...] = (
-    (0.0, 0.82), (0.015, 0.84), (0.025, 1.09), (0.037, 1.27), (0.052, 1.97), (0.07, 2.67),
-    (0.09, 4.16), (0.115, 6.26), (0.145, 8.53), (0.18, 11.03), (0.225, 13.41), (0.285, 14.45),
-    (0.36, 13.4), (0.45, 11.05), (0.75, 11.0),
-)  # fmt: skip
+# _conv kernel: AS!3's "Sharpened" output is one fixed 5x5 convolution of each channel of the
+# raw stack (the CloudyNights description: a 5x5 matrix in its sharpened_filter.acf). Found by a
+# least-squares fit of AS!3 3.1.4 _conv to raw pairs, not by reading AS!3: Saturn 2026-11-27 (3),
+# Uranus 2026-11-08, Jupiter 2026-01-17 (2) gave the same kernel to 0.005 (residual 0.05 % of
+# the signal, the rounding of AS!3's saved raw stack); edges replicated; sum 0.8, so the _conv
+# levels are 0.8 x the raw's. Applied to AS!3's own raw stacks it reproduces its _conv to
+# <= 12 of 65535 levels. AS!3's "Blend RAW in for %" mixes the raw back in (``blend``).
+CONV_KERNEL: NDArray[np.float32] = (
+    np.array(
+        [
+            [-2, -3, -3, -3, -2],
+            [-3, -1, -2, -1, -3],
+            [-3, -2, 60, -2, -3],
+            [-3, -1, -2, -1, -3],
+            [-2, -3, -3, -3, -2],
+        ],
+        np.float32,
+    )
+    / 5.0
+)
 
 
-def conv_sharpen(
-    raw16: NDArray[np.uint16], response: tuple[tuple[float, float], ...] = CONV_RESPONSE
-) -> NDArray[np.uint16]:
-    """The sharpened twin (``_conv``) for the quick preview: the raw stack's brightness filtered
-    with ``CONV_RESPONSE`` (an FFT filter, reflect-padded), colour kept but scaled by the DC gain.
-    On Saturn 2026-12-03 it scores 1.10-1.20x AS!3's _conv on the app's sharpness metric, with
-    AS!3's levels (x0.86 vs x0.84). Our stacks are measured on the raw twin, so this filter's
-    ringing near the limb never reaches a measurement. Before 2026-12-04 it was a gentle wavelet
-    sharpening (about 1/3 of AS!3's high-frequency gain, levels x1.26): blurry and too bright."""
-    img = raw16.astype(np.float32) / 65535.0
-    y = luminance(img) if img.ndim == 3 else img
-    pad = 32
-    yp = cv2.copyMakeBorder(y, pad, pad, pad, pad, cv2.BORDER_REFLECT)
-    h, w = yp.shape
-    f = np.hypot(*np.meshgrid(np.fft.rfftfreq(w), np.fft.fftfreq(h)))
-    fs, gs = zip(*response, strict=True)
-    gain = np.interp(f, fs, gs).astype(np.float32)
-    yf = np.fft.irfft2(np.fft.rfft2(yp) * gain, s=(h, w))[pad : h - pad, pad : w - pad]
-    dc = float(response[0][1])
-    detail = (yf - dc * y).astype(np.float32)
-    out = img * dc + (detail[..., None] if img.ndim == 3 else detail)
-    return np.asarray(np.clip(out * 65535.0, 0, 65535), dtype=np.uint16)
+def conv_sharpen(raw16: NDArray[np.uint16], blend: float = 0.0) -> NDArray[np.uint16]:
+    """The sharpened twin (``_conv``), AS!3's way: every channel of the raw stack convolved with
+    ``CONV_KERNEL`` (edges replicated), clipped; ``blend`` = share of the raw stack mixed back in
+    (0-1, AS!3's "Blend RAW in for %"). Our stacks are measured on the raw twin, so the kernel's
+    ringing near the limb never reaches a measurement. History: 2026-12-04 an FFT filter with
+    AS!3's measured gain per frequency (1.10-1.20x sharper than AS!3, levels x0.82 on the
+    brightness only); before that a gentle wavelet sharpening (blurry, levels x1.26)."""
+    img = raw16.astype(np.float32)
+    out = cv2.filter2D(img, -1, CONV_KERNEL, borderType=cv2.BORDER_REPLICATE)
+    if blend:
+        b = float(np.clip(blend, 0.0, 1.0))
+        out = (1.0 - b) * out + b * img
+    return np.asarray(np.clip(np.rint(out), 0, 65535), dtype=np.uint16)

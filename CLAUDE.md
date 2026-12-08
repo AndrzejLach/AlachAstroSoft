@@ -146,7 +146,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   → `<capture folder>/stacks/ingest/<capture>.ingest.json` (+ cropped SER with timestamps); `derot info` reads AVI too
 - Phase 6 grading (AS!3 analysis): `uv run derot grade <captures|folders> [--keep 25%|12.5%|800] [--noise-robust 6] [--out DIR]` → `<capture>.grade.json`;
   keep rules in recommend_rules.yaml `stack:` (`keep_pct` any %, or a fixed `keep_frames`)
-- Phase 6 stacking (PIPP + AS!3 replacement): `uv run derot stack <captures|folders> [--keep 25%|12.5%|N] [--ap-size N] [--drizzle 1.5] [--no-conv] [--workers 4]`
+- Phase 6 stacking (PIPP + AS!3 replacement): `uv run derot stack <captures|folders> [--keep 25%|12.5%|N] [--ap-size N] [--drizzle 1.5] [--no-conv] [--conv-blend 0-100] [--workers 4]`
   → `<capture folder>/stacks/AS_P<pct>/` (or `AS_F<n>/` for a frame count) `<mid UT>-<Planet>_lapl<k>_ap<n>[_conv].tif` + `.stack.json`;
   frame work on threads (`DEROT_THREADS`, default all cores, shared between `--workers`);
   whole night from captures: `uv run derot night <folder> --preset stack-and-derotate` (or `stack-only`);
@@ -495,7 +495,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   fringes in our stacks; AS!3's were aligned to 0.2 px); now 0.04-0.08 px. Sidecars measured before keep their old
   `fit.rgb_shift` until the night is measured again. On that night 24 px APs (set by hand) cost ~12 % sharpness: use Auto.
 - 2026-12-04: `_conv` (stack.conv_sharpen) = FFT filter on the brightness with AS!3 3.1.4's measured _conv/raw gain per
-  frequency (`CONV_RESPONSE`, DC 0.82 for its levels), not the gentle wavelets (blurry, levels x1.26 next to AS!3).
+  frequency (`CONV_RESPONSE`, DC 0.82 for its levels), not the gentle wavelets (blurry, levels x1.26 next to AS!3); superseded 2026-12-08.
   Saturn 2026-12-03: sharpness 1.10-1.20x AS!3's _conv; sky noise 1.6x (glow from bad global shifts, fixed below).
 - 2026-12-04: Stack global alignment (and the reference) by brightness centroid above 30 % of the planet, not phase
   correlation: on soft Saturn frames phase correlation threw 10 %+ of frames 10-4000 px off, which doubled the glow
@@ -657,3 +657,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   wider halo turned it orange); blurring UV to IR's sharpness was tried and dropped (the difference is in the wings).
   Folders split by `derot filters --write` and `deghost/` now carry the parent's whole derot.toml minus `[filters]`
   (a file with only `[pairing]` hid planet, orientation and site, since the nearest derot.toml wins).
+
+- 2026-12-08: `_conv` (stack.conv_sharpen) = AS!3's fixed 5x5 kernel (`CONV_KERNEL`, 1/5 x [60 centre, -1/-2 inner ring,
+  -2/-3 outer ring], sum 0.8) on every channel, edges replicated; found by a least-squares fit to AS!3's raw/_conv pairs
+  (same kernel on Saturn, Uranus, Jupiter nights; AS!3's own raw -> its _conv within 12/65535), not from AS!3's files.
+  Replaces the 2026-12-04 FFT response filter. `--conv-blend %` = AS!3's "Blend RAW in" (default 0).

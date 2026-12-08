@@ -175,6 +175,12 @@ def stack_cmd(
     conv: Annotated[
         bool, typer.Option("--conv/--no-conv", help="Also write the _conv twin")
     ] = True,
+    conv_blend: Annotated[
+        float,
+        typer.Option(
+            min=0, max=100, help="Raw stack blended into the _conv twin, % (AS!3's Blend RAW in)"
+        ),
+    ] = 0.0,
     crop: Annotated[int | None, typer.Option(help="Crop side in px (default auto)")] = None,
     out: Annotated[
         Path | None, typer.Option(help="Stacks folder (default: <capture folder>/stacks)")
@@ -206,7 +212,7 @@ def stack_cmd(
             out,
             IngestOptions(crop=crop),
             GradeOptions(keep_pct=pct, keep_frames=frames),
-            StackOptions(ap_size=ap_size, drizzle=drizzle, conv=conv),
+            StackOptions(ap_size=ap_size, drizzle=drizzle, conv=conv, conv_blend=conv_blend / 100),
         )
         for c in caps
     ]

@@ -103,26 +103,38 @@ def test_measure_setting_default_and_raw(tmp_path: Path) -> None:
     assert pr.measure_path == a and pr.twin == b
 
 
-def test_conv_sharpen_follows_the_response_and_levels() -> None:
-    """_conv = the raw stack's brightness filtered with CONV_RESPONSE (AS!3's measured gain per
-    frequency and levels); colour ratios kept."""
-    from derot.core.stack.stack import CONV_RESPONSE, conv_sharpen
+AS3_PAIR = (
+    Path(__file__).parent.parent
+    / "testdata/saturn/2026-11-27/references/as3/AS_P25/2026-11-27-1958_2-Saturn_lapl6_ap32.tif"
+)
 
-    rng = np.random.default_rng(3)
-    n = 256
-    base = 0.4 + 0.005 * rng.standard_normal((n, n))  # no clipping after x14
-    raw = np.clip(np.stack([base * 0.9, base, base * 0.7], -1) * 65535, 0, 65535).astype(np.uint16)
-    out = conv_sharpen(raw).astype(np.float64)
-    r = raw.astype(np.float64)
-    assert out.mean() / r.mean() == pytest.approx(CONV_RESPONSE[0][1], abs=0.01)  # levels
-    # gain at a band: ratio of spectra of the green channel (the detail is added to every channel)
-    f = np.hypot(*np.meshgrid(np.fft.fftfreq(n), np.fft.fftfreq(n)))
-    po, pr = (
-        np.abs(np.fft.fft2(out[..., 1] - out[..., 1].mean())),
-        np.abs(np.fft.fft2(r[..., 1] - r[..., 1].mean())),
-    )
-    for lo, hi in ((0.03, 0.045), (0.13, 0.16), (0.26, 0.31)):
-        sel = (f >= lo) & (f < hi)
-        want = np.interp((lo + hi) / 2, *zip(*CONV_RESPONSE, strict=True))
-        assert np.median(po[sel] / pr[sel]) == pytest.approx(want, rel=0.15), (lo, hi)
-    assert out[..., 0].mean() / out[..., 1].mean() == pytest.approx(0.9, abs=0.02)
+
+def test_conv_sharpen_is_as3s_kernel() -> None:
+    """_conv = every channel convolved with AS!3's fixed 5x5 kernel (edges replicated): levels
+    x0.8, a point becomes the kernel, ``blend`` mixes the raw back in."""
+    from derot.core.stack.stack import CONV_KERNEL, conv_sharpen
+
+    assert float(CONV_KERNEL.sum()) == pytest.approx(0.8)
+    flat = np.full((32, 32, 3), 30000, np.uint16)
+    assert (conv_sharpen(flat) == 24000).all()  # edges replicated: no border change
+    pt = np.full((21, 21), 2000, np.uint16)
+    pt[10, 10] = 3000
+    out = conv_sharpen(pt).astype(np.float64)
+    assert np.allclose(out[8:13, 8:13] - 1600, 1000 * CONV_KERNEL, atol=0.5)
+    assert out[0, 0] == 1600
+    half = conv_sharpen(pt, blend=0.5).astype(np.float64)
+    assert half[10, 10] == pytest.approx(0.5 * out[10, 10] + 0.5 * 3000, abs=1)
+    assert conv_sharpen(np.full((8, 8), 65000, np.uint16)).max() <= 65535
+
+
+@pytest.mark.skipif(not AS3_PAIR.exists(), reason="AS!3 reference stacks not linked")
+def test_conv_sharpen_reproduces_as3() -> None:
+    """On AS!3's own raw stack our _conv equals AS!3's to its rounding (<= 12 of 65535)."""
+    import tifffile
+
+    from derot.core.stack.stack import conv_sharpen
+
+    raw = tifffile.imread(AS3_PAIR)
+    want = tifffile.imread(AS3_PAIR.with_name(AS3_PAIR.stem + "_conv.tif")).astype(np.int32)
+    diff = np.abs(conv_sharpen(raw).astype(np.int32) - want)
+    assert diff.max() <= 12 and np.mean(diff == 0) > 0.6
