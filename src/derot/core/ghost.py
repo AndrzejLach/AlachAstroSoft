@@ -531,17 +531,11 @@ def deghost_folder(
             res.fits[f.name] = fit
             if tf is not None:
                 res.templates[f.name] = tf.name
-    pairing = {}
-    cfg = uv_folder / "derot.toml"
-    if cfg.exists():
-        import tomllib
+    from derot.core.filters import inherited_config
 
-        try:
-            pairing = tomllib.loads(cfg.read_text()).get("pairing", {})
-        except (tomllib.TOMLDecodeError, OSError):
-            pairing = {}
-    if pairing:
-        (dest / "derot.toml").write_text(_dump_toml({"pairing": pairing}))
+    settings = inherited_config(uv_folder)
+    if settings:
+        (dest / "derot.toml").write_text(_dump_toml(settings))
     log = {
         "version": DEGHOST_VERSION,
         "source": str(uv_folder),

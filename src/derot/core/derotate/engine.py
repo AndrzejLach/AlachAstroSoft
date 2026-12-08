@@ -70,6 +70,9 @@ class Frame:
 class DerotateOptions:
     view: str = "corrected"  # corrected: unmirrored, planet axis up | captured: as the reference
     size: tuple[int, int] | None = None  # output (width, height); None: reference size
+    # image scale of the output (px per arcsec); None: the reference frame's. Set to share one
+    # output frame between filter sets (UV and IR derotated onto the same disc)
+    scale_px_per_arcsec: float | None = None
     system: LongitudeSystem | None = None
     feather: tuple[float, float] = (0.12, 0.40)  # mu range over which a source fades in
     limb_blend: tuple[float, float] = (0.04, 0.18)  # mu range where the globe meets the ref frame
@@ -136,7 +139,9 @@ def output_measurement(
     else:  # unmirrored, the planet's north pole straight up (WinJUPOS-style output)
         mirrored, rotation = False, -g.pole_pa_deg
         cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
-    scale = ref.eq_radius_px / (ref.ephemeris.get("eq_diameter_arcsec", g.eq_diameter_arcsec) / 2)
+    scale = opts.scale_px_per_arcsec or ref.eq_radius_px / (
+        ref.ephemeris.get("eq_diameter_arcsec", g.eq_diameter_arcsec) / 2
+    )
     return Measurement(
         target=ref.target,
         time=epoch,

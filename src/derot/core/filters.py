@@ -323,22 +323,31 @@ def save_config(folder: Path, assign: dict[str, str | None]) -> Path:
     return f
 
 
+def inherited_config(folder: Path) -> dict[str, Any]:
+    """The folder's derot.toml without ``[filters]``: what a folder made from it (filters/<TAG>,
+    deghost/) must carry, since the nearest derot.toml wins and a file with only ``[pairing]``
+    hid the session's planet, orientation and site."""
+    cfg = folder / "derot.toml"
+    if not cfg.exists():
+        return {}
+    try:
+        data = tomllib.loads(cfg.read_text())
+    except (tomllib.TOMLDecodeError, OSError):
+        return {}
+    data.pop("filters", None)
+    return data
+
+
 def split_folder(
     folder: Path, rows: list[StackFilter], assign: dict[str, str | None]
 ) -> dict[str, Path]:
     """``<folder>/filters/<TAG>/``: links to each filter's stacks (raw + sharpened twin), copies
-    of their measurement sidecars, the folder's ``[pairing]`` settings. Links and copies made
-    before are refreshed; nothing else in those folders is touched."""
+    of their measurement sidecars, the folder's derot.toml without ``[filters]``. Links and
+    copies made before are refreshed; nothing else in those folders is touched."""
     from derot.core.derotate.session import _dump_toml
     from derot.core.measure.model import sidecar_path
 
-    pairing: dict[str, Any] = {}
-    cfg = folder / "derot.toml"
-    if cfg.exists():
-        try:
-            pairing = tomllib.loads(cfg.read_text()).get("pairing", {})
-        except (tomllib.TOMLDecodeError, OSError):
-            pairing = {}
+    settings = inherited_config(folder)
     out: dict[str, Path] = {}
     wanted = {flt for flt in assign.values() if flt}
     for flt in sorted(wanted):
@@ -364,8 +373,8 @@ def split_folder(
                 sc = sidecar_path(f)
                 if sc.exists():
                     shutil.copy2(sc, meas / sc.name)
-        if pairing:
-            (dest / "derot.toml").write_text(_dump_toml({"pairing": pairing}))
+        if settings:
+            (dest / "derot.toml").write_text(_dump_toml(settings))
         out[flt] = dest
     return out
 

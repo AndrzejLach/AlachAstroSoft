@@ -1,4 +1,4 @@
-# Venus UV + IR, V1: filter tags and IR ghost removal (2026-12-07)
+# Venus UV + IR: filter tags, IR ghost removal (V1) and the colour mix (V2), 2026-12-07
 
 Design: docs/design/venus-uvir.md. Data: the owner's 2026 Venus nights (ASI462MC, AS!3 stacks,
 240 x 240 px, UV and IR captures alternated through the evening). Every check below ran on
@@ -74,7 +74,34 @@ Time: about 1-2 s per stack (shape groups, 6 cross-fits, one fit per IR-group st
 
 ## Tests
 
-tests/test_venus_uvir.py: ghost recovery (beside and overlapping), no ghost left alone, the
+tests/test_compose.py: levels, the limb nudge, the mix formula, luminance = UV, grey glow, a
+nudge > 1 px refused, folder layouts, the newest processed version, the shared moment, the
+split folders' settings. tests/test_venus_uvir.py: ghost recovery (beside and overlapping), no ghost left alone, the
 self-template fall-back, hot pixels on the frame edge, integer types kept, filter names, tag
 sources and precedence, the suggestion on a synthetic mixed night, the split folder and night
 discovery, deghost with an IR sibling (refused fits linked unchanged), an untagged folder refused.
+
+## V2: colour from UV + IR
+
+`derot compose out/compare/venus-uvir/0509-night` (10 deghosted UV stacks 18:45-19:22, 19 IR
+stacks 17:49-19:10, 11 IR selected): measures what has no measurement, derotates both to
+18:57:42 UT (the middle of the span both cover) in one frame, mixes. 12 s in all.
+
+| check | result |
+|---|---|
+| IR onto UV after derotation (limb phase correlation) | 0.15 px raw, 0.19 px `_conv`: the shared frame alone lines them up |
+| UV / IR disc correlation | 0.987 raw, 0.98 `_conv` |
+| processed versions | `_derot_preview_proc.tif` of both taken when present |
+| synthetic: nudge | 0.6 px found within 0.1 px; 3 px refused |
+| synthetic: mix | R, G, B exactly IR, g IR + (1 - g) UV, UV; luminance = UV within 1e-5 |
+
+The glow beyond the limb: IR's halo is wider (0.16 vs 0.10 of the disc white at 1.1 R), so the
+plain mix (and the Photoshop layers) give an orange rim on the dark side and a blue one on the
+bright limb. The blue sits on the disc (UV's limb is sharper and brighter than IR's in these
+stacks) and is left as it is; the orange glow is off the planet and fades to grey from the limb
+to 1.15 R. Matching the two filters' sharpness by blurring
+UV was tried and dropped: the fitted blur ran to its limit (the difference is in the wings),
+and the edge widths moved by < 0.4 px for 3 px of blur.
+
+![2026-05-09 18:57 UT: UV, IR, the plain mix (UV 50 % over IR), brightness = UV, and the default
+with the glow in grey; raw (top) and _conv (bottom)](img/venus-uvir-compose.png)

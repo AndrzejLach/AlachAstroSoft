@@ -36,6 +36,7 @@ class Preset:
         "logs",
         "derot-night",
         "measurements",
+        "compose",
     )
     workers: int | None = None  # None: all cores but one
     postprocess: str | None = None  # recipe for the derotated images (e.g. "auto"); None: off

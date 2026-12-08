@@ -17,7 +17,7 @@ from derot.core.io.images import FITS_SUFFIXES, IMAGE_SUFFIXES, PNG_SUFFIXES
 
 DEFAULT_SUFFIX = "_conv"
 # our own outputs are never stacks to pair
-DERIVED_MARKERS = ("_derot", "_proc", "_map_", "_globe")
+DERIVED_MARKERS = ("_derot", "_proc", "_map_", "_globe", "_UVIR")
 
 
 @dataclass
@@ -120,7 +120,7 @@ def conv_suffix(folder: Path | None, override: str | None = None) -> str:
 # folders that hold our own outputs, never raw stacks
 _NOT_TWIN_DIRS = {
     "derotated", "processed", "animation", "derot-night", "logs", "measurements", "filters",
-    "deghost",
+    "deghost", "compose",
 }  # fmt: skip
 # words that tell a raw-stack folder from a sharpened-stack folder (saturnRaw / saturnConv)
 _TWIN_WORDS = re.compile(
