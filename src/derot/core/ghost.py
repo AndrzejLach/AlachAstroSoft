@@ -251,11 +251,11 @@ def _fit_with_ir(
     # ghost over-subtracted a crescent beside the limb (2026-06-19). Telling UV from IR
     # (``outside_only=False``) keeps the planet at a lower weight: a ghost lying on the disc
     # is evidence there, not a removal to get right
-    if outside_only:
+    beside = weight.copy()
+    weight[inner] = 0.3
+    if outside_only:  # the planet copy is placed with the whole image, then held
         planet = cv2.GaussianBlur(main, (0, 0), FIT_OUTSIDE)
-        weight[planet > PLANET_EDGE * float(planet.max())] = 0.0
-    else:
-        weight[inner] = 0.3
+        beside[planet > PLANET_EDGE * float(planet.max())] = 0.0
     sw = np.sqrt(weight)
 
     def parts(q: NDArray[np.float64]) -> tuple[F32, F32]:
@@ -268,6 +268,9 @@ def _fit_with_ir(
         m0, m1 = parts(q)
         return np.asarray(((an - m0 - m1 - q[8]) * sw).ravel(), np.float64)
 
+    xs = np.array([1, 1, 0.05, 0.5, 1, 1, 0.02, 0.5, 0.01, 0.02, 1.0])
+    ds = np.array([1e-3, 1e-3, 1e-3, 1e-2, 1e-3, 1e-3, 1e-3, 1e-2, 1e-3, 1e-3, 1e-2])
+
     lim = 6.0 * d.r
     q = np.array([p0[0], p0[1], max(a0, 0.1), 1.0, d0[0], d0[1], float(np.clip(a1, 0.01, 1.0)),
                   1.5, 0.0, 0.02, 0.4 * d.r])  # fmt: skip
@@ -277,11 +280,28 @@ def _fit_with_ir(
     span = hi - lo
     q = np.clip(q, lo + 1e-6 * span, hi - 1e-6 * span)  # first guesses may lie outside
     sol = optimize.least_squares(
-        resid, q, bounds=(lo, hi),
-        x_scale=[1, 1, 0.05, 0.5, 1, 1, 0.02, 0.5, 0.01, 0.02, 1.0],
-        diff_step=[1e-3, 1e-3, 1e-3, 1e-2, 1e-3, 1e-3, 1e-3, 1e-2, 1e-3, 1e-3, 1e-2], max_nfev=300,
+        resid, q, bounds=(lo, hi), x_scale=xs, diff_step=ds, max_nfev=300
     )  # fmt: skip
     q = sol.x
+    if outside_only:
+        # then everything again beside the planet only, from there, but the halo's width
+        # held: a halo of strength 0 has any width, and the fit wandered to its limit. The
+        # planet copy stays free: soft (raw) stacks need its blur to fit the limb's tail
+        free = np.arange(0, 10)
+        sw = np.sqrt(beside)
+        q = np.clip(q, lo + 1e-6 * span, hi - 1e-6 * span)
+
+        def resid2(v: NDArray[np.float64]) -> NDArray[np.float64]:
+            qq = q.copy()
+            qq[free] = v
+            return resid(qq)
+
+        sol = optimize.least_squares(
+            resid2, q[free], bounds=(lo[free], hi[free]), x_scale=xs[free], diff_step=ds[free],
+            max_nfev=100,
+        )  # fmt: skip
+        q[free] = sol.x
+        weight = beside
     m0, m1 = parts(q)
     fit.dx, fit.dy = float(q[4]), float(q[5])
     # ghost relative to the planet; the planet's scale comes from inside the disc, since the

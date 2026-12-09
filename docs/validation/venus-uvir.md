@@ -71,6 +71,14 @@ The filter suggestion keeps the earlier fit (disc weighted 0.3): fitted beside t
 the five early UV stacks of 2026-04-19 (17:51-18:07, ghost lying on the disc) were suggested IR.
 With the split, the ten nights are again 209/209 right.
 
+Speed: fitted beside the planet only from the start, ghosts lying on a small disc ran to the
+300-evaluation limit (~30 s a stack; the CI test of a deghosted folder took 162 s instead of 15 s).
+The fit now runs twice: once over the whole image (disc weighted 0.3) to place everything, then
+beside the planet only from there, with the halo's width held (a halo of strength 0 has any width,
+so the fit wandered along it). Holding the planet copy as well was tried and dropped: on soft raw
+stacks its blur must still fit the limb's tail, else the ghost grew to fill it. 2-3 s a stack again;
+the nights' results are unchanged (light left 0.002-0.006 raw, 0.014-0.031 `_conv`).
+
 ## Filter suggestion
 
 Ground truth: the stacks the owner sorted by hand into UV and IR folders on ten nights (209
