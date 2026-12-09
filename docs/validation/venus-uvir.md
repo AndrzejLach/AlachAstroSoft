@@ -79,6 +79,16 @@ so the fit wandered along it). Holding the planet copy as well was tried and dro
 stacks its blur must still fit the limb's tail, else the ghost grew to fill it. 2-3 s a stack again;
 the nights' results are unchanged (light left 0.002-0.006 raw, 0.014-0.031 `_conv`).
 
+Tried and dropped (2026-12-09): remaking the cleaned `_conv` twin from the cleaned raw stack.
+The owner's `_conv` stacks are AS!3's 5x5 kernel on the raw stack (within 13/65535 on 2026-06-19
+and 2026-05-09), so the kernel on the cleaned raw stack seemed the way round the sky clipped at 0.
+It made the colour image worse on 2026-06-19 (a grey glow and a dark arc beside the limb on the
+ghost side) and changed nothing visible on 2026-05-09: the raw fit leaves a tiny error along the
+ghost's edge, and the kernel amplifies it ~12x, while a fit on the `_conv` stack itself takes
+that sharpened edge in. The 0.03 left on `_conv`-only stacks is mostly clipped sky noise in the
+measure, not a visible ghost (clean at a 6x stretch). Pictures:
+`out/compare/venus-uvir/conv-remade.png`, `conv-remade-colour.png`.
+
 ## Filter suggestion
 
 Ground truth: the stacks the owner sorted by hand into UV and IR folders on ten nights (209
