@@ -692,3 +692,6 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   controller does not re-send its toolbar and title otherwise). A tab out of the window gets no keys and its `.task`s stop
   as before. Revisits 150-230 ms (were 1.2-4.3 s, growing with uptime). The service was not the bottleneck (1-90 ms per
   request, also during a job).
+- 2026-12-09: Tab loads run once (performance plan step 3): a kept tab's `.task`s still run whenever it comes back, so every
+  load checks first (Venus status once per folder, Collimate on an equipment revision, ADC prediction per target/setup or
+  5 min, map version after a Process save, Process's derotated/ once per folder). Revisits send no requests.

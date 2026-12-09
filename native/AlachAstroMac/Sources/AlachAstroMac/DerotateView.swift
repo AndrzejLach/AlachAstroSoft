@@ -488,6 +488,15 @@ final class DerotateStore {
     }
 
     /// Original or processed map: its PNGs on the stage, and the globe from the same map.
+    /// The Process tab's save count the map version was last read for.
+    @ObservationIgnored private var mapVersionGen: Int?
+
+    func refreshMapVersion(processGen: Int) async {
+        guard processGen != mapVersionGen else { return }
+        mapVersionGen = processGen
+        await refreshMapVersion()
+    }
+
     func refreshMapVersion() async {
         guard let tif = mapTif else { return }
         guard let v: MapVersions = try? await service.postJSON(
@@ -685,7 +694,7 @@ struct DerotateView: View {
             }
         }
         .task(id: store.folder) {
-            await app.uvir.refresh(store.folder)
+            await app.uvir.refreshIfNeeded(store.folder)
             store.uvirRoot = app.uvir.tagged ? app.uvir.root : nil
         }
         .task {
@@ -1124,7 +1133,8 @@ struct MapSection: View {
             }
             Text(store.mapStatus).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
         }
-        .task { await store.refreshMapVersion() }   // a map processed in the Process tab meanwhile
+        // a map processed in the Process tab meanwhile (only then: the tab is kept between switches)
+        .task(id: app.process.savedGen) { await store.refreshMapVersion(processGen: app.process.savedGen) }
         .sheet(isPresented: $store.showCombine) { CombineSheet().environment(store) }
         if store.mapTif != nil { GlobeSection() }
     }

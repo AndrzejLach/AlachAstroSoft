@@ -62,12 +62,24 @@ final class UvirStore {
     var running: Bool { job?.running ?? false }
     var tagged: Bool { layout == "tagged" }
 
+    /// The folder the status was last read for (nil: not read, or the read failed).
+    @ObservationIgnored private var loadedFor: String?
+
+    /// A tab shown (again): read the status only for a new folder. This store's own jobs and the
+    /// filter sheet call `refresh`, which always reads (docs/design/performance.md, step 3).
+    func refreshIfNeeded(_ path: String?) async {
+        if path == loadedFor && (path != nil || folder == nil) { return }
+        await refresh(path)
+    }
+
     func refresh(_ path: String?) async {
         folder = path
+        loadedFor = nil
         guard let path else { reset(); return }
         guard let s: JSONValue = try? await service.postJSON("api/uvir/status", ["folder": .string(path)], snake: false) else {
             reset(); return
         }
+        loadedFor = path
         venus = s["venus"]?.bool ?? false
         layout = s["layout"]?.string ?? "none"
         root = s["root"]?.string

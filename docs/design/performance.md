@@ -116,12 +116,23 @@ Before, switches got slower the longer the app ran (later visits 1.2–4.3 s), w
   the tab being visible, not from `onAppear` / `.task`.
 - Check: switching back to a visited tab < 100 ms; self-test and TabTests pass; toolbar snapshots match.
 
-### Step 3 — Load once, refresh when something changed
-- Move the `.task` loads into the stores with "already loaded for this folder" checks (presets, planets,
-  ephemeris defaults, process meta once; uvir status once per folder, and again only after a job or the
-  filters sheet changes it).
-- The hand-over from the previous step (`outcomeGen`) stays, but runs from `AppModel.select` instead of
-  view tasks.
+### Step 3 — Load once, refresh when something changed (done 2026-12-09)
+A kept tab's `.task`s still run each time it comes back into the window, so each load now checks
+whether anything changed first:
+- Venus UV/IR status (Measure, Derotate): `UvirStore.refreshIfNeeded` reads once per folder; the store's own
+  jobs and the Filters sheet call `refresh`, which always reads.
+- Collimate: the setup is checked again only when the equipment revision changed.
+- ADC prediction: again for another target or setup, or after 5 minutes (the planet moves).
+- Derotate map version: read again only after the Process tab saved something (`ProcessStore.savedGen`,
+  bumped by Save image and Apply to folder).
+- Process: the Derotate folder's `derotated/` is opened on its own once per folder (a folder without
+  images was listed again on every visit).
+- Already once: Ephemeris defaults, Night presets, Process meta, Capture planets (5 min). The hand-over
+  from the previous step (`outcomeGen`) stays in the views: it is a local check with no request.
+
+Saturn 2026-11-08, `DEROT_TABBENCH=3`: requests after the first round 0 (were ~8 per round: Venus status
+x2, collimate profile, ADC prediction, process files + animation, ...). Switch times unchanged (~150–250 ms,
+mostly the toolbar re-bridging); what goes away is the tab changing again after it appears.
 
 ### Step 4 — Capture polling
 - Set `stats` / `image` only when the frame number changed; give the HUD its own small observable so

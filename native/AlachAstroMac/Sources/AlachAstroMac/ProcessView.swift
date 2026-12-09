@@ -335,8 +335,15 @@ final class ProcessStore {
         do {
             let s: S = try await service.postJSON("api/process/save", ["path": .string(p), "recipe": recipe], snake: false)
             status = s.status
+            savedGen += 1
         } catch { self.error = error.localizedDescription }
     }
+
+    /// Bumped whenever this tab writes processed images (Save image, Apply to folder): the
+    /// Derotate tab's map then looks for a processed version again.
+    var savedGen = 0
+    /// The Derotate folder's derotated/ last opened on its own (tried once per folder).
+    @ObservationIgnored var triedFolder: String?
 
     func applyToFolder() async {
         guard let f = folder ?? path.map({ URL(fileURLWithPath: $0).deletingLastPathComponent().path }), job?.running != true else { return }
@@ -345,6 +352,7 @@ final class ProcessStore {
         do {
             try await service.runJob("process-folder", params: ["folder": .string(f), "recipe": recipe], into: j)
             status = j.raw?["status"]?.string ?? j.text
+            if j.finished == "done" { savedGen += 1 }
             await refreshAnimation()
             try? await Task.sleep(for: .seconds(2))
             if job === j { job = nil }
@@ -512,7 +520,9 @@ struct ProcessView: View {
             if let f = d.outcomeFolder, d.outcomeGen != store.handedGen {
                 store.handedGen = d.outcomeGen
                 await store.openFolder(f, select: d.outcomeImage)
-            } else if store.path == nil, let d = app.derotate.folder.map({ $0 + "/derotated" }), FileManager.default.fileExists(atPath: d) {
+            } else if store.path == nil, let d = app.derotate.folder.map({ $0 + "/derotated" }), d != store.triedFolder,
+                      FileManager.default.fileExists(atPath: d) {
+                store.triedFolder = d   // once: a folder without images is not listed again on every visit
                 await store.openFolder(d)
             }
         }
