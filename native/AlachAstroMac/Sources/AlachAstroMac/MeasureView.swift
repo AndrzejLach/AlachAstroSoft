@@ -20,7 +20,7 @@ struct MeasureView: View {
         }
         .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "AlachAstroSoft")
         .navigationSubtitle(store.status)
-        .task(id: store.folder) { await app.uvir.refresh(store.folder) }
+        .task(id: store.folder) { await app.uvir.refreshIfNeeded(store.folder) }
         .task {
             // the previous step's outcome: the stacks the Stack tab just made (newest AS_P<pct> / AS_F<n>)
             let s = app.stack

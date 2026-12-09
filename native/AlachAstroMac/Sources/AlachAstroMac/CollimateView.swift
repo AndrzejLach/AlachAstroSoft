@@ -160,6 +160,15 @@ final class CollimateStore {
     /// cannot be collimated stops it, and the stage says why.
     /// Calls run one after another (the view and a self-test may call at once): each caller waits for
     /// any change already in flight, so it returns only once the session follows the new setup.
+    /// The equipment revision last applied: the tab shown again with the same equipment reads nothing.
+    @ObservationIgnored private var seenRevision: Int?
+
+    func setupChanged(revision: Int) async {
+        guard revision != seenRevision else { return }
+        seenRevision = revision
+        await setupChanged()
+    }
+
     func setupChanged() async {
         let previous = setupTask
         let task = Task { @MainActor [weak self] in
@@ -539,7 +548,7 @@ struct CollimateView: View {
         .navigationTitle("Collimate")
         .navigationSubtitle(subtitle)
         .task(id: app.equipment.revision) {
-            await store.setupChanged()
+            await store.setupChanged(revision: app.equipment.revision)
         }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {

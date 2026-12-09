@@ -79,8 +79,13 @@ final class AdcStore {
     var isOpen: Bool { state?.open == true }
     var sim: SimCamera? { capture?.controller?.device as? SimCamera }
 
-    func loadPrediction() async {
+    @ObservationIgnored private var predictionKey: (key: String, at: Date)?
+
+    func loadPrediction(force: Bool = false) async {
         guard let capture else { return }
+        let key = capture.target.lowercased() + "|" + (equipment?.active ?? "")
+        if !force, prediction != nil, let k = predictionKey, k.key == key, Date().timeIntervalSince(k.at) < 300 { return }
+        predictionKey = (key, Date())
         prediction = try? await service.getJSON("api/adc/predict", ["planet": capture.target.lowercased(),
                                                                      "setup": equipment?.active ?? ""])
     }
