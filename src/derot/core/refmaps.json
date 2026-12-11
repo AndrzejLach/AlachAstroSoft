@@ -1,0 +1,105 @@
+{
+ "about": "Public reference maps, downloaded only when the user asks (docs/design/simulation.md). An entry is downloadable only when pinned: terms read, SHA-256, size, epoch and conventions checked. Mars (USGS Viking) and Mercury (USGS MESSENGER) are not listed: their pages could not be read yet. Each OPAL epoch is the mid time of the mosaic's FITS (EXPSTART..EXPEND); pinned 2026-12-11.",
+ "maps": [
+  {
+   "id": "opal-jupiter-2025a",
+   "planet": "jupiter",
+   "title": "Hubble OPAL Jupiter 2025a (Dec 2025)",
+   "source": "Hubble OPAL (STScI MAST high-level science product)",
+   "page": "https://archive.stsci.edu/hlsp/opal",
+   "url": "https://archive.stsci.edu/hlsps/opal/cycle32/jupiter/hlsp_opal_hst_wfc3-uvis_jupiter-2025a_f395n-f502n-f631n_v1_globalmap.tif",
+   "credit": "NASA/ESA HST, OPAL program (PI: Simon), Simon et al. 2015, Wong et al. 2020; doi:10.17909/T9G593 (CC BY 4.0)",
+   "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+   "pinned": true,
+   "sha256": "52b6cc32639f699ff5614b169c4c2727fff98e7eb432aff7c718177191716e6c",
+   "size": 19444834,
+   "epoch": "2025-12-11T11:19:33",
+   "convention": {
+    "system": "III",
+    "lon_positive": "west",
+    "lon_increasing": "left",
+    "lon_left_edge": 360.0,
+    "lat_type": "planetographic",
+    "lat_top": 90.0,
+    "lat_bottom": -90.0
+   },
+   "notes": "README: System III W. longitude decreasing to the right, planetographic; 3600 x 1800 RGB (F631N/F502N/F395N). Checked against the owner's 2026-01-03 map: latitude profile at lag 0.00 deg, GRS at System III 322.3 = System II 80.0 as on that night."
+  },
+  {
+   "id": "opal-saturn-2026a",
+   "planet": "saturn",
+   "title": "Hubble OPAL Saturn 2026a (Sep 2026)",
+   "source": "Hubble OPAL (STScI MAST high-level science product)",
+   "page": "https://archive.stsci.edu/hlsp/opal",
+   "url": "https://archive.stsci.edu/hlsps/opal/cycle33/saturn/hlsp_opal_hst_wfc3-uvis_saturn-2026a_f395n-f502n-f631n_v1_globalmap.tif",
+   "credit": "NASA/ESA HST, OPAL program (PI: Simon), Simon et al. 2015, Wong et al. 2020; doi:10.17909/T9G593 (CC BY 4.0)",
+   "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+   "pinned": true,
+   "sha256": "40299aea6fcbde8a6b69286f5dac6acaab2377b58f47d0c43f9d9a9220ae0ad1",
+   "size": 4882016,
+   "epoch": "2026-09-14T13:14:05",
+   "convention": {
+    "system": "III",
+    "lon_positive": "west",
+    "lon_increasing": "left",
+    "lon_left_edge": 360.0,
+    "lat_type": "planetographic",
+    "lat_top": 90.0,
+    "lat_bottom": -90.0
+   },
+   "notes": "README: left edge = 360 System III W. longitude, decreasing to the right; -90..+90 planetographic; 1800 x 900 RGB. Belt edges sit ~1 deg north of the owner's 2026-09-27..11-27 maps (open item)."
+  },
+  {
+   "id": "opal-uranus-2026a",
+   "planet": "uranus",
+   "title": "Hubble OPAL Uranus 2026a (Oct 2026)",
+   "source": "Hubble OPAL (STScI MAST high-level science product)",
+   "page": "https://archive.stsci.edu/hlsp/opal",
+   "url": "https://archive.stsci.edu/hlsps/opal/cycle34/uranus/hlsp_opal_hst_wfc3-uvis_uranus-2026a_f547m_v1_globalmap.tif",
+   "credit": "NASA/ESA HST, OPAL program (PI: Simon), Simon et al. 2015, Wong et al. 2020; doi:10.17909/T9G593 (CC BY 4.0)",
+   "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+   "pinned": true,
+   "sha256": "24180ab557f999ba9d3600ad94bea7d4853fc2e97dd35fa73632e2f88459da34",
+   "size": 260946,
+   "epoch": "2026-10-19T07:56:31",
+   "convention": {
+    "system": "IAU",
+    "lon_positive": "east",
+    "lon_increasing": "left",
+    "lon_left_edge": 360.0,
+    "lat_type": "planetographic",
+    "lat_top": 90.0,
+    "lat_bottom": -90.0,
+    "centres_on_edges": true,
+    "lat_valid_min": 0.0
+   },
+   "notes": "README: right edge = 0 E. longitude, increasing to the left; planetographic; 721 x 361 (2 px/deg, edges inclusive), F547M. South of the equator only limb streaks: not used. Longitudes not checked against own data (Uranus features drift fast; use the longitude offset)."
+  },
+  {
+   "id": "opal-neptune-2026a",
+   "planet": "neptune",
+   "title": "Hubble OPAL Neptune 2026a (Aug-Sep 2026)",
+   "source": "Hubble OPAL (STScI MAST high-level science product)",
+   "page": "https://archive.stsci.edu/hlsp/opal",
+   "url": "https://archive.stsci.edu/hlsps/opal/cycle33/neptune/hlsp_opal_hst_wfc3-uvis_neptune-2026a_f467m-f547m-f657n_v1_globalmap.tif",
+   "credit": "NASA/ESA HST, OPAL program (PI: Simon), Simon et al. 2015, Wong et al. 2020; doi:10.17909/T9G593 (CC BY 4.0)",
+   "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+   "pinned": true,
+   "sha256": "6a4d8be60f3eb81dbf06d332e9cc4c19ba070931a16d59f30fbe63145003aeee",
+   "size": 789926,
+   "epoch": "2026-08-31T11:09:29",
+   "convention": {
+    "system": "IAU",
+    "lon_positive": "west",
+    "lon_increasing": "left",
+    "lon_left_edge": 360.0,
+    "lat_type": "planetographic",
+    "lat_top": 90.0,
+    "lat_bottom": -90.0,
+    "centres_on_edges": true,
+    "lat_valid_max": 40.0
+   },
+   "notes": "README: left edge = 360 W. longitude, decreasing to the right; planetographic; 721 x 361 (2 px/deg, edges inclusive), RGB F657N/F547M/F467M. North of +40 only limb streaks: not used. Longitudes not checked against own data (features drift fast; use the longitude offset)."
+  }
+ ]
+}

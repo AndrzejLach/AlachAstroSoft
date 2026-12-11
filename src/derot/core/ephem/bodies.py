@@ -58,33 +58,36 @@ class MoonData:
     name: str
     naif_id: int
     radius_km: float
+    albedo: float = 0.3  # geometric albedo (V), for the simulated image's brightness only
 
 
+# Geometric albedos: NASA planetary satellite fact sheets; Saturn's icy moons from Verbiscer et al.
+# (2007, Science 315, 815); Iapetus is two-faced (0.05-0.5), a middle value.
 MOONS: dict[Planet, list[MoonData]] = {
     Planet.JUPITER: [
-        MoonData("Io", 501, 1821.5),
-        MoonData("Europa", 502, 1560.8),
-        MoonData("Ganymede", 503, 2631.2),
-        MoonData("Callisto", 504, 2410.3),
+        MoonData("Io", 501, 1821.5, 0.63),
+        MoonData("Europa", 502, 1560.8, 0.67),
+        MoonData("Ganymede", 503, 2631.2, 0.43),
+        MoonData("Callisto", 504, 2410.3, 0.22),
     ],
     Planet.SATURN: [
-        MoonData("Mimas", 601, 198.2),
-        MoonData("Enceladus", 602, 252.1),
-        MoonData("Tethys", 603, 531.0),
-        MoonData("Dione", 604, 561.4),
-        MoonData("Rhea", 605, 763.5),
-        MoonData("Titan", 606, 2575.0),
-        MoonData("Hyperion", 607, 135.0),
-        MoonData("Iapetus", 608, 734.3),
+        MoonData("Mimas", 601, 198.2, 0.96),
+        MoonData("Enceladus", 602, 252.1, 1.37),
+        MoonData("Tethys", 603, 531.0, 1.23),
+        MoonData("Dione", 604, 561.4, 1.0),
+        MoonData("Rhea", 605, 763.5, 0.95),
+        MoonData("Titan", 606, 2575.0, 0.22),
+        MoonData("Hyperion", 607, 135.0, 0.3),
+        MoonData("Iapetus", 608, 734.3, 0.25),
     ],
     Planet.URANUS: [
-        MoonData("Ariel", 701, 578.9),
-        MoonData("Umbriel", 702, 584.7),
-        MoonData("Titania", 703, 788.9),
-        MoonData("Oberon", 704, 761.4),
-        MoonData("Miranda", 705, 235.8),
+        MoonData("Ariel", 701, 578.9, 0.53),
+        MoonData("Umbriel", 702, 584.7, 0.26),
+        MoonData("Titania", 703, 788.9, 0.35),
+        MoonData("Oberon", 704, 761.4, 0.31),
+        MoonData("Miranda", 705, 235.8, 0.32),
     ],
-    Planet.NEPTUNE: [MoonData("Triton", 801, 1352.6)],
+    Planet.NEPTUNE: [MoonData("Triton", 801, 1352.6, 0.76)],
 }
 
 

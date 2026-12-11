@@ -2,7 +2,7 @@ import CoreImage
 import SwiftUI
 
 enum AppTab: Int, CaseIterable, Identifiable {
-    case capture, night, stack, measure, derotate, process, ephemeris, collimate
+    case capture, night, stack, measure, derotate, process, simulation, ephemeris, collimate
     var id: Int { rawValue }
     var title: String {
         switch self {
@@ -12,6 +12,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .measure: "Measure"
         case .derotate: "Derotate"
         case .process: "Process"
+        case .simulation: "Simulation"
         case .ephemeris: "Ephemeris"
         case .collimate: "Collimate"
         }
@@ -25,6 +26,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .measure: "circle.dashed"
         case .derotate: "arrow.triangle.2.circlepath"
         case .process: "slider.horizontal.3"
+        case .simulation: "square.split.2x1"
         case .ephemeris: "globe"
         case .collimate: "target"
         }
@@ -44,6 +46,7 @@ final class AppModel {
     let stack: StackStore
     let derotate: DerotateStore
     let process: ProcessStore
+    let simulation: SimulationStore
     let collimate: CollimateStore
     let equipment: EquipmentStore
     let capture: CaptureStore
@@ -89,6 +92,7 @@ final class AppModel {
         stack = StackStore(service: service)
         derotate = DerotateStore(service: service)
         process = ProcessStore(service: service)
+        simulation = SimulationStore(service: service)
         collimate = CollimateStore(service: service)
         equipment = EquipmentStore(service: service)
         capture = CaptureStore(service: service)
@@ -134,6 +138,7 @@ struct TabRoot: View {
             case .measure: MeasureView().environment(app.measure)
             case .derotate: DerotateView().environment(app.derotate)
             case .process: ProcessView().environment(app.process)
+            case .simulation: SimulationView().environment(app.simulation)
             case .ephemeris: EphemerisView().environment(app.ephemeris)
             case .collimate: CollimateView().environment(app.collimate).environment(app.capture)
             }
@@ -185,7 +190,7 @@ struct TabPicker: View {
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
-                .help("⌘1–⌘8")
+                .help("⌘1–⌘9")
                 SetupMenu()
             case .symbols:
                 Picker("Tab", selection: selection) {
@@ -195,7 +200,7 @@ struct TabPicker: View {
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
-                .help("\(app.tab.title) · ⌘1–⌘8: " + AppTab.allCases.map(\.title).joined(separator: ", "))
+                .help("\(app.tab.title) · ⌘1–⌘9: " + AppTab.allCases.map(\.title).joined(separator: ", "))
                 SetupMenu(compact: true)
             case .menu:
                 Picker("Tab", selection: selection) {
@@ -204,7 +209,7 @@ struct TabPicker: View {
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .fixedSize()
-                .help("Switch tab (⌘1–⌘8)")
+                .help("Switch tab (⌘1–⌘9)")
                 SetupMenu(compact: true)
             }
         }

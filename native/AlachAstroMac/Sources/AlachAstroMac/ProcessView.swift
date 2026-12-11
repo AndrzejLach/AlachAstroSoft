@@ -335,9 +335,13 @@ final class ProcessStore {
         do {
             let s: S = try await service.postJSON("api/process/save", ["path": .string(p), "recipe": recipe], snake: false)
             status = s.status
+            lastSaved = s.target
             savedGen += 1
         } catch { self.error = error.localizedDescription }
     }
+
+    /// The image Save image wrote last (the Simulation tab opens it).
+    var lastSaved: String?
 
     /// Bumped whenever this tab writes processed images (Save image, Apply to folder): the
     /// Derotate tab's map then looks for a processed version again.

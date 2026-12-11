@@ -3,7 +3,7 @@ import ScreenCaptureKit
 
 /// Dev aid for docs screenshots:
 ///   DEROT_SNAPSHOT=out.png [DEROT_SNAPSHOT_SIZE=1320x820] [DEROT_SNAPSHOT_DARK=1|0] [DEROT_SNAPSHOT_DELAY=8]
-///   [DEROT_SNAPSHOT_TAB=night|measure|derotate|process|ephemeris] [DEROT_SNAPSHOT_ROW=n] (select frame n) [DEROT_SNAPSHOT_EDIT=1] (nudge the outline: unsaved state)
+///   [DEROT_SNAPSHOT_TAB=night|measure|derotate|process|simulation|ephemeris] [DEROT_SNAPSHOT_SIM_OUTLINES=1] [DEROT_SNAPSHOT_SIM_MODE=side|blink|swipe|overlay] [DEROT_SNAPSHOT_SIM_BLEND=0-1] [DEROT_SNAPSHOT_SIM_ON=image|simulation|both] [DEROT_SNAPSHOT_SIM_ZOOM=3] [DEROT_SNAPSHOT_ROW=n] (select frame n) [DEROT_SNAPSHOT_EDIT=1] (nudge the outline: unsaved state)
 ///   [DEROT_SNAPSHOT_JOB=1] (start Auto-measure all: progress HUD; writes sidecars)
 ///   [DEROT_SNAPSHOT_SETTINGS=1] (Settings -> Equipment window) [DEROT_SNAPSHOT_WELCOME=1] (Getting Started sheet)
 ///   Collimate: [DEROT_SNAPSHOT_RUN=1] (probes) [DEROT_SNAPSHOT_NV=1] [DEROT_SNAPSHOT_LIVE=<app>] (capture that app's window)
