@@ -32,7 +32,9 @@ from numpy.typing import NDArray
 from derot.core.derotate.project import body_lonlat
 from derot.core.ephem.bodies import PLANETS, Planet
 from derot.core.maps import PlanetMap
-from derot.core.ringmap import RING_EXTENT, RingTexture, ray_hits_spheroid, sample_rings
+from derot.core.render3d import ring_layer, ring_shadow_factor, sample_map, spheroid_hits
+from derot.core.render3d import shade as surface_shade
+from derot.core.ringmap import RING_EXTENT, RingTexture
 
 Arr = NDArray[np.float64]
 SHADINGS = ("limb", "flat", "phase")
@@ -99,34 +101,6 @@ def _direction(lon: float, lat_c: float, east_positive: bool) -> Arr:
     return np.array([math.cos(la) * math.cos(lo), math.cos(la) * math.sin(lo), math.sin(la)])
 
 
-def _sample(m: PlanetMap, lon: Arr, lat_g: Arr) -> tuple[NDArray[np.float32], NDArray[np.bool_]]:
-    """Map values (N x C) and seen mask at system longitudes / planetographic latitudes."""
-    n_lon, n_lat = len(m.lon), len(m.lat)
-    step = 360.0 / n_lon
-    col = ((360.0 - lon) if (m.lon[0] > m.lon[-1]) else lon) % 360.0 / step - 0.5
-    lat_top = float(m.lat[0] + (m.lat[0] - m.lat[1]) / 2)
-    row = (lat_top - lat_g) / ((2 * lat_top) / n_lat) - 0.5
-    src = m.image if m.image.ndim == 3 else m.image[..., None]
-    pad = np.concatenate([src[:, -1:], src, src[:, :1]], axis=1).astype(np.float32)
-    covp = np.concatenate([m.coverage[:, -1:], m.coverage, m.coverage[:, :1]], axis=1).astype(
-        np.float32
-    )
-    # remap takes at most 32767 rows: lay the samples out as a near-square grid
-    npts = len(lon)
-    side = math.ceil(math.sqrt(npts))
-    padn = side * side - npts
-    mx = np.concatenate([col % n_lon + 1, np.zeros(padn)]).astype(np.float32).reshape(side, side)
-    my = (
-        np.concatenate([np.clip(row, 0, n_lat - 1), np.zeros(padn)])
-        .astype(np.float32)
-        .reshape(side, side)
-    )
-    vals = cv2.remap(pad, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    cov = cv2.remap(covp, mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_REPLICATE)
-    vals = vals.reshape(side * side, -1)[:npts]
-    return vals.astype(np.float32), cov.ravel()[:npts] > 0
-
-
 def render_globe(
     m: PlanetMap,
     view: GlobeView,
@@ -164,57 +138,28 @@ def render_globe(
     up /= np.linalg.norm(up)
     right = np.cross(up, d)
     p0 = np.outer(u.ravel(), right) + np.outer(v.ravel(), up)
-    q = np.array([1.0, 1.0, 1.0 / (k * k)])
-    qa = float(d @ (q * d))
-    qb = 2.0 * (p0 * q) @ d
-    qc = (p0 * p0) @ q - 1.0
-    disc = qb * qb - 4 * qa * qc
-    on = disc > 0
-    t = (-qb + np.sqrt(np.where(on, disc, 0.0))) / (2 * qa)
-    p = p0 + np.outer(t, d)
-    nrm = p * q
-    nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-300
-    mu = np.clip(nrm @ d, 0.0, 1.0)
+    h = spheroid_hits(p0, d, k)
+    on, p = h.on, h.p
     lon, lat_c = body_lonlat(p, east)
     lat_g = np.degrees(np.arctan(np.tan(np.radians(lat_c)) / (k * k)))
-    vals, seen = _sample(m, lon, lat_g)
-    if view.shading == "limb":
-        shade = np.maximum(mu, 1e-3) ** (2 * ctx.ld_k - 1.0)
-    elif view.shading == "phase":
-        s = _direction(view.cm + ctx.sun_dlon, ctx.sun_lat, east)
-        mu0 = np.clip(nrm @ s, 0.0, 1.0)
-        shade = mu0**ctx.ld_k * np.maximum(mu, 0.05) ** (ctx.ld_k - 1.0)
-    else:
-        shade = np.ones_like(mu)
+    vals, seen = sample_map(m, lon, lat_g)
     sun = _direction(view.cm + ctx.sun_dlon, ctx.sun_lat, east) if view.shading == "phase" else d
-    if rings is not None and view.shading == "phase" and abs(sun[2]) > 1e-9:
-        u_s = -p[:, 2] / sun[2]  # the rings' shadow on the globe
-        qs = p + np.outer(u_s, sun)
-        a_sh = np.interp(np.hypot(qs[:, 0], qs[:, 1]), rings.r, rings.alpha, left=0.0, right=0.0)
-        shade = shade * np.where(on & (u_s > 0), 1.0 - 0.9 * a_sh, 1.0)
+    shade = surface_shade(h, view.shading, ctx.ld_k, sun)
+    if rings is not None and view.shading == "phase":
+        shade = shade * ring_shadow_factor(h, sun, rings.r, rings.alpha)
     seen &= on
     img = np.where(seen[:, None], vals * shade[:, None], 0.0).astype(np.float32)
     a_seen_v = seen.astype(np.float32)
     # the unseen surface is shaded like the rest of the sphere (else it looks like a flat ring)
     a_grey_v = np.where(on & ~seen, shade, 0.0).astype(np.float32)
-    if rings is not None and abs(d[2]) > 1e-9:
-        s_r = -p0[:, 2] / d[2]
-        pr = p0 + np.outer(s_r, d)
-        rho = np.hypot(pr[:, 0], pr[:, 1])
-        ring0 = math.radians(ring_cm if east else -ring_cm)  # body longitude of theta = 0
-        th = np.degrees(np.arctan2(pr[:, 1], pr[:, 0]) - ring0)
-        th = (th + 180.0) % 360.0 - 180.0
-        r_vals, alpha = sample_rings(rings, rho, th)
-        alpha = np.where(~on | (s_r > t), alpha, 0.0)  # the globe hides the far rings
-        lit = np.ones_like(rho)
-        if view.shading == "phase":
-            lit = np.where(ray_hits_spheroid(pr, sun, k), 0.03, 1.0)
-            if np.sign(sun[2]) != np.sign(d[2]):
-                lit = lit * 0.25  # looking at the unlit face: light through the rings
-        ar = alpha.astype(np.float32)
-        img = img * (1.0 - ar)[:, None] + (ar * lit)[:, None] * r_vals
-        a_seen_v = a_seen_v * (1.0 - ar) + ar
-        a_grey_v = a_grey_v * (1.0 - ar)
+    if rings is not None:
+        ring0 = ring_cm if east else -ring_cm  # body longitude of theta = 0
+        rl = ring_layer(h, rings, ring0, k, sun if view.shading == "phase" else None)
+        if rl is not None:
+            ar = rl.alpha
+            img = img * (1.0 - ar)[:, None] + ar[:, None] * rl.values
+            a_seen_v = a_seen_v * (1.0 - ar) + ar
+            a_grey_v = a_grey_v * (1.0 - ar)
     img = img.reshape(n, n, -1).astype(np.float32)
     a_on = on.reshape(n, n).astype(np.float32)
     a_seen = a_seen_v.reshape(n, n).astype(np.float32)

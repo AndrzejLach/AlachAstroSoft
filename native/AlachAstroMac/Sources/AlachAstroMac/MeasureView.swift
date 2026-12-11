@@ -344,7 +344,7 @@ struct MeasureInspector: View {
                     }
                 }
                 Section {
-                    Text("Drag: move outline · ⇧-scroll: radius · scroll/pinch: zoom · ⌥-drag: pan · ⌘9 fit · ⌘0 100 % · arrows: nudge (⇧ 1 px) · [ ]: rotate · M: mirror · ↩: accept & next")
+                    Text("Drag: move outline · ⇧-scroll: radius · scroll/pinch: zoom · ⌥-drag: pan · ⇧⌘0 fit · ⌘0 100 % · arrows: nudge (⇧ 1 px) · [ ]: rotate · M: mirror · ↩: accept & next")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

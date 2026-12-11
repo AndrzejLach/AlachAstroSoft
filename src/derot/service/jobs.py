@@ -174,6 +174,18 @@ def _globe(job: Job) -> dict[str, Any]:
     return globe_job(job)
 
 
+def _simulate(job: Job) -> dict[str, Any]:
+    from derot.service.simulate_api import simulate_job
+
+    return simulate_job(job)
+
+
+def _refmaps_fetch(job: Job) -> dict[str, Any]:
+    from derot.service.simulate_api import refmaps_fetch_job
+
+    return refmaps_fetch_job(job)
+
+
 def _combine_scan(job: Job) -> dict[str, Any]:
     from derot.service.combine_api import scan_job
 
@@ -204,6 +216,8 @@ RUNNERS: dict[str, Runner] = {
     "combine-scan": _combine_scan,
     "combine": _combine,
     "globe": _globe,
+    "simulate": _simulate,
+    "refmaps-fetch": _refmaps_fetch,
     "stack": _stack,
     "process-folder": _process_folder,
     "animate": _animate,

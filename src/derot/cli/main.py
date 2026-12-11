@@ -28,7 +28,9 @@ def _register() -> None:
     from derot.cli.measure import import_winjupos_cmd, measure
     from derot.cli.night import night_cmd, presets_app
     from derot.cli.process import animate_cmd, process_cmd
+    from derot.cli.refmaps import refmaps_app
     from derot.cli.serve import serve_cmd
+    from derot.cli.simulate import simulate_cmd
     from derot.cli.stack import grade_cmd, ingest_cmd, stack_cmd
 
     app.command()(ephem)
@@ -39,6 +41,7 @@ def _register() -> None:
     app.command("map-combine")(map_combine_cmd)
     app.command("map-sessions")(map_sessions_cmd)
     app.command("globe")(globe_cmd)
+    app.command("simulate")(simulate_cmd)
     app.command("night")(night_cmd)
     app.command("process")(process_cmd)
     app.command("animate")(animate_cmd)
@@ -57,6 +60,7 @@ def _register() -> None:
     app.add_typer(collimate_app, name="collimate")
     app.add_typer(equipment_app, name="equipment")
     app.add_typer(kernels_app, name="kernels")
+    app.add_typer(refmaps_app, name="refmaps")
 
 
 @app.callback()

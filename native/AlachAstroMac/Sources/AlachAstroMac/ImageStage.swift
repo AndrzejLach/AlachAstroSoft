@@ -75,7 +75,7 @@ final class StageCamera {
         centre(on: CGPoint(x: r.midX + SharedZoom.delta.x, y: r.midY + SharedZoom.delta.y))
     }
 
-    /// Fit planet (button, ⌘9, double-click): back to fitting every image.
+    /// Fit planet (button, ⇧⌘0, double-click): back to fitting every image.
     func fitPlanet(_ rect: CGRect?) {
         SharedZoom.scale = nil
         SharedZoom.delta = .zero
@@ -139,17 +139,23 @@ struct StageHandlers {
     var canDrag: (() -> Bool)?
     var shiftScroll: ((CGFloat) -> Void)?     // ⇧-scroll, +1 / -1 per notch
     var key: ((NSEvent) -> Bool)?             // return true if handled
+    var keyUp: ((NSEvent) -> Bool)?           // key released (hold-to-show)
 }
 
 /// An image with overlay layers drawn on top, plus zoom/pan and editing input.
 /// Wheel = zoom (mouse) / pan (trackpad), pinch = zoom, ⌥-drag / right- or middle-drag = pan,
-/// double-click = fit. ⌘9 fit and ⌘0 100 % are handled here too.
+/// double-click = fit. ⇧⌘0 fit and ⌘0 100 % are handled here too.
 struct ImageStage<Overlay: View>: View {
     let image: NSImage?
     let pixelSize: CGSize
     let camera: StageCamera
     var fitRect: CGRect?
     var handlers = StageHandlers()
+    /// False for a second stage sharing a camera (side by side): only one stage sets the
+    /// camera's view size, else panes a pixel apart resize each other without end.
+    var drivesCamera = true
+    /// Smooth scaling at every zoom (a rendered picture, not pixels to inspect).
+    var smooth = false
     @ViewBuilder var overlay: (StageCamera) -> Overlay
 
     var body: some View {
@@ -158,7 +164,7 @@ struct ImageStage<Overlay: View>: View {
                 let t = camera.xform
                 let size = pixelSize
                 if let image {
-                    let img = Image(nsImage: image).interpolation(t.scale >= 1 ? .none : .high)
+                    let img = Image(nsImage: image).interpolation(t.scale >= 1 && !smooth ? .none : .high)
                     Canvas { ctx, _ in
                         let r = CGRect(origin: t.offset,
                                        size: CGSize(width: size.width * t.scale, height: size.height * t.scale))
@@ -166,7 +172,7 @@ struct ImageStage<Overlay: View>: View {
                     }
                 }
                 overlay(camera).allowsHitTesting(false)
-                StageInput(camera: camera, fitRect: fitRect, handlers: handlers)
+                StageInput(camera: camera, fitRect: fitRect, handlers: handlers, drivesCamera: drivesCamera)
         }
         .clipped()
         .onAppear { camera.syncZoom() }
@@ -178,12 +184,14 @@ private struct StageInput: NSViewRepresentable {
     let camera: StageCamera
     let fitRect: CGRect?
     let handlers: StageHandlers
+    var drivesCamera = true
 
     func makeNSView(context: Context) -> InputView { InputView() }
 
     func updateNSView(_ v: InputView, context: Context) {
         v.camera = camera
-        if v.bounds.width > 0, camera.viewSize != v.bounds.size { camera.viewSize = v.bounds.size }
+        v.drivesCamera = drivesCamera
+        if drivesCamera, v.bounds.width > 0, camera.viewSize != v.bounds.size { camera.viewSize = v.bounds.size }
         v.fitRect = fitRect
         v.handlers = handlers
     }
@@ -192,6 +200,7 @@ private struct StageInput: NSViewRepresentable {
         var camera: StageCamera?
         var fitRect: CGRect?
         var handlers = StageHandlers()
+        var drivesCamera = true
         private var last: CGPoint?
         private var panning = false
 
@@ -201,7 +210,7 @@ private struct StageInput: NSViewRepresentable {
 
         override func setFrameSize(_ newSize: NSSize) {
             super.setFrameSize(newSize)
-            camera?.viewSize = newSize
+            if drivesCamera { camera?.viewSize = newSize }
             if let b = window?.backingScaleFactor { camera?.backing = b }
         }
 
@@ -268,8 +277,9 @@ private struct StageInput: NSViewRepresentable {
 
         override func keyDown(with e: NSEvent) {
             if e.modifierFlags.contains(.command) {
+                // ⇧⌘0 = Fit planet (⌘9 is the ninth tab); key code, since ⇧0 types ")" on most layouts
+                if e.modifierFlags.contains(.shift), e.keyCode == 29 { camera?.fitPlanet(fitRect); return }
                 switch e.charactersIgnoringModifiers {
-                case "9": camera?.fitPlanet(fitRect); return
                 case "0": camera?.actualSize(); return
                 case "=", "+": camera?.zoom(by: 1.25); return
                 case "-": camera?.zoom(by: 0.8); return
@@ -278,6 +288,11 @@ private struct StageInput: NSViewRepresentable {
             }
             if handlers.key?(e) == true { return }
             super.keyDown(with: e)
+        }
+
+        override func keyUp(with e: NSEvent) {
+            if handlers.keyUp?(e) == true { return }
+            super.keyUp(with: e)
         }
     }
 }
@@ -292,7 +307,7 @@ struct ZoomControls: View {
             VStack(spacing: 6) {
                 button("plus.magnifyingglass", "Zoom in (⌘+)") { camera.zoom(by: 1.25) }
                 button("minus.magnifyingglass", "Zoom out (⌘−)") { camera.zoom(by: 0.8) }
-                button("scope", "Fit planet (⌘9): fit every image again") { camera.fitPlanet(fitRect) }
+                button("scope", "Fit planet (⇧⌘0): fit every image again") { camera.fitPlanet(fitRect) }
                 // the zoom level is the actual-size button's label: click for 100 %
                 Button { withAnimation(.smooth(duration: 0.25)) { camera.actualSize() } } label: {
                     Text("\(camera.percent)%")

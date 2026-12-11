@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, firstRun), (.capture, cameraContract), (.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.capture, captureFocus), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.derotate, venus), (.process, process), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.ephemeris, firstRun), (.capture, cameraContract), (.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.capture, captureFocus), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.derotate, venus), (.process, process), (.simulation, simulation), (.stack, stack), (.collimate, collimate)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -329,6 +329,99 @@ extension TabTests {
 }
 
 extension TabTests {
+    /// Simulation tab: loads the previous step's outcome, a simulation arrives whose limb outline is
+    /// the measurement's ellipse, options re-render (and come back from the cache), a revisit sends nothing.
+    static func simulation(_ app: AppModel, _ folder: String) async {
+        let s = app.simulation
+        await waitFor(60) { s.shown != nil }
+        check(!s.files.isEmpty && s.shown != nil, "simulation: opens the previous step's outcome (\(s.files.count) images, \(s.status))")
+        guard let r = s.shown?.reply, case .object(let m)? = s.sources?.measurement,
+              let cx = m["center_x"]?.double, let cy = m["center_y"]?.double,
+              let req = m["eq_radius_px"]?.double, let f = m["apparent_flattening"]?.double else {
+            check(false, "simulation: a simulation with its measurement (\(s.error ?? ""))"); return
+        }
+        check(r.match != nil, "simulation: match score \(r.match.map { String(format: "%.3f", $0) } ?? "none")")
+        // every limb point lies on the measured ellipse: between the polar and the equatorial radius
+        let d = (r.outlines.limb.first ?? []).map { hypot($0[0] - cx, $0[1] - cy) }
+        let rp = req * (1 - f)
+        check(d.count > 100 && d.allSatisfy { $0 > rp - 0.5 && $0 < req + 0.5 },
+              String(format: "simulation: limb outline on the measured ellipse (%.2f-%.2f px, R %.2f)", d.min() ?? 0, d.max() ?? 0, req))
+        check(r.width == Int(s.camera.imageSize.width) && s.shown?.image.size.width == CGFloat(r.width),
+              "simulation: image and simulation at the image's size (\(r.width) x \(r.height))")
+        // an option re-renders; switching it back comes from the store's cache without a request
+        // (first let the render for the fitted zoom settle: a zoom past 150 % renders 2x finer)
+        try? await Task.sleep(for: .milliseconds(500))
+        await waitFor(30) { !s.rendering }
+        let key = s.shown?.reply.cacheKey ?? r.cacheKey
+        s.moons = !s.moons
+        await waitFor(30) { s.shown?.reply.cacheKey != key && !s.rendering }
+        check(s.shown?.reply.cacheKey != key, "simulation: an option change renders again")
+        let n = s.requests
+        s.moons = !s.moons
+        await waitFor(5) { s.shown?.reply.cacheKey == key }
+        check(s.shown?.reply.cacheKey == key && s.requests == n, "simulation: back to the earlier options from the cache (no request)")
+        s.showOutlines = true
+        // a revisit with nothing new sends no request
+        let before = s.requests
+        app.select(.process)
+        try? await Task.sleep(for: .milliseconds(400))
+        app.select(.simulation)
+        try? await Task.sleep(for: .milliseconds(800))
+        check(s.requests == before && s.shown != nil, "simulation: revisit sends no request")
+        let refs = s.sources?.refmaps ?? []
+        check(s.sources?.refmaps != nil && refs.allSatisfy { $0.available == $0.reason.isEmpty },
+              "simulation: reference-map catalogue listed (\(refs.count) for this planet, \(refs.filter(\.available).count) downloadable)")
+        // compare modes change only what is drawn: no request
+        let n0 = s.requests
+        s.mode = "blink"
+        s.blinkSecs = 0.2
+        let up = s.blinkSim
+        await waitFor(3) { s.blinkSim != up }
+        check(s.blinkSim != up, "simulation: blink alternates the pictures")
+        s.mode = "swipe"
+        let mid = s.fitRect.map { Double($0.midX) } ?? -1
+        check(abs(s.dividerAt - mid) < 1e-6, "simulation: swipe divider through the planet's centre")
+        s.moveDivider(by: 12.5)
+        check(abs(s.dividerAt - mid - 12.5) < 1e-6, "simulation: swipe divider moves")
+        s.dividerHorizontal = true
+        s.divider = nil
+        check(abs(s.dividerAt - (s.fitRect.map { Double($0.midY) } ?? -1)) < 1e-6, "simulation: horizontal divider")
+        s.dividerHorizontal = false
+        s.mode = "overlay"
+        s.blend = 0.5
+        try? await Task.sleep(for: .milliseconds(300))
+        check(s.requests == n0 && s.error == nil, "simulation: blink, swipe and overlay send no request")
+        s.blend = 0
+        s.mode = "side"
+        check(s.shown?.reply.outlines.lon0 != nil, "simulation: longitude 0 outline sent (\(s.shown?.reply.outlines.lon0?.count ?? 0) lines)")
+        // zoomed in: a finer simulation, same outlines in image px
+        let w0 = s.shown?.reply.width ?? 0
+        let z0 = s.camera.scale
+        s.camera.zoom(by: 2.0 / max(z0, 0.05))   // as if zoomed in to 200 % (the stage passes zoom changes on)
+        await waitFor(30) { (s.shown?.sim.size.width ?? 0) >= CGFloat(2 * w0) && !s.rendering }
+        check(s.renderScale == 2 && s.shown?.sim.size.width == CGFloat(2 * w0) && s.shown?.reply.width == w0,
+              "simulation: zoomed in renders 2x finer (\(Int(s.shown?.sim.size.width ?? 0)) px for a \(w0) px image, scale \(s.renderScale), \(s.shown?.sim.representations.first?.pixelsWide ?? 0) px wide)")
+        s.camera.zoom(by: z0 / max(s.camera.scale, 0.05))
+        await waitFor(10) { s.shown?.sim.size.width == CGFloat(w0) }
+        // Fit to image turns the map (or says there is no map to turn); Reset goes back to 0
+        let hasMap = s.shown?.reply.facts["texture"]?.string != nil
+        await s.fitOffset()
+        check(hasMap ? (s.offsetNote != nil && s.error == nil) : s.error != nil,
+              "simulation: fit to image \(hasMap ? (s.offsetNote ?? "-") : "refused without a map (\(s.error ?? "-"))")")
+        s.error = nil
+        s.lonOffset = 0
+        await waitFor(30) { !s.rendering }
+        // Save pictures: the chosen comparison pictures + the simulation and its settings
+        s.saveOutlinesOn = "image"
+        s.saveKinds = ["side", "overlay"]
+        await s.save()
+        let out = URL(fileURLWithPath: s.path ?? "").deletingLastPathComponent().appendingPathComponent("simulated")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: out.path)) ?? []
+        check(names.contains { $0.hasSuffix("_compare_side.png") } && names.contains { $0.hasSuffix("_compare_overlay.png") }
+              && names.contains { $0.hasSuffix(".sim.json") } && !names.contains { $0.contains("_compare_blink") },
+              "simulation: Save pictures writes the chosen pictures (\(s.status))")
+    }
+
     static func process(_ app: AppModel, _ folder: String) async {
         let p = app.process
         await p.loadMeta()
@@ -944,6 +1037,22 @@ extension TabTests {
                 p.setEnabled("rgb_balance", true)
                 await p.autoAll(keepManual: true)
             }
+        case .simulation:
+            let s = app.simulation
+            await SelfTest.waitFor(10) { s.shown != nil }
+            if s.shown == nil, let f = app.measure.folder ?? CommandLine.arguments.dropFirst().first(where: { !$0.hasPrefix("-") }) {
+                await s.openFolder(f)
+                await SelfTest.waitFor(30) { s.shown != nil }
+            }
+            s.showOutlines = env["DEROT_SNAPSHOT_SIM_OUTLINES"] == "1"
+            if let o = env["DEROT_SNAPSHOT_SIM_ON"] { s.outlinesOn = o }
+            if let z = env["DEROT_SNAPSHOT_SIM_ZOOM"].flatMap(Double.init), let r = s.fitRect {
+                s.camera.zoom(by: CGFloat(z) / max(s.camera.scale, 0.05), at: s.camera.toView(Double(r.midX), Double(r.midY)))
+                await SelfTest.waitFor(20) { s.renderScale > 1 && !s.rendering }
+            }
+            if let m = env["DEROT_SNAPSHOT_SIM_MODE"] { s.mode = m }
+            if let b = env["DEROT_SNAPSHOT_SIM_BLEND"].flatMap(Double.init) { s.blend = b }
+            if s.mode == "blink" { s.blinkSecs = 2 }
         case .stack:
             if let f = app.measure.folder {
                 await app.stack.open(f)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from astropy.time import Time
@@ -115,9 +116,7 @@ def _moon(ctx: _Context, g: PlanetGeometry, moon: MoonData) -> MoonPosition:
     occulted = inside and dist_diff > 0
 
     # Shadow geometry at the planet's emission time (planet-centred ICRF vectors, km).
-    moon_rel = np.asarray(moon_vf.at(ctx.t_emit).position.km, dtype=float) - np.asarray(
-        ctx.planet_vf.at(ctx.t_emit).position.km, dtype=float
-    )
+    moon_rel = _moon_rel(ctx, moon_vf)
     sun_rel = ctx.sun_from_planet_km
     away = _unit(moon_rel - sun_rel)  # direction of sunlight past the moon
     a, c = ctx.data.equatorial_radius_km, ctx.data.polar_radius_km
@@ -138,6 +137,39 @@ def _moon(ctx: _Context, g: PlanetGeometry, moon: MoonData) -> MoonPosition:
     )
 
 
+def _moon_rel(ctx: _Context, moon_vf: Any) -> Vec:
+    """Moon minus planet at the planet's emission time (ICRF, km)."""
+    out: Vec = np.asarray(moon_vf.at(ctx.t_emit).position.km, dtype=float) - np.asarray(
+        ctx.planet_vf.at(ctx.t_emit).position.km, dtype=float
+    )
+    return out
+
+
+@dataclass(frozen=True)
+class MoonVector:
+    """A moon in space around the planet, for shadows computed on the surface."""
+
+    moon: MoonData
+    position_km: Vec  # moon minus planet, ICRF, at the planet's emission time
+    sun_km: Vec  # Sun minus planet, ICRF, at the same time
+
+
+def moon_vectors(planet: Planet, time: Time, site: Site | None = None) -> list[MoonVector]:
+    """3D positions of the planet's major moons (and the Sun) relative to the planet."""
+    ctx = _context(planet, time, site)
+    from derot.core.ephem import kernels
+
+    eph = kernels.load_planetary()
+    out = []
+    for moon in MOONS.get(planet, []):
+        seg = satellite_segment(planet, moon.naif_id)
+        if seg is None:
+            continue
+        rel = _moon_rel(ctx, eph[ctx.data.barycenter_id] + seg)
+        out.append(MoonVector(moon, rel, np.asarray(ctx.sun_from_planet_km, dtype=float)))
+    return out
+
+
 def moon_positions(
     planet: Planet, time: Time, site: Site | None = None
 ) -> tuple[PlanetGeometry, list[MoonPosition]]:
@@ -147,4 +179,12 @@ def moon_positions(
     return g, [_moon(ctx, g, m) for m in MOONS.get(planet, [])]
 
 
-__all__ = ["PLANETS", "MoonPosition", "SkyOffset", "gnomonic", "moon_positions"]
+__all__ = [
+    "PLANETS",
+    "MoonPosition",
+    "MoonVector",
+    "SkyOffset",
+    "gnomonic",
+    "moon_positions",
+    "moon_vectors",
+]

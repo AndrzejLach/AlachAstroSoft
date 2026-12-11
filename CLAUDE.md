@@ -216,6 +216,18 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   screenshots: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_FILTERS=1` or `DEROT_SNAPSHOT_COLOUR=<png>`
 - Tab-switch timing: `DEROT_TABBENCH=3 [DEROT_TABBENCH_TOOLBAR=1] [DEROT_TABBENCH_REBUILD=1]` on the app binary with a
   session folder → per-switch ms, first visit vs kept (docs/design/performance.md)
+- Simulation (S2): `uv run derot simulate <images|folders> [--map auto|none|PATH] [--processed] [--rings auto|map|nominal|off]
+  [--compare side,overlay,swipe,blink] [--source conv|raw|both] [--lon-offset D] [--out DIR]` → `<folder>/simulated/`
+  `<image>_sim.tif/.png`, `_compare_side.png`, `_compare_overlay.png`, `_compare_swipe.png`, `_compare_blink-1_5fps.webp`, `.sim.json`
+  (use `--out` for testdata/, which is read-only); docs/validation/simulation.md
+  service (S3): `GET /api/simulate/sources?image=`, `POST /api/simulate` (cache: Application Support/AlachAstroSoft/cache/simulate),
+  `POST /api/simulate/save`, job `simulate` {paths|folder, source, compare, out_dir, options}
+  reference maps: `uv run derot refmaps list|fetch <id|planet|all>|add <picture> --planet P --system S [--epoch ISO]|remove <id>`
+  (Application Support/AlachAstroSoft/ReferenceMaps; network check `DEROT_REFMAPS_DOWNLOAD=1 uv run pytest tests/test_refmaps.py -k network`);
+  service `GET /api/refmaps`, `POST /api/refmaps/remove`, job `refmaps-fetch`
+  in the app: Simulation tab (⌘7); screenshot `DEROT_SNAPSHOT_TAB=simulation [DEROT_SNAPSHOT_SIM_OUTLINES=1] [DEROT_SNAPSHOT_SIM_MODE=side|blink|swipe|overlay]
+  [DEROT_SNAPSHOT_SIM_ON=image|simulation|both] [DEROT_SNAPSHOT_SIM_ZOOM=3]`; `derot simulate ... --colour auto|map|image --outlines-on none|image|simulation|both
+  --layers limb,terminator,grid,cm,lon0,rings,moons`; service `POST /api/simulate/fit-offset` (best map longitude offset)
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 
@@ -299,6 +311,24 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - [x] V3 (2026-12-08): UV, IR and colour maps (`derot map --uvir`), `venus-uvir` night preset, app Filters sheet
     (table + ghost before/after), UV/IR chips, Derotate Colour section, Map of Colour/UV/IR; docs/validation/venus-uvir.md
   - [ ] V4 ghost-proof stacking + filter tag at capture (needs new captures)
+- [ ] Simulation tab (design docs/design/simulation.md; ⌘7 after Process, side by side, public reference maps on demand)
+  - [x] S1 (2026-12-10): `core/simulate.py` + `core/render3d.py` (shading split out of the globe, pictures unchanged):
+    the image's measurement drives the view; phase, limb darkening, map texture, rings (ring map or nominal),
+    moons and their shadows, outlines, look matching; synthetic truth + Horizons tests, 1000 px Saturn in 0.6 s
+  - [x] S2 (2026-12-10): `derot simulate` + comparison sheets (side, overlay, swipe, blink); shadow transits within
+    60 s of IMCCE, Europa's shadow on Jupiter 2026-01-18 within 0.7 px; ring brightness fitted on 9 Saturn nights
+    (docs/validation/simulation.md)
+  - [x] S3 (2026-12-10): service `GET /api/simulate/sources`, `POST /api/simulate` (cached PNGs in Application Support,
+    nothing written beside the image), `POST /api/simulate/save`, job `simulate`; 480 px stack 0.36 s, cached 0.01 s
+  - [x] S4 (2026-12-10): Simulation tab (⌘7; Ephemeris ⌘8, Collimate ⌘9, Fit planet ⇧⌘0): image and simulation side by
+    side with one zoom, options inspector, facts, outlines, Save pictures; opens the last Measure/Derotate/Process outcome
+    once per change; self-test (`DEROT_SELFTEST_ONLY=simulation`) and snapshot (`DEROT_SNAPSHOT_TAB=simulation`)
+  - [x] S5 (2026-12-10): blink (hold Space), swipe (drag / arrows, horizontal switch), overlay (outlines with moon names,
+    simulation blend), Save pictures with a choice of pictures; no service call when switching modes
+  - [x] S6 (2026-12-10): public reference maps on request (`core/refmaps.py`, pinned catalogue `refmaps.json`, SHA-256
+    at download and before use, conversion to the map convention), `derot refmaps`, auto after the night's own maps;
+    Hubble OPAL Jupiter/Saturn/Uranus/Neptune pinned 2026-12-11 (conventions from their READMEs; Jupiter checked on
+    2026-01-03: GRS where it is, offset +6.5 deg vs +6.2 predicted; Saturn's ~1 deg is one belt edge, not geometry)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
