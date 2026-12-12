@@ -1,3 +1,4 @@
+import AppKit
 import CoreImage
 import SwiftUI
 
@@ -407,5 +408,106 @@ extension View {
     }
     func inspectorColumn() -> some View {
         inspectorColumnWidth(min: Columns.inspector.min, ideal: Columns.inspector.ideal, max: Columns.inspector.max)
+    }
+}
+
+// MARK: - hints
+
+/// A quicker, nicer tooltip than `.help` (owner, 2026-12-12): after 0.3 s over the view a small card with a
+/// title and an explanation appears under it, in a borderless panel that never takes clicks or focus.
+/// Works in toolbars and inspectors alike; any click, key or leaving the view hides it.
+extension View {
+    func hint(_ title: String? = nil, _ text: String) -> some View {
+        modifier(HintModifier(title: title, text: text))
+    }
+}
+
+private final class HintAnchorBox { weak var view: NSView? }
+
+private struct HintAnchor: NSViewRepresentable {
+    let box: HintAnchorBox
+    func makeNSView(context: Context) -> NSView { let v = NSView(); box.view = v; return v }
+    func updateNSView(_ nsView: NSView, context: Context) { box.view = nsView }
+}
+
+private struct HintModifier: ViewModifier {
+    let title: String?
+    let text: String
+    @State private var box = HintAnchorBox()
+    @State private var pending: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .background(HintAnchor(box: box).allowsHitTesting(false))
+            .onHover { inside in
+                pending?.cancel()
+                guard inside, !text.isEmpty else { HintPanel.shared.hide(); return }
+                pending = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled, let v = box.view, let w = v.window, w.isVisible else { return }
+                    let r = w.convertToScreen(v.convert(v.bounds, to: nil))
+                    HintPanel.shared.show(title: title, text: text, under: r, on: w.screen)
+                }
+            }
+            .onDisappear { pending?.cancel(); HintPanel.shared.hide() }
+            .accessibilityHint(text)
+    }
+}
+
+struct HintCard: View {
+    let title: String?
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let title { Text(title).font(Theme.brand(12, .semibold)).foregroundStyle(Theme.ink) }
+            Text(text).font(Theme.brand(11.5)).foregroundStyle(Theme.ink.opacity(0.78))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: 280, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(Theme.panel, in: .rect(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.line))
+        .padding(8)   // room for the shadow inside the panel
+    }
+}
+
+@MainActor final class HintPanel {
+    static let shared = HintPanel()
+    private var panel: NSPanel?
+    private var monitor: Any?
+
+    func show(title: String?, text: String, under anchor: NSRect, on screen: NSScreen?) {
+        let host = NSHostingView(rootView: HintCard(title: title, text: text))
+        let size = host.fittingSize
+        let p = panel ?? {
+            let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = true
+            p.level = .popUpMenu
+            p.ignoresMouseEvents = true
+            p.hidesOnDeactivate = true
+            p.isReleasedWhenClosed = false
+            panel = p
+            return p
+        }()
+        p.appearance = NSApp.effectiveAppearance
+        p.contentView = host
+        let visible = (screen ?? NSScreen.main)?.visibleFrame ?? .infinite
+        var origin = NSPoint(x: anchor.midX - size.width / 2, y: anchor.minY - size.height + 4)
+        if origin.y < visible.minY { origin.y = anchor.maxY - 4 }   // no room below: above
+        origin.x = min(max(origin.x, visible.minX + 4), visible.maxX - size.width - 4)
+        p.setFrame(NSRect(origin: origin, size: size), display: true)
+        p.orderFront(nil)
+        if monitor == nil {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) { e in
+                HintPanel.shared.hide(); return e
+            }
+        }
+    }
+
+    func hide() {
+        panel?.orderOut(nil)
+        if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
     }
 }

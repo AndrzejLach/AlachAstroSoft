@@ -38,34 +38,38 @@ struct ProcessView: View {
                     Button("Load recipe…") { Task { await store.loadRecipe() } }
                     Button("Save recipe…") { Task { await store.saveRecipe() } }
                 } label: { Label("Recipe", systemImage: "slider.horizontal.3") }
+                .hint("Recipe", "Start from a built-in recipe, or load and save your own: every tool and value in one file.")
                 Toggle(isOn: $store.showHistogram) { Label("Histogram", systemImage: "chart.bar.xaxis") }
-                    .help("R, G, B and luminance histogram of what is shown (sqrt counts)")
+                    .hint("Histogram", "R, G, B and brightness of what is shown, with the share of pixels clipped to black or white.")
                 Toggle(isOn: $store.showOriginal) { Label("Show original", systemImage: "rectangle.lefthalf.inset.filled") }
                     .disabled(store.path == nil)
+                    .hint("Show original", "Compare with the image before processing.")
                 Button { store.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                    .keyboardShortcut("z").disabled(!store.canUndo).help("Undo the last recipe change (⌘Z)")
+                    .keyboardShortcut("z").disabled(!store.canUndo).hint("Undo  ⌘Z", "Take back the last change to the recipe.")
                 Button { store.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
-                    .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!store.canRedo).help("Redo (⇧⌘Z)")
+                    .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!store.canRedo).hint("Redo  ⇧⌘Z", "Put back the change you undid.")
                 Button { Task { await store.saveImage() } } label: { Label("Save image", systemImage: "square.and.arrow.down") }
                     .disabled(store.path == nil)
                     .keyboardShortcut("s")
-                    .help("Write a new _proc version beside the image (⌘S); the original never changes")
+                    .hint("Save image  ⌘S", "Writes a new _proc version beside the image. The original never changes.")
                 Button { Task { await store.applyToFolder() } } label: { Label("Apply to folder", systemImage: "square.stack.3d.down.right") }
                     .disabled(store.path == nil || store.job?.running == true)
+                    .hint("Apply to folder", "Process every image in this folder with the current recipe.")
                 Button { showAnimation.toggle(); Task { await store.refreshAnimation() } } label: { Label("Animation", systemImage: "film.stack") }
                     .disabled(store.animFolder == nil)
-                    .help("Make an animation of this folder's processed images (after Apply to folder)")
+                    .hint("Animation", "Make an animation from this folder's processed images (after Apply to folder).")
                     .popover(isPresented: $showAnimation, arrowEdge: .bottom) { AnimationPanel().frame(width: 340) }
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { Task { await store.autoAll() } } label: { Label("Auto all", systemImage: "wand.and.stars") }
                     .labelStyle(.titleAndIcon)
-                    .help("Set every step from the image (noise, seeing, brightness)")   // plain: Auto in the inspector is the accent
+                    .hint("Auto all", "Set every tool from the image: noise, seeing and brightness.")   // plain: Auto in the inspector is the accent
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: { Label("Recipe", systemImage: "sidebar.trailing") }
+                    .hint("Tools panel", "Show or hide the panel with the tools.")
             }
         }
         .task {

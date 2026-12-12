@@ -130,21 +130,29 @@ struct StepSection: View {
             } }
         } header: {
             VStack(spacing: 8) {
-            HStack {
-                Toggle(step.title, isOn: Binding(get: { on }, set: { store.setEnabled(step.key, $0) }))
-                    .toggleStyle(.switch).controlSize(.mini)
-                    .font(Theme.brand(13, .semibold))
-                Spacer()
-                Toggle("Auto", isOn: Binding(get: { store.recipe[step.key]?["auto"]?.bool ?? false },
-                                             set: { store.setAuto(step.key, $0) }))
-                    .toggleStyle(.checkbox)
-                    .disabled(!on)
-                    .help("Auto: settings measured from the image (noise, seeing, S/N). Moving a slider switches it to manual.")
+                // switch first, then the name (owner); taller rows; the hint explains the tool
+                HStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Toggle(step.title, isOn: Binding(get: { on }, set: { store.setEnabled(step.key, $0) }))
+                            .labelsHidden()
+                            .toggleStyle(.switch).controlSize(.mini)
+                            .accessibilityLabel(step.title)
+                        Text(step.title)
+                            .font(Theme.brand(13, .semibold))
+                            .foregroundStyle(on ? Theme.ink : Theme.ink.opacity(0.85))
+                    }
+                    .hint(step.title, step.hint)
+                    Spacer()
+                    Toggle("Auto", isOn: Binding(get: { store.recipe[step.key]?["auto"]?.bool ?? false },
+                                                 set: { store.setAuto(step.key, $0) }))
+                        .toggleStyle(.checkbox)
+                        .disabled(!on)
+                        .hint("Auto", "Settings measured from the image (noise, seeing, S/N). Moving a slider switches it to manual.")
+                }
+                .padding(.vertical, 6)
+                // A tool that is off is only this header (no card), so a line keeps the tools apart.
+                if !on && !last { Divider() }
             }
-            // A tool that is off is only this header (no card), so a line keeps the tools apart.
-            if !on && !last { Divider() }
-            }
-            .help(step.hint)
         }
     }
 }
