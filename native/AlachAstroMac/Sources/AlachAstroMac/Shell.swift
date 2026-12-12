@@ -65,7 +65,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
 enum AppArea: Int, CaseIterable, Identifiable {
     case observe, process, explore
     var id: Int { rawValue }
-    var title: String { switch self { case .observe: "Observe"; case .process: "Night"; case .explore: "Explore" } }
+    var title: String { switch self { case .observe: "Observe"; case .process: "Develop"; case .explore: "Explore" } }
     var symbol: String { switch self { case .observe: "scope"; case .process: "moon.stars"; case .explore: "globe.europe.africa" } }
     var tabs: [AppTab] { AppTab.allCases.filter { $0.area == self } }
     var help: String {
@@ -266,7 +266,7 @@ struct TabPicker: View {
                     ForEach(AppArea.allCases) { a in Text(a.title).tag(a).help(a.help) }
                 }
                 .pickerStyle(.segmented).fixedSize()
-                .help("⌃⌘1 Observe · ⌃⌘2 Night · ⌃⌘3 Explore")
+                .help("⌃⌘1 Observe · ⌃⌘2 Develop · ⌃⌘3 Explore")
                 // the views of an area are in the second row under the toolbar (AreaBar), for every area
             }
             ActivityButton()

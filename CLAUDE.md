@@ -778,3 +778,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   (maps, chart, coverage strip) keep the rust accent. Follow-ups (owner: "do all"): photo overlays pale Arctic
   (`astroOnPlate` #8ED6FF) with moons in `skyInk`; one accented action per view; Collimate has Simple/Advanced
   (`advanced.collimate`); Night Overview lists each step's state. Accent hue: rust kept after an Arctic trial (owner, 2026-12-12).
+- 2026-12-12: Layout (owner): the middle area is called "Develop" (was "Night"; code keeps `AppArea.process`). Every view
+  has the second row under the toolbar (StepBar, centred): Develop's steps with their state, or the views of Observe /
+  Explore with a short description; the toolbar keeps only the area switcher. One sidebar and inspector width on every
+  view (`Columns`, `.sidebarColumn()`, `.inspectorColumn()`). Process has no Simple/Advanced: tabs Auto / Clean /
+  Sharpen / Tone / Colour, with a line between tools that are off.

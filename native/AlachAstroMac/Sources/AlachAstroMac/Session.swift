@@ -105,7 +105,7 @@ final class SessionStore {
 }
 
 /// The second row under the toolbar of every view: the views of the current area (the toolbar's switcher
-/// only picks Observe / Night / Explore). In Night the views are the night's steps, each with its state,
+/// only picks Observe / Develop / Explore). In Develop the views are the night's steps, each with its state,
 /// joined by chevrons, plus "Next"; in Observe and Explore each view with a short description (owner, 2026-12-12).
 struct StepBar: View {
     @Environment(AppModel.self) private var app
