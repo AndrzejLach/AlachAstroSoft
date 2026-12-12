@@ -3,35 +3,37 @@ import SwiftUI
 
 struct RecipeInspector: View {
     @Environment(ProcessStore.self) private var store
-    @AppStorage("recipeGroup") private var group = "Clean"
-    @AppStorage("advanced.process") private var advanced = false
+    @AppStorage("recipeGroup") private var group = "Auto"
 
     private var groups: [String] { store.meta?.groups ?? [] }
     private func steps(in g: String) -> [ProcStep] {
         let skip = Set(store.info?.skipSteps ?? [])
         return (store.meta?.steps ?? []).filter { ($0.group ?? "Other") == g && !skip.contains($0.key) }
     }
+    /// First tab: Auto + the five macro sliders (was "Simple"); then one tab per tool group.
+    private static let autoTab = "Auto"
 
-    /// One Form like every other inspector (ux-audit-2 I3/I9): the mode switch first, then in Advanced a
-    /// tools menu (was a second segmented control under the first) and the steps of that group.
+    /// One Form like every other inspector, but no Simple/Advanced switch (owner, 2026-12-12): tabs for
+    /// Auto and each tool group (was a Tools menu), then that group's steps.
     var body: some View {
+        let tab = group == Self.autoTab || groups.contains(group) ? group : Self.autoTab
         Form {
-            InspectorMode(advanced: $advanced)
-            if !advanced {
+            Section {
+                Picker("Tools", selection: $group) {
+                    Text(Self.autoTab).tag(Self.autoTab)
+                    ForEach(groups, id: \.self) { g in Text(g).tag(g) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("Auto, then the tools grouped by what they do. The image is always processed in this order: "
+                      + (store.meta?.steps ?? []).map(\.title).joined(separator: " → "))
+            }
+            if tab == Self.autoTab {
                 SimpleRecipe()
             } else {
-                if !groups.isEmpty {
-                    Section {
-                        Picker("Tools", selection: $group) {
-                            ForEach(groups, id: \.self) { g in Text(g).tag(g) }
-                        }
-                        .pickerStyle(.menu)
-                        .help("Tools grouped by what they do. The image is always processed in this order: "
-                              + (store.meta?.steps ?? []).map(\.title).joined(separator: " → "))
-                    }
-                }
-                ForEach(steps(in: groups.contains(group) ? group : groups.first ?? "")) { step in
-                    StepSection(step: step)
+                let shown = steps(in: tab)
+                ForEach(shown) { step in
+                    StepSection(step: step, last: step.key == shown.last?.key)
                 }
             }
         }
@@ -39,7 +41,7 @@ struct RecipeInspector: View {
     }
 }
 
-/// Process → Simple: Auto all, then Sharpen / Noise / Brightness / Contrast / Colour over it
+/// Process → Auto tab: Auto all, then Sharpen / Noise / Brightness / Contrast / Colour over it
 /// (sections of the inspector's Form).
 struct SimpleRecipe: View {
     @Environment(ProcessStore.self) private var store
@@ -77,7 +79,7 @@ struct SimpleRecipe: View {
                     .disabled(store.macros.isEmpty)
             }
             Section {
-                Text("Auto first, then the sliders. Every tool and value: Advanced. Save (⌘S) writes a new _proc version.")
+                Text("Auto first, then the sliders. Every tool and value: the other tabs. Save (⌘S) writes a new _proc version.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -93,6 +95,8 @@ struct SimpleRecipe: View {
 struct StepSection: View {
     @Environment(ProcessStore.self) private var store
     let step: ProcStep
+    /// The group's last tool: no separator under it.
+    var last = false
 
     /// Controls that apply to the chosen method/PSF only (e.g. Wiener K only for Wiener).
     private func visible(_ c: ProcControl) -> Bool {
@@ -125,6 +129,7 @@ struct StepSection: View {
                 }
             } }
         } header: {
+            VStack(spacing: 8) {
             HStack {
                 Toggle(step.title, isOn: Binding(get: { on }, set: { store.setEnabled(step.key, $0) }))
                     .toggleStyle(.switch).controlSize(.mini)
@@ -135,6 +140,9 @@ struct StepSection: View {
                     .toggleStyle(.checkbox)
                     .disabled(!on)
                     .help("Auto: settings measured from the image (noise, seeing, S/N). Moving a slider switches it to manual.")
+            }
+            // A tool that is off is only this header (no card), so a line keeps the tools apart.
+            if !on && !last { Divider() }
             }
             .help(step.hint)
         }
