@@ -276,7 +276,8 @@ struct CombineSheet: View {
                     }
                     .width(min: 200)
                 }
-                .frame(minHeight: 220)
+                // as tall as its rows (no empty rows), scrolling past 7 nights
+                .frame(height: min(7, CGFloat(c.nights.count)) * 24 + 32)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("\(c.picked.count) nights over \(c.spanDays) days · \(c.stacks) stacks · \(fmtPct(c.coveragePct)) % of longitudes")
@@ -323,7 +324,9 @@ struct CombineSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 900, height: 640)
+        // the sheet is as tall as what it shows (a fixed 640 pt cut off the title and the progress)
+        .frame(width: 900)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

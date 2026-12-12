@@ -72,6 +72,7 @@ import ScreenCaptureKit
         let settings = ProcessInfo.processInfo.environment["DEROT_SNAPSHOT_SETTINGS"] == "1"
         let main = NSApp.windows.first(where: { $0.isVisible && $0.title != SimulatorWindow.title && $0.toolbar != nil })
         let welcome = ProcessInfo.processInfo.environment["DEROT_SNAPSHOT_WELCOME"] == "1"
+            || ProcessInfo.processInfo.environment["DEROT_SNAPSHOT_COMBINE"] != nil   // a sheet
         let shown = welcome ? (main?.attachedSheet ?? main)
             : settings ? NSApp.windows.first(where: { $0.isVisible && $0 != main && $0.title != SimulatorWindow.title }) : main
         guard let num = (shown ?? NSApp.windows.first(where: { $0.isVisible }))?.windowNumber,

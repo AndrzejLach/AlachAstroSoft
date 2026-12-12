@@ -1100,6 +1100,15 @@ extension TabTests {
             if let m = env["DEROT_SNAPSHOT_SIM_MODE"] { s.mode = m }
             if let b = env["DEROT_SNAPSHOT_SIM_BLEND"].flatMap(Double.init) { s.blend = b }
             if s.mode == "blink" { s.blinkSecs = 2 }
+        case .maps:   // DEROT_SNAPSHOT_COMBINE = folders (comma-separated): the Combine nights sheet after a scan
+            if let roots = env["DEROT_SNAPSHOT_COMBINE"] {
+                let c = app.derotate.combine
+                c.roots = roots.split(separator: ",").map(String.init)
+                c.planet = env["DEROT_SNAPSHOT_PLANET"] ?? "auto"
+                c.measure = false   // a picture only: never writes sidecars into those folders
+                app.derotate.showCombine = true
+                await c.findNights()
+            }
         case .stack:
             if let f = app.measure.folder {
                 await app.stack.open(f)

@@ -199,7 +199,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Globe (Phase 10c): `uv run derot globe <map.tif|night folder> [--lat de|deg] [--cm] [--shading limb|flat|phase]
   [--turn seen|full|none] [--frames 72] [--fps 24] [--formats webp,mp4,gif,apng] [--webp-quality 90|lossless] [--margin 0.12] [--no-balance]` → `<map>_globe.png` +
   `<map>_globe_<turn>-<fps>fps.<fmt>`; in the app: Derotate tab → Map → Show Globe (drag to turn, Export turn animation);
-  screenshot: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_GLOBE=<map.tif> [DEROT_SNAPSHOT_GLOBE_CM=deg] [DEROT_SNAPSHOT_GLOBE_ZOOM=2] DEROT_SNAPSHOT_DELAY=14`
+  screenshot: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_GLOBE=<map.tif> [DEROT_SNAPSHOT_GLOBE_CM=deg] [DEROT_SNAPSHOT_GLOBE_ZOOM=2] DEROT_SNAPSHOT_DELAY=14`; Combine nights sheet: `DEROT_SNAPSHOT_TAB=maps DEROT_SNAPSHOT_COMBINE=<folders,> [DEROT_SNAPSHOT_PLANET=jupiter]`
   (globe zoom: wheel / pinch / ⌘+ ⌘− ⌘0 / glass buttons, 0.8x-8x, preview only; image stages zoom from min(fit/2, 25 %) to 1600 %)
 - Saturn rings (Phase 10d): `derot map` on a Saturn night also writes the ring map (`<map>_rings.tif/.png`,
   `_rings_filled.tif`, `_rings_plan.png`, `_rings_profile.png`, `.rings.json`; `--no-rings` to skip);
