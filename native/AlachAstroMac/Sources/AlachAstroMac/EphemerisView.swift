@@ -43,6 +43,22 @@ final class EphemerisStore {
     var error: String?
     private var loadedDefaults = false
 
+    // Night planner (EphemerisPlanner.swift)
+    var mode = UserDefaults.standard.string(forKey: "ephemeris.mode") ?? "planner" {
+        didSet { UserDefaults.standard.set(mode, forKey: "ephemeris.mode") }
+    }
+    /// The night's evening date (a UTC calendar day; the service decides the night's span).
+    var night = Date()
+    /// "default" = Settings → Site; the self-test sets one.
+    var plannerSite = "default"
+    var plan: NightPlanDTO?
+    var moment: MomentDTO?
+    var cursor = Date()
+    var plannerBusy = false
+    var plannerError: String?
+    var loadedNightKey = ""
+    var momentTask: Task<Void, Never>?
+
     init(service: DerotService) { self.service = service }
 
     var current: (cols: [String], rows: [EphemRow]) { which == 0 ? geometry : moonTable }
@@ -126,7 +142,69 @@ struct EphemerisView: View {
 
     var body: some View {
         @Bindable var store = store
+        Group {
+            if store.mode == "planner" { planner } else { table }
+        }
+        .navigationTitle("Ephemeris")
+        .toolbar {
+            ToolbarItem(placement: .principal) { TabPicker() }
+            ToolbarItem(placement: .navigation) {
+                Picker("View", selection: $store.mode) {
+                    Text("Planner").tag("planner")
+                    Text("Table").tag("table")
+                }
+                .pickerStyle(.segmented)
+                .hint("Planner: one night at your site. Table: geometry and moons over any time range.")
+            }
+            if store.mode == "table" {
+                ToolbarItem(placement: .primaryAction) {
+                    Picker("Table", selection: $store.which) {
+                        Text("Geometry").tag(0)
+                        Text("Moons").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { Task { await store.exportCSV() } } label: { Label("Export CSV", systemImage: "square.and.arrow.up") }
+                        .disabled(store.current.rows.isEmpty)
+                        .hint("Export the shown table as CSV")
+                }
+            } else {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button { store.moveCursor(minutes: -15) } label: { Label("Earlier", systemImage: "backward") }
+                        .keyboardShortcut(.leftArrow, modifiers: .command)
+                        .hint("Moment 15 minutes earlier (⌘←)")
+                    Button {
+                        Task {
+                            if !(store.nightRange?.contains(Date()) ?? false) { await store.loadNight(force: true, tonight: true) }
+                            store.cursor = Date(); store.scheduleMoment()
+                        }
+                    } label: { Label("Now", systemImage: "clock") }
+                        .hint("Tonight, at this moment")
+                    Button { store.moveCursor(minutes: 15) } label: { Label("Later", systemImage: "forward") }
+                        .keyboardShortcut(.rightArrow, modifiers: .command)
+                        .hint("Moment 15 minutes later (⌘→)")
+                }
+            }
+        }
+        .task { await store.loadDefaults() }
+        .task(id: store.mode) { if store.mode == "planner" { await store.loadNight(tonight: store.loadedNightKey.isEmpty) } }
+    }
+
+    private var planner: some View {
         NavigationSplitView {
+            PlannerSidebar().sidebarColumn()
+        } detail: {
+            PlannerStage()
+                .viewBar(.ephemeris)
+                .inspector(isPresented: .constant(true)) { MomentInspector().inspectorColumn() }
+        }
+        .navigationSubtitle(store.plan?.night.map { "\(store.planet.capitalized) · night of \($0)" } ?? store.planet.capitalized)
+    }
+
+    private var table: some View {
+        @Bindable var store = store
+        return NavigationSplitView {
             Form {
                 Section("Target") {
                     Picker("Planet", selection: $store.planet) {
@@ -187,23 +265,6 @@ struct EphemerisView: View {
             }
             .viewBar(.ephemeris)
         }
-        .navigationTitle("Ephemeris")
         .navigationSubtitle("\(store.planet.capitalized) · \(store.current.rows.count) rows")
-        .toolbar {
-            ToolbarItem(placement: .principal) { TabPicker() }
-            ToolbarItem(placement: .primaryAction) {
-                Picker("Table", selection: $store.which) {
-                    Text("Geometry").tag(0)
-                    Text("Moons").tag(1)
-                }
-                .pickerStyle(.segmented)
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button { Task { await store.exportCSV() } } label: { Label("Export CSV", systemImage: "square.and.arrow.up") }
-                    .disabled(store.current.rows.isEmpty)
-                    .hint("Export the shown table as CSV")
-            }
-        }
-        .task { await store.loadDefaults() }
     }
 }

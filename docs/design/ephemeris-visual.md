@@ -1,6 +1,6 @@
 # Visual Ephemeris and event finder — design
 
-Status: **proposal; the owner answered the open questions on 2026-12-12 (§9). Waiting for the OK to start E1.** Nothing here is built. The only
+Status: **E1 done (2026-12-12, docs/validation/ephemeris-visual.md); E2 next, after a design check with the owner.** Nothing here is built. The only
 code so far is a throwaway spike in the scratchpad, used to check speed and accuracy (numbers below).
 
 Mockup: `out/compare/ephemeris-visual-mockup.png` (git-ignored). Real data: Jupiter on 2026-01-18
@@ -202,9 +202,8 @@ the limit. The owner accepts 1 minute (§9).
 ```
 core/ephem/
   sky.py        NEW  vectorised alt/az for planet and Sun over a time array; night windows
-                     (sunset/sunrise, civil/nautical/astro twilight) via skyfield.almanac;
-                     transit time and max altitude. Scalar alt_az moves here from analysis/context.py
-                     (re-exported there).
+                     (sunset/sunrise, civil/nautical/astro twilight) by sampled crossings + bisection;
+                     transit time (hour angle 0). [E1: built; analysis/context.py keeps its scalar alt_az]
   events.py     NEW  coarse vectorised scan + exact refinement; Event, EventKind; GRS transits;
                      double-shadow detection.
   night.py      NEW  NightPlan: timeline samples (time, alt, sun alt, CM per system) + events for
@@ -218,31 +217,43 @@ core/config.py       + [jupiter] grs_lon_ii, grs_drift_deg_per_day, grs_epoch (U
 
 ```python
 class EventKind(StrEnum):
-    TRANSIT = "transit"; SHADOW = "shadow"; OCCULTATION = "occultation"; ECLIPSE = "eclipse"
-    GRS = "grs"; DOUBLE_SHADOW = "double-shadow"
+    TRANSIT = "transit"
+    SHADOW = "shadow"
+    OCCULTATION = "occultation"
+    ECLIPSE = "eclipse"
+    GRS = "grs"
+    DOUBLE_SHADOW = "double-shadow"
+
 
 @dataclass(frozen=True)
 class EventEnd:
-    time: Time            # centre on the limb (UTC)
+    time: Time  # centre on the limb (UTC)
     planet_alt_deg: float | None
     sun_alt_deg: float | None
     observable: bool
 
+
 @dataclass(frozen=True)
 class Event:
-    id: str               # "jupiter:Europa:shadow:2026-01-18T20:45"
+    id: str  # "jupiter:Europa:shadow:2026-01-18T20:45"
     planet: Planet
     kind: EventKind
-    moon: str | None      # None for GRS
-    start: EventEnd       # for GRS, start == end == the CM crossing
+    moon: str | None  # None for GRS
+    start: EventEnd  # for GRS, start == end == the CM crossing
     end: EventEnd
     mid_cm_deg: dict[str, float]
-    observable: str       # "all" | "part" | "none"
+    observable: str  # "all" | "part" | "none"
+
 
 @dataclass(frozen=True)
 class NightWindow:
-    sunset: Time; dark_start: Time; dark_end: Time; sunrise: Time
-    planet_rise: Time | None; planet_transit: Time | None; planet_set: Time | None
+    sunset: Time
+    dark_start: Time
+    dark_end: Time
+    sunrise: Time
+    planet_rise: Time | None
+    planet_transit: Time | None
+    planet_set: Time | None
     max_alt_deg: float
 ```
 

@@ -34,7 +34,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .derotate: "arrow.triangle.2.circlepath"
         case .process: "slider.horizontal.3"
         case .simulation: "square.split.2x1"
-        case .ephemeris: "tablecells"
+        case .ephemeris: "moon.stars"
         case .collimate: "target"
         case .maps: "globe.europe.africa"
         }
@@ -46,7 +46,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .collimate: "star test"
         case .maps: "maps and globe"
         case .simulation: "image vs model"
-        case .ephemeris: "geometry tables"
+        case .ephemeris: "night planner, tables"
         case .night: "whole night"
         case .stack: "captures to stacks"
         case .measure: "fit the outline"
