@@ -276,11 +276,35 @@ extension TabTests {
                 let narrow = sm.cameraNode.camera?.orthographicScale ?? 0
                 check(sm.hasRings && abs(wide - 1.12 * 2.32) < 1e-6 && abs(narrow - 1.12) < 1e-6,
                       "derotate: Saturn globe has the Rings switch (view \(String(format: "%.2f", wide)) -> \(String(format: "%.2f", narrow)) without rings)")
+                sm.zoom(by: 2)
+                sm.showRings = true
+                check(sm.zoom == 2 && abs((sm.cameraNode.camera?.orthographicScale ?? 0) - 1.12 * 2.32 / 2) < 1e-6,
+                      "derotate: globe zoom kept when the rings are switched on")
             } else { check(false, "derotate: Saturn globe info with rings decodes") }
         }
         let cm0 = d.globe.cm
         d.globe.drag(dx: 40, dy: 0)
         check(abs(d.globe.cm - cm0) > 5, "derotate: dragging turns the globe (\(String(format: "%.1f", cm0)) -> \(String(format: "%.1f", d.globe.cm)))")
+        // globe zoom: preview only, at the pointer, 0.8x..8x of the fitted view, kept while it turns, ⌘0 resets
+        let g = d.globe, fitted = g.fittedScale
+        g.zoom(by: 2, at: CGPoint(x: 500, y: 300), in: CGSize(width: 800, height: 600))
+        check(abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted / 2) < 1e-9 && g.pan != .zero,
+              "derotate: globe zooms in at the pointer (view \(String(format: "%.2f", fitted)) -> \(String(format: "%.2f", g.cameraNode.camera?.orthographicScale ?? 0)))")
+        g.zoom(by: 100)
+        let panMax = g.pan
+        g.zoom(by: 1.25, at: CGPoint(x: 10, y: 10), in: CGSize(width: 800, height: 600))
+        g.drag(dx: 30, dy: 0)
+        check(g.zoom == GlobeModel.maxZoom && !g.canZoomIn && g.pan == panMax
+              && abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted / 8) < 1e-9,
+              "derotate: globe zoom stops at 8x (zoom-in button off) and stays while turning")
+        g.zoom(by: 1e-3)
+        check(g.zoom == GlobeModel.minZoom && !g.canZoomOut && g.pan == .zero
+              && abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted / 0.8) < 1e-9,
+              "derotate: globe zoom out stops at 0.8x of the fitted view")
+        g.zoom(by: 3)
+        g.resetZoom()   // ⌘0
+        check(g.zoom == 1 && g.pan == .zero && abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted) < 1e-9,
+              "derotate: ⌘0 resets the globe to the fitted view")
         d.globe.resetToNight()
         d.globeFrames = 12; d.globeSize = 400; d.globeFormats = ["webp", "mp4"]
         await d.exportGlobe()
@@ -505,6 +529,27 @@ extension TabTests {
         app.derotate.camera.syncZoom()
         check(app.derotate.camera.anchor == nil || abs(app.derotate.camera.scale - z) < 1e-6,
               "zoom shared with the other tabs")
+        // zoom limits: 1600 % in (2x fit for a tiny image), the smaller of fit/2 and 25 % out;
+        // pushing past a limit stops there and moves nothing
+        let zc = StageCamera()
+        zc.imageSize = CGSize(width: 2000, height: 1500); zc.viewSize = CGSize(width: 1000, height: 750)
+        zc.fit()
+        zc.zoom(by: 1000, at: CGPoint(x: 300, y: 200))
+        let atMax = zc.scale, offMax = zc.offset
+        zc.zoom(by: 1.25, at: CGPoint(x: 700, y: 500))
+        check(abs(atMax - 16) < 1e-9 && !zc.canZoomIn && zc.canZoomOut && zc.scale == atMax && zc.offset == offMax,
+              "zoom stops at 1600 % without moving (\(zc.percent) %, zoom-in button off)")
+        zc.zoom(by: 1e-6, at: CGPoint(x: 300, y: 200))
+        let offMin = zc.offset
+        zc.zoom(by: 0.8)
+        check(abs(zc.scale - 0.23) < 1e-9 && !zc.canZoomOut && zc.canZoomIn && zc.offset == offMin,
+              "zoom out stops at half the image's fit (\(String(format: "%.1f", zc.scale * 100)) %, below 25 %), zoom-out button off")
+        zc.actualSize()
+        check(abs(zc.scale - 1) < 1e-9, "100 % lies within the limits")
+        zc.imageSize = CGSize(width: 40, height: 40)   // tiny image in a big view: fit beyond 1600 %
+        zc.zoom(by: 1000)
+        check(abs(zc.scale - 2 * 750.0 / 40 * 0.92) < 1e-6 && zc.minScale == 0.25,
+              "tiny image: zoom in to 2x its fit (\(zc.percent) %), out to 25 %")
         p.camera.fitPlanet(p.fitRect)
         check(SharedZoom.scale == nil, "Fit planet: back to fitting every image")
         await p.applyToFolder()
@@ -1004,6 +1049,7 @@ extension TabTests {
                 d.mapTif = tif
                 await d.showGlobe()
                 if let cm = env["DEROT_SNAPSHOT_GLOBE_CM"].flatMap(Double.init) { d.globe.cm = cm }
+                if let z = env["DEROT_SNAPSHOT_GLOBE_ZOOM"].flatMap(Double.init) { d.globe.zoom(by: z) }
             }
             if env["DEROT_SNAPSHOT_GLOBE"] != nil { return }
             if env["DEROT_SNAPSHOT_FILTERS"] == "1" {   // Venus: the filter table (+ ghost when tagged)
