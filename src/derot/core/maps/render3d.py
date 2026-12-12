@@ -1,5 +1,5 @@
 """Shared ray-tracing pieces of the planet renderers: the globe (core/maps/globe.py, its own camera)
-and the simulation (core/simulate.py, the camera of a measured image).
+and the simulation (core/simulate/, the camera of a measured image).
 
 Rays are given as a start point in a plane through the planet's centre (body axes, equatorial
 radii) and one common direction toward the observer, ``d``. The surface is the spheroid

@@ -8,7 +8,7 @@ from typing import Annotated
 
 import typer
 
-from derot.core.simsheet import images_to_simulate
+from derot.core.simulate.sheet import images_to_simulate
 
 __all__ = ["images_to_simulate", "simulate_cmd"]
 
@@ -71,8 +71,8 @@ def simulate_cmd(
 ) -> None:
     """Simulate measured images: `<image>_sim.tif/.png`, comparison pictures and `.sim.json`."""
     from derot.core.io.images import read_image
-    from derot.core.simsheet import write_simulation
     from derot.core.simulate import SimOptions, simulate_image
+    from derot.core.simulate.sheet import write_simulation
 
     if source not in ("conv", "raw", "both"):
         typer.echo(f"--source is conv, raw or both, not {source!r}", err=True)

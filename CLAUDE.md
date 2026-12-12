@@ -312,7 +312,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     (table + ghost before/after), UV/IR chips, Derotate Colour section, Map of Colour/UV/IR; docs/validation/venus-uvir.md
   - [ ] V4 ghost-proof stacking + filter tag at capture (needs new captures)
 - [ ] Simulation tab (design docs/design/simulation.md; ⌘7 after Process, side by side, public reference maps on demand)
-  - [x] S1 (2026-12-10): `core/simulate.py` + `core/maps/render3d.py` (shading split out of the globe, pictures unchanged):
+  - [x] S1 (2026-12-10): `core/simulate/` + `core/maps/render3d.py` (shading split out of the globe, pictures unchanged):
     the image's measurement drives the view; phase, limb darkening, map texture, rings (ring map or nominal),
     moons and their shadows, outlines, look matching; synthetic truth + Horizons tests, 1000 px Saturn in 0.6 s
   - [x] S2 (2026-12-10): `derot simulate` + comparison sheets (side, overlay, swipe, blink); shadow transits within
@@ -325,7 +325,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     once per change; self-test (`DEROT_SELFTEST_ONLY=simulation`) and snapshot (`DEROT_SNAPSHOT_TAB=simulation`)
   - [x] S5 (2026-12-10): blink (hold Space), swipe (drag / arrows, horizontal switch), overlay (outlines with moon names,
     simulation blend), Save pictures with a choice of pictures; no service call when switching modes
-  - [x] S6 (2026-12-10): public reference maps on request (`core/refmaps.py`, pinned catalogue `refmaps.json`, SHA-256
+  - [x] S6 (2026-12-10): public reference maps on request (`core/simulate/refmaps.py`, pinned catalogue `refmaps.json`, SHA-256
     at download and before use, conversion to the map convention), `derot refmaps`, auto after the night's own maps;
     Hubble OPAL Jupiter/Saturn/Uranus/Neptune pinned 2026-12-11 (conventions from their READMEs; Jupiter checked on
     2026-01-03: GRS where it is, offset +6.5 deg vs +6.2 predicted; Saturn's ~1 deg is one belt edge, not geometry)
