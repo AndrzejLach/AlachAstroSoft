@@ -257,20 +257,31 @@ final class ProcessStore {
 
     // MARK: rendering
 
-    /// Dragging: render at half size right away (one request at a time, the latest wins).
+    /// Dragging: render at the stage's size right away (one request at a time, the latest wins).
     /// Otherwise: full size 250 ms after the last change (the Qt tab's timer).
     func scheduleRender(dragging: Bool) {
         guard path != nil else { return }
         renderTask?.cancel()
         if dragging {
-            let big = max(info?.width ?? 0, info?.height ?? 0)
-            Task { await render(scale: big > 400 ? 0.5 : 1) }
+            Task { await render(scale: dragScale) }
         } else {
             renderTask = Task {
                 try? await Task.sleep(for: .milliseconds(250))
                 if !Task.isCancelled { await render(scale: 1) }
             }
         }
+    }
+
+    /// Drag previews at about the size the stage shows the image, one pixel per view point (half size at most,
+    /// a power of 2 so the service keeps one shrunk copy, never under 300 px): a 2700 px stack fitted into the
+    /// stage renders at a quarter (Moon 2026-03-29: 670 -> 170 ms a drag frame); the release renders full size.
+    var dragScale: Double {
+        let big = max(info?.width ?? 0, info?.height ?? 0)
+        guard big > 400 else { return 1 }
+        let shown = Double(camera.scale)   // view points per image pixel
+        var s = 0.5
+        while s > 0.125, s / 2 >= shown, Double(big) * s / 2 >= 300 { s /= 2 }
+        return s
     }
 
     func render(scale: Double) async {
@@ -288,7 +299,7 @@ final class ProcessStore {
             let data = try await service.postData("api/process/render", ["path": .string(p), "recipe": recipe, "scale": .number(scale)])
             guard path == p else { return }
             result = NSImage(data: data)
-            status = "\(URL(fileURLWithPath: p).lastPathComponent): " + (scale < 1 ? "preview (half size)" : "ready")
+            status = "\(URL(fileURLWithPath: p).lastPathComponent): " + (scale < 1 ? "preview (\(Int((scale * 100).rounded())) %)" : "ready")
             await loadHistogram()
             if scale == 1 { await loadPsf() }
         } catch { self.error = error.localizedDescription }

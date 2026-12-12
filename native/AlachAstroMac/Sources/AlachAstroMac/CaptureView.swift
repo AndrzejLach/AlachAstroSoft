@@ -1,6 +1,24 @@
 import AppKit
 import SwiftUI
 
+/// The camera's live numbers and preview, apart from `CaptureStore` so that only the small views that show them
+/// (stage, HUDs, histogram, "Now" rows) are redrawn while the camera runs, not the whole Capture tab
+/// (docs/design/performance.md, step 4). Each property is set only when its value changed.
+@MainActor @Observable
+final class CaptureLive {
+    /// Counters (fps, frames, dropped, temperature): at most `counterInterval` apart, as nobody reads faster.
+    fileprivate(set) var counters = CaptureStats()
+    /// Preview analysis (histogram, peak, target, sharpness, size): once per new preview frame.
+    fileprivate(set) var frame = CaptureStats()
+    fileprivate(set) var recording: RecordingStats?
+    fileprivate(set) var image: NSImage?
+    fileprivate(set) var hasTarget = false
+    /// Seeing trace (sharpness over two minutes), appended at most every 0.1 s.
+    fileprivate(set) var seeing: [SeeingPoint] = []
+    fileprivate(set) var roiMoves = 0
+    static let counterInterval = 0.2
+}
+
 /// Phase 8a: the Capture tab's state. One camera at a time, shared with Collimate's camera source;
 /// the camera is open only while someone uses it (`users`) and released on quit.
 @MainActor @Observable
@@ -25,10 +43,15 @@ final class CaptureStore {
     var stretch = false { didSet { controller?.stretch = stretch } }
     private(set) var controller: CameraController?
     private(set) var ranges: [CamControl: ControlRange] = [:]
-    var stats = CaptureStats()
+    /// Live numbers and preview (observed on their own; views read them through small leaf views).
+    let live = CaptureLive()
+    /// The latest snapshot of the camera, every field current (for code and checks; not observed: views read `live`).
+    @ObservationIgnored private(set) var stats = CaptureStats()
+    /// True while a recording runs (set only when it changes, so the toolbar and inspector are not redrawn per frame).
+    private(set) var isRecording = false
     /// Focus helper (Phase 10b): lucky-peak sharpness meter and focus runs.
     let focus = FocusMeter()
-    var image: NSImage?
+    var image: NSImage? { live.image }
     var pixelSize: CGSize = .zero
     var error: String?
     var opening = false
@@ -51,7 +74,7 @@ final class CaptureStore {
     var planets: EqPlanets?
     private var planetsLoaded = Date.distantPast
     /// Sharpness of the planet over the last two minutes (seeing indicator).
-    var seeing: [SeeingPoint] = []
+    var seeing: [SeeingPoint] { live.seeing }
     private var lastSeeing = Date.distantPast
     var root = UserDefaults.standard.string(forKey: "captureRoot") ?? (NSHomeDirectory() + "/ASICAP") {
         didSet { UserDefaults.standard.set(root, forKey: "captureRoot") }
@@ -70,12 +93,14 @@ final class CaptureStore {
         didSet { UserDefaults.standard.set(follow, forKey: "captureFollow") }
     }
     var recordings: [RecordingStats] = []
-    var roiMoves = 0
+    var roiMoves: Int { live.roiMoves }
     private var lastMove = Date.distantPast
     static let targets = ["Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Moon", "Sun", "Other"]
     private var users: Set<String> = []
     private var poller: Task<Void, Never>?
     private var fitted = false
+    @ObservationIgnored private var lastCounters = Date.distantPast
+    @ObservationIgnored private var lastCGImage: CGImage?
 
     init(service: DerotService) { self.service = service }
 
@@ -171,6 +196,9 @@ final class CaptureStore {
             await Task.detached { c.stop() }.value
         }
         stats = CaptureStats()
+        live.counters = CaptureStats(); live.frame = CaptureStats(); live.recording = nil; live.hasTarget = false
+        live.image = nil; lastCGImage = nil
+        if isRecording { isRecording = false }
     }
 
     func uses(_ user: String) -> Bool { users.contains(user) }
@@ -222,7 +250,9 @@ final class CaptureStore {
     }
 
     /// Recent best sharpness (95th percentile of the last minute) and the current value as a share of it.
-    var seeingNow: (value: Double, best: Double)? {
+    var seeingNow: (value: Double, best: Double)? { Self.seeingNow(seeing) }
+
+    static func seeingNow(_ seeing: [SeeingPoint]) -> (value: Double, best: Double)? {
         guard let last = seeing.last else { return nil }
         let recent = seeing.filter { last.t.timeIntervalSince($0.t) < 60 }.map(\.v).sorted()
         guard recent.count >= 5 else { return nil }
@@ -232,13 +262,13 @@ final class CaptureStore {
     private func noteSeeing() {
         guard let v = stats.sharpness, Date().timeIntervalSince(lastSeeing) >= 0.1 else { return }
         lastSeeing = Date()
-        seeing.append(SeeingPoint(t: lastSeeing, v: v))
-        if let first = seeing.first, lastSeeing.timeIntervalSince(first.t) > 120 {
-            seeing.removeFirst(seeing.prefix { lastSeeing.timeIntervalSince($0.t) > 120 }.count)
+        var pts = live.seeing
+        pts.append(SeeingPoint(t: lastSeeing, v: v))
+        if let first = pts.first, lastSeeing.timeIntervalSince(first.t) > 120 {
+            pts.removeFirst(pts.prefix { lastSeeing.timeIntervalSince($0.t) > 120 }.count)
         }
+        live.seeing = pts
     }
-
-    var isRecording: Bool { stats.recording.map { !$0.finished } ?? false }
 
     /// Records every frame to <root>/<Target>/<YYYY-MM-DD>Z/<YYYY-MM-DD-HHMM_T>-<Target>.ser.
     func record() async {
@@ -305,6 +335,9 @@ final class CaptureStore {
         }
     }
 
+    /// Every 40 ms: takes the camera's snapshot and hands on only what changed. The preview image and its analysis
+    /// change when the preview queue has made a new frame (~30 a second at most), the counters are shown at 5 Hz,
+    /// the recording on every change; nothing is set when the camera sent nothing new.
     private func pull() {
         guard let c = controller else { return }
         let (s, img) = c.snapshot
@@ -314,12 +347,27 @@ final class CaptureStore {
             Task { await release(all: true) }
             return
         }
-        if let img {
-            image = NSImage(cgImage: img.image, size: NSSize(width: img.image.width, height: img.image.height))
+        let recordingNow = s.recording.map { !$0.finished } ?? false
+        if recordingNow != isRecording { isRecording = recordingNow }
+        if s.recording != live.recording { live.recording = s.recording }
+        let now = Date(), shown = live.counters
+        let changed = s.frames != shown.frames || s.fps != shown.fps || s.dropped != shown.dropped || s.timeouts != shown.timeouts
+            || s.restarts != shown.restarts || s.temperature != shown.temperature || s.width != shown.width || s.raw16 != shown.raw16
+        if changed, now.timeIntervalSince(lastCounters) >= CaptureLive.counterInterval {
+            lastCounters = now
+            live.counters = s
+        }
+        let newFrame = img.map { $0.image !== lastCGImage } ?? false
+        if let img, newFrame {
+            lastCGImage = img.image
+            live.image = NSImage(cgImage: img.image, size: NSSize(width: img.image.width, height: img.image.height))
+            live.frame = s
+            if (s.target != nil) != live.hasTarget { live.hasTarget = s.target != nil }
             let size = CGSize(width: img.image.width, height: img.image.height)
             if size != pixelSize { pixelSize = size; stage.imageSize = size; fitted = false }
             if !fitted { stage.fit(nil, margin: 0.96); fitted = true }
         }
+        guard newFrame else { return }   // follow, seeing and focus work on a new preview frame's analysis
         followTarget()
         noteSeeing()
         if let t = s.targetTime { focus.add(sharpness: s.focusDetail ?? s.sharpness, starHFD: s.starHFD, at: t) }
@@ -333,7 +381,7 @@ final class CaptureStore {
         let limit = max(12, 0.06 * Double(min(stats.width, stats.height)))
         guard abs(t.x - Double(stats.width) / 2) > limit || abs(t.y - Double(stats.height) / 2) > limit else { return }
         lastMove = Date()
-        roiMoves += 1
+        live.roiMoves += 1
         centreOnTarget()
     }
 
@@ -362,11 +410,7 @@ struct CaptureView: View {
             CaptureSidebar().navigationSplitViewColumnWidth(min: 230, ideal: 260)
         } detail: {
             VStack(spacing: 0) {
-                ImageStage(image: store.image, pixelSize: store.pixelSize, camera: store.stage) { cam in
-                    if store.isRunning {
-                        TargetOverlay(target: store.stats.target, size: store.pixelSize, expected: store.expectedDiscPx, camera: cam)
-                    }
-                }
+                CaptureStage()
                 .overlay {
                     if !store.isRunning {
                         ContentUnavailableView {
@@ -383,7 +427,7 @@ struct CaptureView: View {
                 }
                 .overlay(alignment: .topTrailing) { ZoomControls(camera: store.stage, fitRect: nil).padding(14) }
                 .overlay(alignment: .topLeading) { if store.isRunning { RateHUD().padding(14) } }
-                .overlay(alignment: .bottom) { if let r = store.stats.recording, !r.finished { RecordingHUD(r: r).padding(.bottom, 16) } }
+                .overlay(alignment: .bottom) { LiveRecordingHUD() }
                 .overlay(alignment: .top) {
                     if let e = store.error { ErrorBanner(text: e) { store.error = nil }.padding(.horizontal, 80) }
                 }
@@ -392,10 +436,7 @@ struct CaptureView: View {
                 } else if store.isRunning, adc.isOpen {
                     AdcPanel().frame(height: 180).padding(.horizontal, 16).padding(.vertical, 10)
                 } else if store.isRunning {
-                    HStack(alignment: .top, spacing: 20) {
-                        HistogramView(hist: store.stats.histogram, peakPct: store.stats.peakPct, saturatedPct: store.stats.saturatedPct)
-                        SeeingTrace(points: store.seeing, now: store.seeingNow)
-                    }
+                    CaptureMeters()
                     .frame(height: 120).padding(.horizontal, 16).padding(.vertical, 10)
                 }
             }
@@ -452,12 +493,64 @@ struct CaptureView: View {
     }
 }
 
+/// The live preview and the target over it: the only part of the stage redrawn per preview frame.
+struct CaptureStage: View {
+    @Environment(CaptureStore.self) private var store
+
+    var body: some View {
+        let live = store.live
+        ImageStage(image: live.image, pixelSize: store.pixelSize, camera: store.stage) { cam in
+            if store.isRunning {
+                TargetOverlay(target: live.frame.target, size: store.pixelSize, expected: store.expectedDiscPx, camera: cam)
+            }
+        }
+    }
+}
+
+/// Recording progress over the stage, while a recording runs.
+struct LiveRecordingHUD: View {
+    @Environment(CaptureStore.self) private var store
+
+    var body: some View {
+        if let r = store.live.recording, !r.finished { RecordingHUD(r: r).padding(.bottom, 16) }
+    }
+}
+
+/// Histogram and seeing trace under the stage.
+struct CaptureMeters: View {
+    @Environment(CaptureStore.self) private var store
+
+    var body: some View {
+        let live = store.live
+        HStack(alignment: .top, spacing: 20) {
+            HistogramView(hist: live.frame.histogram, peakPct: live.frame.peakPct, saturatedPct: live.frame.saturatedPct)
+            SeeingTrace(points: live.seeing, now: CaptureStore.seeingNow(live.seeing))
+        }
+    }
+}
+
+/// The sidebar's "Now" rows (counters at 5 Hz).
+struct CaptureNowRows: View {
+    @Environment(CaptureStore.self) private var store
+
+    var body: some View {
+        let s = store.live.counters
+        LabeledContent("Frames") { Text("\(s.frames)").monospacedDigit() }
+        LabeledContent("Rate") { Text(String(format: "%.1f fps", s.fps)).monospacedDigit() }
+        LabeledContent("Dropped") { Text("\(s.dropped)").monospacedDigit() }
+        if s.restarts > 0 { LabeledContent("Video restarts") { Text("\(s.restarts)").monospacedDigit() } }
+        if let t = s.temperature { LabeledContent("Sensor") { Text(String(format: "%.1f °C", t)).monospacedDigit() } }
+        if store.uses("collimate") { Label("Also feeding Collimate", systemImage: "scope").font(.caption) }
+        if store.live.roiMoves > 0 { LabeledContent("ROI moves") { Text("\(store.live.roiMoves)").monospacedDigit() } }
+    }
+}
+
 /// fps, frame count and dropped frames over the stage.
 struct RateHUD: View {
     @Environment(CaptureStore.self) private var store
 
     var body: some View {
-        let s = store.stats
+        let s = store.live.counters
         VStack(alignment: .leading, spacing: 2) {
             Text(String(format: "%.0f fps", s.fps)).font(Theme.brand(24, .semibold).monospacedDigit())
             HStack(spacing: 8) {
@@ -640,15 +733,7 @@ struct CaptureSidebar: View {
                 if let n = store.sdkNote { Text(n).font(.caption).foregroundStyle(.secondary) }
             }
             if store.isRunning {
-                Section("Now") {
-                    LabeledContent("Frames") { Text("\(store.stats.frames)").monospacedDigit() }
-                    LabeledContent("Rate") { Text(String(format: "%.1f fps", store.stats.fps)).monospacedDigit() }
-                    LabeledContent("Dropped") { Text("\(store.stats.dropped)").monospacedDigit() }
-                    if store.stats.restarts > 0 { LabeledContent("Video restarts") { Text("\(store.stats.restarts)").monospacedDigit() } }
-                    if let t = store.stats.temperature { LabeledContent("Sensor") { Text(String(format: "%.1f °C", t)).monospacedDigit() } }
-                    if store.uses("collimate") { Label("Also feeding Collimate", systemImage: "scope").font(.caption) }
-                    if store.roiMoves > 0 { LabeledContent("ROI moves") { Text("\(store.roiMoves)").monospacedDigit() } }
-                }
+                Section("Now") { CaptureNowRows() }
             }
             if !store.recordings.isEmpty {
                 Section("Recorded") {
@@ -795,7 +880,7 @@ struct CaptureInspector: View {
                     Text("None").tag(0); Text("Horizontal").tag(1); Text("Vertical").tag(2); Text("Both").tag(3)
                 }
                 Button("Centre on the planet", systemImage: "scope") { store.centreOnTarget() }
-                    .disabled(store.stats.target == nil)
+                    .disabled(!store.live.hasTarget)
                     .help("Move the ROI on the sensor so the planet is in the middle")
             }
             Section("USB") {

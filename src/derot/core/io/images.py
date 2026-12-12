@@ -35,6 +35,35 @@ def read_image(path: str | Path) -> Frame:
     raise UnsupportedFormat(f"{path}: unsupported image type {suffix!r}")
 
 
+def image_info(path: str | Path) -> tuple[int, int, str]:
+    """(width, height, dtype) of an image as ``read_image`` would return it, from the file header
+    where the format allows (TIFF, PNG); FITS and anything unusual are read in full."""
+    path = Path(path)
+    suffix = path.suffix.lower()
+    try:
+        if suffix in TIFF_SUFFIXES:
+            with tifffile.TiffFile(path) as tif:
+                page = tif.pages.first
+                kind = np.dtype(page.dtype).kind if page.dtype is not None else ""
+                spp = int(page.samplesperpixel)
+                if kind in "uif" and spp in (1, 3, 4) and int(page.imagedepth) == 1:
+                    return int(page.imagewidth), int(page.imagelength), str(np.dtype(page.dtype))
+        elif suffix in PNG_SUFFIXES:
+            with path.open("rb") as fh:
+                head = fh.read(26)
+            if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
+                depth, colour = head[24], head[25]
+                if colour != 3:  # palette PNGs decode to 8-bit colour: read them
+                    dtype = "uint16" if depth == 16 else "uint8"
+                    w = int.from_bytes(head[16:20], "big")
+                    return w, int.from_bytes(head[20:24], "big"), dtype
+    except (OSError, ValueError, tifffile.TiffFileError):
+        pass
+    meta = read_image(path)
+    h, w = meta.data.shape[:2]
+    return int(w), int(h), str(meta.data.dtype)
+
+
 def _layout_for(data: NDArray[Any], path: Path) -> tuple[NDArray[Any], ColorLayout]:
     if data.ndim == 2:
         return data, ColorLayout.MONO

@@ -27,12 +27,27 @@ SKY_INK = (230, 209, 201)
 REVIEW = (60, 60, 230)
 
 
+# images above this many values take their display levels from a regular subsample
+_LEVEL_SAMPLES = 1 << 22
+
+
+def display_levels(a: NDArray[Any]) -> tuple[float, float]:
+    """1st and 99.95th percentile of every value; a large image is sampled on a regular grid
+    (every k-th row and column, about 4 M values) instead of sorting all of it."""
+    sample = a
+    if a.size > _LEVEL_SAMPLES:
+        k = math.ceil(math.sqrt(a.size / _LEVEL_SAMPLES))
+        sample = a[::k, ::k]
+    lo, hi = np.percentile(sample, [1, 99.95])
+    return float(lo), float(hi)
+
+
 def to_display(data: NDArray[Any]) -> NDArray[np.uint8]:
-    a = data.astype(np.float64)
+    a = data.astype(np.float32)
     if a.ndim == 3:
         a = a[..., ::-1]  # RGB -> BGR
-    lo, hi = np.percentile(a, 1), np.percentile(a, 99.95)
-    scaled = np.clip((a - lo) / max(hi - lo, 1e-9), 0, 1) ** 0.8 * 255
+    lo, hi = display_levels(a)
+    scaled = np.clip((a - lo) * np.float32(1 / max(hi - lo, 1e-9)), 0, 1) ** np.float32(0.8) * 255
     out: NDArray[np.uint8] = scaled.astype(np.uint8)
     if out.ndim == 2:
         out = np.asarray(cv2.cvtColor(out, cv2.COLOR_GRAY2BGR), dtype=np.uint8)

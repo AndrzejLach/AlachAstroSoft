@@ -225,7 +225,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   whole night: `uv run derot night <folder> --preset venus-uvir` (stops with the suggestion table until filters are confirmed);
   in the app: Filters (Measure toolbar / Derotate → Colour), Derotate → Colour (UV + IR), Map → Map of Colour/UV/IR;
   screenshots: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_FILTERS=1` or `DEROT_SNAPSHOT_COLOUR=<png>`
-- Tab-switch timing: `DEROT_TABBENCH=3 [DEROT_TABBENCH_TOOLBAR=1] [DEROT_TABBENCH_REBUILD=1]` on the app binary with a
+- Tab-switch timing: `DEROT_TABBENCH=3 [DEROT_TABBENCH_TOOLBAR=1] [DEROT_TABBENCH_REBUILD=1] [DEROT_TABBENCH_BUDGET=250]
+  [DEROT_TABBENCH_FIRST_BUDGET=2000]` (budgets: exit 3 when a tab's best revisit / first visit is slower; the release build
+  runs it after the self-test, once more on failure) on the app binary with a
   session folder → per-switch ms, first visit vs kept (docs/design/performance.md)
 - Simulation (S2): `uv run derot simulate <images|folders> [--map auto|none|PATH] [--processed] [--rings auto|map|nominal|off]
   [--compare side,overlay,swipe,blink] [--source conv|raw|both] [--lon-offset D] [--out DIR]` → `<folder>/simulated/`
@@ -737,3 +739,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-12-09: Tab loads run once (performance plan step 3): a kept tab's `.task`s still run whenever it comes back, so every
   load checks first (Venus status once per folder, Collimate on an equipment revision, ADC prediction per target/setup or
   5 min, map version after a Process save, Process's derotated/ once per folder). Revisits send no requests.
+- 2026-12-12: Performance steps 4–6 (docs/design/performance.md). Capture: live values in `CaptureLive`, set only on
+  change (counters 5 Hz, preview per new frame), read only by leaf views (app CPU ~115 % -> ~60 % on the simulator).
+  Service: frame size from the header; folder pairing and preview PNGs cached and keyed by the files' mtime + size
+  (folder entries, siblings, twin folders, sidecars), never by time; Process drags at the stage's size. The release
+  build fails when a tab's best revisit exceeds 250 ms (`DEROT_TABBENCH_BUDGET`, one retry).

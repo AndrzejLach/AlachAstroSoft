@@ -240,7 +240,7 @@ struct FocusPanel: View {
                                 String(format: f.mode == "planet" ? "%.1f" : "%.2f px", f.best ?? 0)))
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 } else {
-                    Text(store.stats.target == nil ? "No planet or star in view." : "Measuring…").font(.caption).foregroundStyle(.secondary)
+                    Text(!store.live.hasTarget ? "No planet or star in view." : "Measuring…").font(.caption).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 10) {
                     Toggle("Beep", isOn: $f.beep).toggleStyle(.switch).controlSize(.mini)

@@ -91,6 +91,22 @@ if grep -q "^FAIL" "$LOG" || ! grep -q "^PASS" "$LOG" || ! grep -q "^SELFTEST OK
 fi
 echo "SELFTEST OK ($(grep -c '^PASS' "$LOG") checks)"
 
+# Tab-switch regression guard (docs/design/performance.md, step 6): every tab's fastest revisit must stay
+# under the budget (and its first visit under a loose one); one retry, since a busy machine can slow a run.
+TAB_BUDGET="${DEROT_TABBENCH_BUDGET:-250}"
+TAB_FIRST_BUDGET="${DEROT_TABBENCH_FIRST_BUDGET:-2000}"
+BENCH_LOG="$ROOT/out/native_tabbench.log"
+echo "== tab switches (budget: revisits < ${TAB_BUDGET} ms, first visits < ${TAB_FIRST_BUDGET} ms)"
+for attempt in 1 2; do
+  env -i HOME="$CLEAN" PATH=/usr/bin:/bin DEROT_TABBENCH=3 DEROT_TABBENCH_BUDGET="$TAB_BUDGET" \
+    DEROT_TABBENCH_FIRST_BUDGET="$TAB_FIRST_BUDGET" \
+    "$APP/Contents/MacOS/AlachAstroSoft" "$SESSION" > "$BENCH_LOG" 2>&1 || true
+  grep -E "^TABBENCH [A-Z][a-z]+:|^TABBENCH (OK|SLOW)" "$BENCH_LOG"
+  grep -q "^TABBENCH OK" "$BENCH_LOG" && break
+  if [[ $attempt == 2 ]]; then echo "TAB SWITCHES TOO SLOW (see $BENCH_LOG)"; exit 1; fi
+  echo "-- over budget, once more"
+done
+
 find dist -maxdepth 1 -name 'AlachAstroSoft-Native-*.zip' -delete  # the old name (zsh: no glob error)
 ditto -c -k --keepParent "$APP" "dist/AlachAstroSoft-${VERSION}-arm64.zip"
 ls -la "dist/AlachAstroSoft-${VERSION}-arm64.zip"
