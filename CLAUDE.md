@@ -42,7 +42,8 @@ Drift charts, projection maps, observation planning, measurement CSV databases b
 - Packaging: the SwiftUI app with the core embedded as a PyInstaller-built `derot-service`
   (`scripts/build_native_app.sh` → `dist/AlachAstroSoft.app`). Optional signing and notarization
   with an Apple Developer account.
-- CI: GitHub Actions (`.github/workflows/ci.yml`, macos-latest, uv): ruff, mypy on `core/`, pytest.
+- CI: GitHub Actions (`.github/workflows/ci.yml`, uv): ruff, mypy on `core/` (strict), `service/` and `cli/`, pytest
+  (macos-latest); a second job on macos-26 (Xcode 26) builds the SwiftUI app and runs `scripts/native_selftest.sh`.
 
 ## Project layout
 ```
@@ -228,6 +229,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   in the app: Simulation tab (⌘7); screenshot `DEROT_SNAPSHOT_TAB=simulation [DEROT_SNAPSHOT_SIM_OUTLINES=1] [DEROT_SNAPSHOT_SIM_MODE=side|blink|swipe|overlay]
   [DEROT_SNAPSHOT_SIM_ON=image|simulation|both] [DEROT_SNAPSHOT_SIM_ZOOM=3]`; `derot simulate ... --colour auto|map|image --outlines-on none|image|simulation|both
   --layers limb,terminator,grid,cm,lon0,rings,moons`; service `POST /api/simulate/fit-offset` (best map longitude offset)
+- App self-test as CI runs it (dev app, fake camera SDKs, empty HOME): `scripts/native_selftest.sh`
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
 

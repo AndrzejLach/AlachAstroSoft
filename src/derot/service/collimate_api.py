@@ -29,6 +29,8 @@ import binascii
 import os
 import threading
 import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -92,11 +94,11 @@ class Controller:
             self.session = CollimationSession(opts, profile=prof, element=element.key)
             self.seq, self.frame, self.frame_name, self.files, self.errors = 0, None, "", 0, []
             self.log, self._saved = None, 0.0
+            target: Callable[[threading.Event], None]
             if src == "simulator":
                 self.source, self.folder = "simulator", None
                 self.rig = _rig(int(body.get("seed", 1)), info)
                 target = self._simulate
-                watcher = None
             elif src == "folder":
                 d = Path(str(body.get("folder", ""))).expanduser()
                 if not d.is_dir():
@@ -105,22 +107,20 @@ class Controller:
                 watcher = FolderWatcher(
                     d, include_existing=bool(body.get("include_existing", False))
                 )
-                target = self._watch
+                target = partial(self._watch, watcher=watcher)
             elif src == "stream":
                 self.source, self.folder = "stream", None
                 sim = body.get("simulate")
                 self.rig = _rig(int(sim), info) if sim is not None else None
-                d = Path(str(body.get("folder") or "")).expanduser() if body.get("folder") else None
-                if d is not None and d.is_dir():
-                    self.folder = d  # where the session log goes
+                if folder is not None and folder.is_dir():
+                    self.folder = folder  # where the session log goes
                 self._stop = threading.Event()
                 self._live = True
                 return self.state()
             else:
                 raise ApiError(400, f"unknown source {src!r}")
             self._stop = threading.Event()
-            args = (self._stop, watcher) if watcher else (self._stop,)
-            self._thread = threading.Thread(target=target, args=args, daemon=True)
+            self._thread = threading.Thread(target=target, args=(self._stop,), daemon=True)
             self._thread.start()
         return self.state()
 

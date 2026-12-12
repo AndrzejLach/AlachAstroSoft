@@ -142,8 +142,8 @@ def compose_cmd(
 ) -> None:
     """Venus colour from UV + IR: derotate both to shared moments and frame, then mix
     R = IR, G = IR/2 + UV/2, B = UV, brightness = UV -> <night>/compose/."""
-    from derot.cli.derotate import parse_step
     from derot.core.compose import ComposeOptions, run_compose
+    from derot.core.ephem.table import parse_step
 
     opts = ComposeOptions(
         g_ir=g_ir,
