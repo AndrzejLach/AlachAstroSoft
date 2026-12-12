@@ -458,6 +458,13 @@ struct StackInspector: View {
         @Bindable var store = store
         Form {
             InspectorMode(advanced: $advanced)
+            if store.captures.isEmpty {
+                // nothing to set before captures are found (ux-audit-2 I7)
+                Section {
+                    Text(store.folder == nil ? "Open a night with SER/AVI captures (⌘O)." : "No captures in this folder.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            } else {
             Section("Frames") {
                 KeepControls()
                 if advanced, let c = store.selected {
@@ -494,6 +501,7 @@ struct StackInspector: View {
                         }
                     }
                 }
+            }
             }
         }
         .formStyle(.grouped)

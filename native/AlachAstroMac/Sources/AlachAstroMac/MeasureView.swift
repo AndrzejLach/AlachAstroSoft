@@ -333,20 +333,7 @@ struct MeasureInspector: View {
             InspectorMode(advanced: $advanced)
             if let d = store.detail {
                 Section { header(d) }
-                if advanced, store.outline != nil {
-                    Section("Outline") {
-                        OutlineSlider(label: "Centre x", key: \.centerX, range: store.ranges.x, step: 0.05, decimals: 2)
-                        OutlineSlider(label: "Centre y", key: \.centerY, range: store.ranges.y, step: 0.05, decimals: 2)
-                        OutlineSlider(label: "Radius", key: \.eqRadiusPx, range: store.ranges.r, step: 0.05, decimals: 2)
-                        OutlineSlider(label: "North (°)", key: \.rotationDeg, range: -180...180, step: 0.1, decimals: 1)
-                        Toggle("Mirrored (E-W)", isOn: Binding(
-                            get: { store.outline?.mirrored ?? false },
-                            set: { v in store.edit { $0.mirrored = v } }))
-                        Button("Reset outline", systemImage: "arrow.counterclockwise") { store.resetOutline() }
-                            .disabled(store.outline == store.fitted)
-                            .help("Back to the measurement this frame had when you opened it")
-                    }
-                }
+                // the actions first, where they stay put whatever is open below (ux-audit-2 I6)
                 Section {
                     Button { Task { await store.autofitCurrent() } } label: {
                         Label(store.busy ? "Fitting…" : "Auto-fit this frame", systemImage: "scope")
@@ -362,6 +349,20 @@ struct MeasureInspector: View {
                     .tint(Theme.astro)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(store.outline == nil && store.current.map { $0.id == store.frames.last?.id } ?? true)
+                }
+                if advanced, store.outline != nil {
+                    Section("Outline") {
+                        OutlineSlider(label: "Centre x", key: \.centerX, range: store.ranges.x, step: 0.05, decimals: 2)
+                        OutlineSlider(label: "Centre y", key: \.centerY, range: store.ranges.y, step: 0.05, decimals: 2)
+                        OutlineSlider(label: "Radius", key: \.eqRadiusPx, range: store.ranges.r, step: 0.05, decimals: 2)
+                        OutlineSlider(label: "North (°)", key: \.rotationDeg, range: -180...180, step: 0.1, decimals: 1)
+                        Toggle("Mirrored (E-W)", isOn: Binding(
+                            get: { store.outline?.mirrored ?? false },
+                            set: { v in store.edit { $0.mirrored = v } }))
+                        Button("Reset outline", systemImage: "arrow.counterclockwise") { store.resetOutline() }
+                            .disabled(store.outline == store.fitted)
+                            .help("Back to the measurement this frame had when you opened it")
+                    }
                 }
                 if advanced, let e = d.payload.measurement?.ephemeris {
                     Section("Ephemeris") {
@@ -421,7 +422,7 @@ struct MeasureInspector: View {
     }
 }
 
-/// Slider + exact field + reset to the fitted value (as the Qt SliderSpin).
+/// Slider + exact field; double-click resets to the fitted value.
 struct OutlineSlider: View {
     @Environment(MeasureStore.self) private var store
     let label: String
@@ -444,11 +445,12 @@ struct OutlineSlider: View {
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()
                     .frame(width: 78)
-                Button { store.reset(key) } label: { Image(systemName: "arrow.counterclockwise").accessibilityLabel("Reset \(label)") }
-                    .buttonStyle(.borderless)
-                    .disabled(fitted == nil || fitted == store.outline?[keyPath: key])
-                    .help(fitted.map { "Reset to \(String(format: "%.\(decimals)f", $0))" } ?? "Reset")
             }
+            // double-click the name to go back to the fitted value (a reset arrow on every row was noise, ux-audit-2 I6)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { if fitted != nil { store.reset(key) } }
+            .help(fitted.map { "Double-click to reset to \(String(format: "%.\(decimals)f", $0)); Reset outline resets all" } ?? "")
+            .accessibilityAction(named: "Reset \(label)") { store.reset(key) }
             Slider(value: value, in: range.lowerBound...max(range.upperBound, range.lowerBound + step))
         }
     }

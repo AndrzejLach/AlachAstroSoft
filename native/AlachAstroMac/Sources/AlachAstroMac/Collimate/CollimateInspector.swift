@@ -5,16 +5,20 @@ import SwiftUI
 
 struct CollimateInspector: View {
     @Environment(CollimateStore.self) private var store
+    @AppStorage("advanced.collimate") private var advanced = false
 
+    /// Simple: the source, the advice and recording a turn; Advanced adds telescope, calibration and
+    /// settings (ux-audit-2 I8: it had no mode and showed everything at once).
     var body: some View {
         Form {
             if let s = store.state, !s.source.isEmpty {
+                InspectorMode(advanced: $advanced)
                 CollimateSourceSection(s: s)
-                CollimateTelescopeSection(s: s)
+                if advanced { CollimateTelescopeSection(s: s) }
                 CollimateAdviceSection(s: s)
-                CollimateCalibrationSection(s: s)
+                if advanced { CollimateCalibrationSection(s: s) }
                 CollimateRecordTurnSection(s: s)
-                CollimateSettingsSection(s: s)
+                if advanced { CollimateSettingsSection(s: s) }
             } else {
                 if let t = store.telescope, let p = t.profile, t.ready {
                     Section("Telescope") {
@@ -155,6 +159,7 @@ struct CollimateCalibrationSection: View {
 struct CollimateRecordTurnSection: View {
     @Environment(CollimateStore.self) private var store
     let s: CollState
+    @State private var confirmReset = false
 
     var body: some View {
         @Bindable var store = store
@@ -174,7 +179,12 @@ struct CollimateRecordTurnSection: View {
                 Button("Record") { Task { await store.recordManual() } }.disabled(store.busy)
                 Spacer()
                 Button("Undo last") { Task { await store.post("undo") } }.disabled(s.segments.count < 2)
-                Button("Start over") { Task { await store.post("reset") } }
+                Button("Start over", role: .destructive) { confirmReset = true }
+                    .confirmationDialog("Start over?", isPresented: $confirmReset) {
+                        Button("Start over", role: .destructive) { Task { await store.post("reset") } }
+                    } message: {
+                        Text("Drops the recorded turns and what the app learned about the screws; the session log so far is kept.")
+                    }
             }
         }
         .help("Any turn you made that the app did not suggest. Clockwise = \(s.adjusted?.seenFrom ?? "seen from behind the telescope").")

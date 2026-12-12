@@ -11,9 +11,10 @@ struct CaptureInspector: View {
         @Bindable var store = store
         Form {
             InspectorMode(advanced: $advanced)
-            CaptureExposureSection()
-            CaptureFrameSection()
-            CaptureRecordSection()
+            // Simple: exposure, gain, ROI, target, limit, folder, follow (ux-audit-2 I7)
+            CaptureExposureSection(advanced: advanced)
+            CaptureFrameSection(advanced: advanced)
+            CaptureRecordSection(advanced: advanced)
             Section("Display") {
                 Toggle("Stretch preview", isOn: $store.stretch)
                     .help("Brighten the preview only; recorded data are never stretched")
@@ -55,6 +56,7 @@ struct CaptureInspector: View {
 
 /// Target, its preset, recording limit and folder, follow and auto-ingest.
 struct CaptureRecordSection: View {
+    var advanced = true
     @Environment(CaptureStore.self) private var store
     @Environment(AppModel.self) private var app
 
@@ -82,14 +84,14 @@ struct CaptureRecordSection: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .help("From the active equipment setup and the ephemeris now; drawn as the dotted circle")
             }
-            HStack {
+            if advanced { HStack {
                 Text(store.presets[store.target] != nil ? "Uses your last \(store.target) settings" : "\(store.target) defaults")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Reset") { store.resetPreset() }.controlSize(.small)
                     .disabled(store.presets[store.target] == nil)
                     .help("Back to the built-in defaults for this target")
-            }
+            } }
             Picker("Limit", selection: $store.limitKind) {
                 Text("Frames").tag("frames"); Text("Seconds").tag("seconds"); Text("None").tag("none")
             }
@@ -114,8 +116,8 @@ struct CaptureRecordSection: View {
             .help("Recordings go to <folder>/<Target>/<date>Z/<date-HHMM_T>-<Target>.ser, like ASICap")
             Toggle("Follow the planet", isOn: $store.follow)
                 .help("Move the ROI on the sensor to keep the planet centred as it drifts (preview and recording)")
-            Toggle("Ingest + grade each recording", isOn: $store.autoIngest)
-                .help("When a recording ends, find and grade the planet in every frame (like the Stack tab's Analyse), ready to stack")
+            if advanced { Toggle("Ingest + grade each recording", isOn: $store.autoIngest)
+                .help("When a recording ends, find and grade the planet in every frame (like the Stack tab's Analyse), ready to stack") }
         }
         .disabled(store.isRecording)
     }
@@ -123,6 +125,7 @@ struct CaptureRecordSection: View {
 
 /// Exposure, gain and offset.
 struct CaptureExposureSection: View {
+    var advanced = true
     @Environment(CaptureStore.self) private var store
 
     var body: some View {
@@ -148,17 +151,18 @@ struct CaptureExposureSection: View {
                     Text("\(store.settings.gain)").monospacedDigit().frame(width: 36, alignment: .trailing)
                 }
             }
-            LabeledContent("Offset") {
+            if advanced { LabeledContent("Offset") {
                 Stepper("\(store.settings.offset)", value: $store.settings.offset, in: Int(store.controlRange(.offset, 0, 255).lowerBound)...Int(store.controlRange(.offset, 0, 255).upperBound))
                     .monospacedDigit()
             }
-            .help("Black level (ASICap's Brightness): just high enough that no pixel sits at 0")
+            .help("Black level (ASICap's Brightness): just high enough that no pixel sits at 0") }
         }
     }
 }
 
 /// ROI, bit depth, binning, flip and centring on the planet.
 struct CaptureFrameSection: View {
+    var advanced = true
     @Environment(CaptureStore.self) private var store
 
     var body: some View {
@@ -175,6 +179,7 @@ struct CaptureFrameSection: View {
             }
             .help("Region of interest: smaller = faster. 480 × 480 fits Saturn and Jupiter at your scale")
             .disabled(store.isRecording)
+            if advanced {
             Picker("Bit depth", selection: $store.settings.raw16) {
                 Text("RAW8").tag(false)
                 Text("RAW16").tag(true).disabled(!(store.info?.raw16 ?? false))
@@ -188,6 +193,7 @@ struct CaptureFrameSection: View {
             }
             Picker("Flip", selection: $store.settings.flip) {
                 Text("None").tag(0); Text("Horizontal").tag(1); Text("Vertical").tag(2); Text("Both").tag(3)
+            }
             }
             Button("Centre on the planet", systemImage: "scope") { store.centreOnTarget() }
                 .disabled(!store.live.hasTarget)
