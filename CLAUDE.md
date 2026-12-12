@@ -241,6 +241,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   in the app: Simulation tab (⌘7); screenshot `DEROT_SNAPSHOT_TAB=simulation [DEROT_SNAPSHOT_SIM_OUTLINES=1] [DEROT_SNAPSHOT_SIM_MODE=side|blink|swipe|overlay]
   [DEROT_SNAPSHOT_SIM_ON=image|simulation|both] [DEROT_SNAPSHOT_SIM_ZOOM=3]`; `derot simulate ... --colour auto|map|image --outlines-on none|image|simulation|both
   --layers limb,terminator,grid,cm,lon0,rings,moons`; service `POST /api/simulate/fit-offset` (best map longitude offset)
+- Session status (what each step has done for a night): service `GET /api/session/status?folder=`; Process
+  simple sliders `POST /api/process/macros` (`controls.apply_macros`); `POST /api/winjupos/import`,
+  `POST /api/refmaps/add`, `POST /api/night/preset/save` (service/extras_api.py)
 - App self-test as CI runs it (dev app, fake camera SDKs, empty HOME): `scripts/native_selftest.sh`
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)
@@ -343,6 +346,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     at download and before use, conversion to the map convention), `derot refmaps`, auto after the night's own maps;
     Hubble OPAL Jupiter/Saturn/Uranus/Neptune pinned 2026-12-11 (conventions from their READMEs; Jupiter checked on
     2026-01-03: GRS where it is, offset +6.5 deg vs +6.2 predicted; Saturn's ~1 deg is one belt edge, not geometry)
+- [x] UX simplification (2026-12-12, docs/design/ux-audit.md): areas Observe / Night / Explore, one session
+  with a step bar and hand-offs, guided Night Overview ("Process night"), Maps view, Simple/Advanced inspectors
+  (Process macro sliders), job centre + notifications, undo in Measure/Process, Help menu, WinJUPOS import /
+  own reference map / Save as preset in the app
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -744,3 +751,14 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   Service: frame size from the header; folder pairing and preview PNGs cached and keyed by the files' mtime + size
   (folder entries, siblings, twin folders, sidecars), never by time; Process drags at the stage's size. The release
   build fails when a tab's best revisit exceeds 250 ms (`DEROT_TABBENCH_BUDGET`, one retry).
+- 2026-12-12: UX simplification (docs/design/ux-audit.md, all phases). Nine equal tabs became three areas
+  (Observe: Camera, Collimate; Night: Overview, Stack, Measure, Derotate, Process; Explore: Maps, Simulation,
+  Ephemeris); the toolbar shows the areas, the step bar under it the night's steps. `AppTab` order = ⌘ digits;
+  the self-test and snapshots name views by `AppTab.key` ("capture" for Camera, "night" for Overview). One night
+  is the session (⌘O); steps load their part once per session and say so in a hand-off banner with Undo. The
+  Night Overview is the front door: captures -> "stack-and-derotate", stacks -> "recommended", plus Process Auto
+  (`postprocess: "auto"` on the night job, results per group returned). Maps left Derotate's inspector for their
+  own view with their own stage (`mapCamera`, `mapImage`), so a map never replaces Derotate's result. Inspectors
+  are Simple by default (`advanced.<tab>` in UserDefaults). Process Simple = Auto + five macro sliders applied by
+  the service to Auto's recipe (identity at the defaults). Every service job registers with `JobCenter` (toolbar
+  activity, Dock badge, notification after 20 s in the background; none in automated runs).

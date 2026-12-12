@@ -15,6 +15,51 @@ light snapshots (`DEROT_SNAPSHOT_*`, under `caffeinate -d -u`) on a scratch copy
 Severity: **4** blocks or loses work · **3** causes errors or abandonment · **2** slows or confuses ·
 **1** cosmetic. Frequency: **3** every session · **2** often · **1** sometimes. Priority = severity × frequency.
 
+## Implementation status (2026-12-12, branch `claude/ux-audit-818956`)
+
+All six phases are implemented on the branch (not pushed). What changed, by phase:
+
+- **Phase 0, quick wins.** Rust accent on every toolbar toggle and prominent button (root `.tint`, F6);
+  `Theme.err` red for errors, amber `run` darkened to #A35F00 in light mode (4.5:1 against the
+  background); text on the primary actions; Process subtitle says "Original — no step on" or the recipe
+  name; Derotate's frame-list footer gets a bar background; Measure's time source in words; "driver not
+  fetched" messages for developers only (`BuildInfo`); Night presets have titles (`Preset.title`);
+  Capture inspector in the order exposure → frame → record → display; ⌘S saves in Process; Getting
+  Started asks what to do first and opens that view.
+- **Phase 1, one session.** `SessionStore` + `GET /api/session/status` (service/session_api.py): one
+  night for every step, opened with ⌘O (File → Open Session…, Open Recent Session) or a drop on
+  Overview. A step bar under the toolbar of every Night view shows Overview → Stack → Measure → Derotate
+  → Process with ✓ / ! / ↻ and a Next button. Hand-off banners ("Opened the stacks Stack just made ·
+  Undo"). Capture → "Stack tonight's captures…" opens the recording folder as the session. A global
+  `JobCenter` (every `runJob`): toolbar activity button with all jobs, elapsed time and an estimate,
+  Dock badge, a notification for jobs over 20 s that end while the app is in the background.
+- **Phase 2, three areas.** The toolbar switcher is Observe (Camera, Collimate) · Night (the step bar
+  moves between steps) · Explore (Maps, Simulation, Ephemeris), ⌃⌘1–3; views ⌘1–⌘9 in the View menu
+  (the second "View" CommandMenu is gone). The area remembers its last view. Maps is its own view: the
+  map, polar views, ring maps and globe left Derotate's inspector and have their own stage (Derotate's
+  result is never replaced by a map any more).
+- **Phase 3, guided Night.** Night → Overview: drop zone + recent nights; "what was found" with the
+  groups; the plan in one sentence (preset title + description; captures → "Stack and derotate the whole
+  night", stacks → "As recommended"); "Also sharpen and colour each result (Process: Auto)"; one
+  **Process night** button; results per group with fix links (to review in Measure with the review filter
+  on, left-out stacks in Derotate, Open in Process, Make a map). Preset, outputs, more folders, dry run,
+  log: Advanced.
+- **Phase 4, simple and advanced.** Simple | Advanced at the top of the Capture, Stack, Measure,
+  Derotate, Simulation and Process inspectors (remembered per view). Process Simple = Auto + five
+  sliders (Sharpen, Noise reduction, Brightness, Contrast, Colour) mapped in
+  `core/postprocess/controls.py` (`MACROS`, `apply_macros`, `POST /api/process/macros`); at their
+  defaults Auto's recipe comes back unchanged (tests/test_process_macros.py).
+- **Phase 5, accessibility, undo, help, CLI features.** VoiceOver labels on icon-only buttons, the step
+  bar, job progress and charts (summaries); dimmed rows at ≥ 60 % opacity. Undo/redo (⌘Z / ⇧⌘Z) of
+  outline edits in Measure and recipe changes in Process (a drag is one step). Help menu: workflow guide,
+  keyboard shortcuts, command-line equivalents (Help.swift). File → Import WinJUPOS Measurements…,
+  Simulation → "Use my own reference map…", Night → Advanced → "Save as preset…"
+  (service/extras_api.py, tests/test_extras_api.py).
+
+Not done: Derotate undo (its edits are ticks and a reference time; the recommendation's "Use" is the
+reset), relative font sizes everywhere (Theme.brand sizes are still fixed points), a UI for the site in
+Ephemeris (still its own field, F15).
+
 ---
 
 ## 1. Executive summary
