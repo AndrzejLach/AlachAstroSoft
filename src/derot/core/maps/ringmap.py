@@ -137,10 +137,10 @@ def build_ring_map(
     opts: RingOptions | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> RingMap:
-    """Ring map from measured Saturn stacks (core.maps.MapFrame: data, meas, name)."""
+    """Ring map from measured Saturn stacks (core.maps.build.MapFrame: data, meas, name)."""
     from derot.core.derotate.engine import _moon_mask, default_derotation_system
     from derot.core.derotate.project import body_to_pixels, frame_geometry
-    from derot.core.maps import _sun_body
+    from derot.core.maps.build import _sun_body
 
     if not frames:
         raise ValueError("no stacks for the ring map")

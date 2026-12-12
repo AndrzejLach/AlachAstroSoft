@@ -236,8 +236,8 @@ def compose_job(job: Any) -> dict[str, Any]:
 
 def uvir_map_job(job: Any) -> dict[str, Any]:
     from derot.core.ephem.bodies import Planet
-    from derot.core.maps import MapOptions
-    from derot.core.maps_session import parse_projections, system_for
+    from derot.core.maps.build import MapOptions
+    from derot.core.maps.session import parse_projections, system_for
     from derot.core.mapuvir import run_uvir_maps
 
     p = job.params

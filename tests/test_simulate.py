@@ -22,10 +22,10 @@ from derot.core.ephem.geometry import planet_geometry
 from derot.core.ephem.moons import moon_positions
 from derot.core.ephem.rings import saturn_rings
 from derot.core.ephem.rotation import IAU, JUPITER_II, SATURN_III
-from derot.core.maps import MapOptions, PlanetMap, graphic_to_centric, map_grid
+from derot.core.maps.build import MapOptions, PlanetMap, graphic_to_centric, map_grid
+from derot.core.maps.ringmap import R_INNER, R_OUTER, RingTexture
 from derot.core.measure.model import Measurement, save_sidecar
 from derot.core.measure.synth import SynthOptions, render_ringed, render_textured, spotty_texture
-from derot.core.ringmap import R_INNER, R_OUTER, RingTexture
 from derot.core.simulate import (
     SimOptions,
     find_texture,
@@ -455,7 +455,7 @@ def test_speed_of_a_large_stack() -> None:
 def test_round_trip_through_a_map_of_the_night() -> None:
     from astropy.time import TimeDelta
 
-    from derot.core.maps import build_map
+    from derot.core.maps.build import build_map
     from tests.test_maps import frame
 
     frames = [

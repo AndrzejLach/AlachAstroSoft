@@ -3,7 +3,7 @@
 A night's measured stacks unrolled into one map of the planet: a cylindrical map (planetographic
 latitude against system longitude) plus north and south polar views. Works for every planet.
 
-## Pipeline (core/maps.py)
+## Pipeline (core/maps/build.py)
 1. **Grid**: one map pixel = one planetographic latitude + system longitude (default 0.25°).
    Longitude increases to the left (as on the disc, north up, east left); `--lon-right` flips it.
 2. **Where each stack saw it**: `lonlat_to_body` → `body_to_pixels` (the exact orthographic geometry
@@ -24,7 +24,7 @@ latitude against system longitude) plus north and south polar views. Works for e
    east longitude runs counter-clockwise in the north view and clockwise in the south view; longitude 0
    at the bottom of both.
 
-## Night runner (core/maps_session.py)
+## Night runner (core/maps/session.py)
 `run_map(paths, opts, projections, source, ...)`: `find_measured` + the night's frame selection
 (derot.toml `[derotate]`, or `--all`), loads the `_conv` twin (or raw), aligns RGB with the sidecar's
 `fit.rgb_shift`, builds the map and writes to `<night>/maps/`:
@@ -55,7 +55,7 @@ made before it get them computed on load. Levels for every picture: black = no l
 the 99.8th percentile of the seen interior (a black point at the darkest belt exaggerated colour). Off with `--no-balance` (map, globe), job/route param
 `balance`, or the app's "Neutral colour" toggle.
 
-## Globe (Phase 10c, core/globe.py)
+## Globe (Phase 10c, core/maps/globe.py)
 - The cylindrical map laid on the planet's true spheroid (x^2 + y^2 + (z/k)^2 = 1, k = 1 - f), seen
   orthographically: a ray-spheroid intersection per pixel (2x supersampled), body lon/lat from the hit,
   then the map sampled at planetographic latitude. View = central meridian, sub-observer latitude
@@ -105,7 +105,7 @@ Derotate tab use the newest processed version when there is one; Derotate tab �
 (opens it in the Process tab) and a "Processed map" switch (stage previews, globe, animations).
 `POST /api/map/versions` says which map is shown and its PNGs.
 
-## Saturn's rings (Phase 10d, core/ringmap.py)
+## Saturn's rings (Phase 10d, core/maps/ringmap.py)
 - Ring map: radius r (Saturn equatorial radii, 1.2-2.31) down, ring longitude theta across (-180..180,
   measured in the ring plane from the observer direction, prograde; +-90 = ansae). Rings look nearly the
   same all round, so theta from the observer lines up nights weeks apart.

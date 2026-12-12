@@ -179,7 +179,7 @@ def simulate_one(body: dict[str, Any]) -> dict[str, Any]:
 def sources(q: dict[str, str]) -> dict[str, Any]:
     """What the tab can show for an image: nothing is rendered or written."""
     from derot.core.io.pairs import image_dims
-    from derot.core.ringmap import has_rings
+    from derot.core.maps.ringmap import has_rings
     from derot.core.simsheet import _json_safe
     from derot.core.simulate import SimOptions, find_texture, map_candidates, measurement_for_image
 

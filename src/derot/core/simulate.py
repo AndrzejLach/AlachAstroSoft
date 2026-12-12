@@ -4,7 +4,7 @@
 Every output pixel (2 x 2 supersampled) is a ray through the image's measurement: the same
 pixel -> sky -> body chain as derotation and maps (core/derotate/project.py), so the simulated
 limb, terminator, rings and moons fall where the measurement says they are. The surface is the
-planet's true spheroid; brightness from an optional map (core/render3d.py samples it like the
+planet's true spheroid; brightness from an optional map (core/maps/render3d.py samples it like the
 globe), Minnaert phase or limb shading, Saturn's rings (the night's ring map or nominal rings
 from published optical depths) with the ring shadow on the globe and the globe's shadow on the
 rings, moons as discs and their shadows computed on the surface (the part of the Sun's disc the
@@ -34,9 +34,8 @@ from derot.core.derotate.project import (
 )
 from derot.core.ephem.bodies import PLANETS, SATURN_RINGS, Planet
 from derot.core.ephem.rotation import LongitudeSystem, default_systems
-from derot.core.maps import PlanetMap
-from derot.core.measure.model import Measurement, load_sidecar, sidecar_path
-from derot.core.render3d import (
+from derot.core.maps.build import PlanetMap
+from derot.core.maps.render3d import (
     Hits,
     downsample,
     ring_layer,
@@ -44,8 +43,9 @@ from derot.core.render3d import (
     sample_map,
     spheroid_hits,
 )
-from derot.core.render3d import shade as surface_shade
-from derot.core.ringmap import EDGES, RingTexture, ray_hits_spheroid
+from derot.core.maps.render3d import shade as surface_shade
+from derot.core.maps.ringmap import EDGES, RingTexture, ray_hits_spheroid
+from derot.core.measure.model import Measurement, load_sidecar, sidecar_path
 
 Arr = NDArray[np.float64]
 F32 = NDArray[np.float32]
@@ -514,7 +514,7 @@ def render(
     """The simulated image (H x W x C) at the image's size x ``scale``, in the map's counts
     (1.0 = the globe's centre without a map), its layers, and the geometry used."""
     from derot.core.ephem.geometry import planet_geometry
-    from derot.core.maps import _sun_body
+    from derot.core.maps.build import _sun_body
 
     if opts.shading not in SHADINGS:
         raise ValueError(f"shading is {', '.join(SHADINGS)}, not {opts.shading!r}")
@@ -1005,7 +1005,7 @@ def simulate(
     if isinstance(opts.ld_k, (int, float)):
         ld_k = float(opts.ld_k)
     elif opts.ld_k == "map" and texture is not None:
-        from derot.core.globe import context_for
+        from derot.core.maps.globe import context_for
 
         ld_k, ld_src = context_for(texture).ld_k, "map"
     else:
@@ -1136,8 +1136,8 @@ def fit_lon_offset(
 
     import cv2
 
-    from derot.core.globe import load_map, rings_for
     from derot.core.io.images import read_image
+    from derot.core.maps.globe import load_map, rings_for
 
     opts = opts or SimOptions()
     path = Path(path)
@@ -1203,8 +1203,8 @@ def simulate_image(
     path: Path, opts: SimOptions | None = None, data: NDArray[Any] | None = None
 ) -> SimResult:
     """Find an image's measurement and map, and simulate it (``data``: the image, if read)."""
-    from derot.core.globe import load_map, rings_for
     from derot.core.io.images import read_image
+    from derot.core.maps.globe import load_map, rings_for
 
     opts = opts or SimOptions()
     path = Path(path)

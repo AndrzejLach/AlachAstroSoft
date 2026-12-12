@@ -210,9 +210,9 @@ def write_products(source: Path, target: Path, out: F32, recipe_dict: dict[str, 
     the source map had (TIFF + PNG), all from the processed data with its own colour/levels."""
     import tifffile
 
-    from derot.core.globe import load_map
-    from derot.core.maps import grid_overlay, polar_view, to_display
-    from derot.core.mapsheet import (
+    from derot.core.maps.build import grid_overlay, polar_view, to_display
+    from derot.core.maps.globe import load_map
+    from derot.core.maps.sheet import (
         annotate_cylindrical,
         annotate_polar,
         annotated_name,

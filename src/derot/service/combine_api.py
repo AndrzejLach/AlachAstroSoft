@@ -41,7 +41,7 @@ def _progress(job: Any) -> Any:
 def scan_job(job: Any) -> dict[str, Any]:
     """params: roots, planet ("" = the only one found), system, measure, coverage (target %),
     max_days. Returns every night with its coverage and the suggested run of nights."""
-    from derot.core.mapcombine import default_folder, scan_nights, suggest
+    from derot.core.maps.combine import default_folder, scan_nights, suggest
 
     p = job.params
     roots = _roots(p)
@@ -84,8 +84,8 @@ def scan_job(job: Any) -> dict[str, Any]:
 def combine_job(job: Any) -> dict[str, Any]:
     """params: roots, planet, system, ids (chosen nights), out, coverage, proj, res, measure.
     Builds the combined folder and its map; returns what the map job returns + the folder."""
-    from derot.core.mapcombine import run_combine
-    from derot.core.maps_session import parse_projections
+    from derot.core.maps.combine import run_combine
+    from derot.core.maps.session import parse_projections
 
     p = job.params
     ids = [str(i) for i in (p.get("ids") or [])]
@@ -127,7 +127,7 @@ def combine_job(job: Any) -> dict[str, Any]:
 
 
 def _map_log(body: dict[str, Any]) -> Path:
-    from derot.core.globe import find_map
+    from derot.core.maps.globe import find_map
 
     raw = Path(str(body.get("map") or body.get("folder") or "")).expanduser()
     if raw.name.endswith(".map.json") and raw.exists():
@@ -146,7 +146,7 @@ def sessions(body: dict[str, Any]) -> dict[str, Any]:
     """Sessions table of a map (body: map = .tif/.map.json/folder, link = pattern or None for
     the saved one). Writes <map>_sessions.* and returns every format for the clipboard."""
     from derot.core.config import photo_link
-    from derot.core.sessions_table import (
+    from derot.core.maps.sessions_table import (
         table_from_log,
         to_csv,
         to_html,

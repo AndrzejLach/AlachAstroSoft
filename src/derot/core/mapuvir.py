@@ -16,8 +16,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from derot.core.compose import ComposeOptions, ensure_measured, filter_dirs, mix, mono
-from derot.core.maps import MapOptions, PlanetMap
-from derot.core.maps_session import PROJECTIONS, MapRun, run_map, write_map
+from derot.core.maps.build import MapOptions, PlanetMap
+from derot.core.maps.session import PROJECTIONS, MapRun, run_map, write_map
 
 F32 = NDArray[np.float32]
 UVIR_SUFFIX = "_UVIR"

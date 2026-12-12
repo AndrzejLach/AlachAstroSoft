@@ -13,13 +13,13 @@ Look (owner, 2026-12-07, after the mockups in out/compare/annotated-v2):
   every 5 deg fainter and dashed; the equator is in the accent;
 - labels outside the map only: longitudes every 30 deg with ticks every 10 deg, latitudes every
   20 deg; the polar views carry no numbers on the planet;
-- the cylindrical map's right margin names the belts and zones found on it (core/mapfeatures.py);
+- the cylindrical map's right margin names the belts and zones found on it (core/maps/features.py);
 - footer: projection and system, and the brand ("Alach" white, "AstroSoft" in the accent).
 
 Text is drawn with Pillow in the app's Geist font (SIL OFL, src/derot/resources/fonts). The grid
 follows the map's conventions: longitudes in its system increasing to the left like the disc (or
 to the right), planetographic latitudes, polar views seen from above / below the pole with
-longitude 0 at the bottom (core/maps.py polar_view).
+longitude 0 at the bottom (core/maps/build.py polar_view).
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from derot.core.ephem.bodies import PLANETS
 
-FONTS = Path(__file__).resolve().parents[1] / "resources" / "fonts"
+FONTS = Path(__file__).resolve().parents[2] / "resources" / "fonts"
 BG = (13, 15, 18)
 INK = (231, 234, 236)
 MUTED = (147, 160, 168)
@@ -271,7 +271,7 @@ def annotate_cylindrical(disp: NDArray[np.uint8], lon: NDArray[Any], lat: NDArra
     longitude labels above and below, latitude labels on the left, the belts and zones found
     on the map named on the right (``key``) and a footer. With ``seen``, the sheet is cropped
     to the seen latitudes (rounded out to 10 degrees) and unseen parts fade into the sheet."""
-    from derot.core.mapfeatures import bands
+    from derot.core.maps.features import bands
 
     lat = np.asarray(lat, float)
     if seen is not None and seen.any():
@@ -367,7 +367,7 @@ def annotate_polar(
     scale: float | None = None,
     seen: NDArray[np.bool_] | None = None,
 ) -> NDArray[np.uint8]:
-    """A polar view (8-bit BGR, the disc filling the square, from core.maps.polar_view) on a dark
+    """A polar view (8-bit BGR, the disc filling the square, from maps.build.polar_view) on a dark
     sheet: header, latitude circles every 5 deg (solid every 20), meridians every 10 deg (solid
     every 30), longitude labels round the rim and a footer saying from where it is seen. No
     numbers on the planet. With ``seen``, unseen parts fade into the sheet."""

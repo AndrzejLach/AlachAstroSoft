@@ -13,8 +13,8 @@ def map_job(job: Any) -> dict[str, Any]:
     """params: folder, system (I/II/III or ""), proj ("cyl,north,south"), res (deg),
     source (conv/raw), grid (bool), all (bool)."""
     from derot.core.derotate.session import find_measured
-    from derot.core.maps import MapOptions
-    from derot.core.maps_session import parse_projections, run_map, system_for
+    from derot.core.maps.build import MapOptions
+    from derot.core.maps.session import parse_projections, run_map, system_for
 
     p = job.params
     if p.get("uvir"):  # Venus UV + IR: the filter maps and the colour map mixed from them
@@ -67,7 +67,7 @@ def globe_job(job: Any) -> dict[str, Any]:
     """params: map (a map .tif) or folder, size, shading, lat ("de" or degrees), cm, axis,
     turn (full/seen/none), frames, fps, formats ("webp,mp4"), webp_quality (1-100 or "lossless",
     default 90), margin (empty space each side, fraction of the width, default 0.12)."""
-    from derot.core.globe import GlobeView, find_map, make_globe, webp_quality
+    from derot.core.maps.globe import GlobeView, find_map, make_globe, webp_quality
 
     p = job.params
     try:
@@ -122,9 +122,9 @@ def map_previews(tif: Path, processed: bool | None = None) -> dict[str, str]:
     """The PNGs of a map (original or processed): cylindrical, the polar views it has, and for
     Saturn the flat ring map (strip) and the rings' plan view: the newest processed ring map's
     when ``processed`` (default: when ``tif`` is a processed map), else the original's."""
+    from derot.core.maps.ringmap import ring_files
     from derot.core.postprocess.mapmode import original_map
     from derot.core.postprocess.ringmode import newest_processed_rings, processed_ring_pictures
-    from derot.core.ringmap import ring_files
 
     stem = tif.name.removesuffix(".tif")
     out = {"cyl": tif.with_suffix(".png")}
@@ -146,7 +146,7 @@ def map_previews(tif: Path, processed: bool | None = None) -> dict[str, str]:
 
 def _rings_tif(tif: Path) -> str | None:
     """The original ring map TIFF of a map (to open in the Process tab), if it has one."""
-    from derot.core.ringmap import has_rings, ring_files
+    from derot.core.maps.ringmap import has_rings, ring_files
 
     return str(ring_files(tif)["filled"]) if has_rings(tif) else None
 
@@ -155,10 +155,10 @@ def globe_info(body: dict[str, Any]) -> dict[str, Any]:
     """The 3D view's inputs: texture (written beside the map), the night's tilt and CM, k.
     ``processed`` (default true): the map's newest processed version when there is one."""
     from derot.core.ephem.bodies import PLANETS
-    from derot.core.globe import context_for, find_map, load_map, ring_texture, texture
+    from derot.core.maps.globe import context_for, find_map, load_map, ring_texture, texture
+    from derot.core.maps.ringmap import R_INNER, R_OUTER, RING_EXTENT, load_rings
     from derot.core.postprocess.mapmode import newest_processed, original_map
     from derot.core.postprocess.ringmode import newest_processed_rings
-    from derot.core.ringmap import R_INNER, R_OUTER, RING_EXTENT, load_rings
 
     try:
         tif = find_map(
@@ -212,7 +212,7 @@ def globe_info(body: dict[str, Any]) -> dict[str, Any]:
 def map_versions(body: dict[str, Any]) -> dict[str, Any]:
     """Which map the Derotate tab shows: the original or its newest processed version (from the
     Process tab), and that map's PNGs. Cheap: nothing is rendered."""
-    from derot.core.globe import find_map
+    from derot.core.maps.globe import find_map
     from derot.core.postprocess.mapmode import newest_processed, original_map
     from derot.core.postprocess.ringmode import newest_processed_rings
 

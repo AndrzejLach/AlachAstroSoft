@@ -29,7 +29,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from derot.core.ephem.bodies import PLANETS, Planet
-from derot.core.maps import MapOptions, PlanetMap, graphic_to_centric, map_grid
+from derot.core.maps.build import MapOptions, PlanetMap, graphic_to_centric, map_grid
 
 CATALOGUE = Path(__file__).with_name("refmaps.json")
 DIR_NAME = "ReferenceMaps"

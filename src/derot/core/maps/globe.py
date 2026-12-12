@@ -31,10 +31,10 @@ from numpy.typing import NDArray
 
 from derot.core.derotate.project import body_lonlat
 from derot.core.ephem.bodies import PLANETS, Planet
-from derot.core.maps import PlanetMap
-from derot.core.render3d import ring_layer, ring_shadow_factor, sample_map, spheroid_hits
-from derot.core.render3d import shade as surface_shade
-from derot.core.ringmap import RING_EXTENT, RingTexture
+from derot.core.maps.build import PlanetMap
+from derot.core.maps.render3d import ring_layer, ring_shadow_factor, sample_map, spheroid_hits
+from derot.core.maps.render3d import shade as surface_shade
+from derot.core.maps.ringmap import RING_EXTENT, RingTexture
 
 Arr = NDArray[np.float64]
 SHADINGS = ("limb", "flat", "phase")
@@ -181,7 +181,7 @@ def levels(m: PlanetMap) -> tuple[float, float]:
     """One black / white point for every frame, the same as the map's pictures: black = no
     light, white from the seen interior (maps.display_white). A processed map already has its
     levels: shown as it is (the full 16-bit range of its TIFF)."""
-    from derot.core.maps import display_white
+    from derot.core.maps.build import display_white
 
     if m.log.get("processed"):
         return 0.0, 65535.0
@@ -233,7 +233,7 @@ def turn_cms(m: PlanetMap, ctx: GlobeContext, frames: int, turn: str) -> list[fl
 
 
 def _seen_span(m: PlanetMap) -> tuple[float, float] | None:
-    from derot.core.maps import _lon_span
+    from derot.core.maps.build import _lon_span
 
     cols = m.seen.any(axis=0)
     span = _lon_span(m.lon[cols])
@@ -252,7 +252,7 @@ def load_map(tif: Path, balance: bool = False) -> PlanetMap:
     log = json.loads(js.read_text())
     img = tifffile.imread(tif).astype(np.float32)
     h, w = img.shape[:2]
-    from derot.core.maps import MapOptions, map_grid
+    from derot.core.maps.build import MapOptions, map_grid
 
     res = 360.0 / w
     opts = MapOptions(
@@ -264,7 +264,7 @@ def load_map(tif: Path, balance: bool = False) -> PlanetMap:
         img, seen.astype(np.float32), lon, lat, str(log["system"]), Planet.parse(log["planet"]), log
     )
     if balance and img.ndim == 3:
-        from derot.core.maps import colour_balance
+        from derot.core.maps.build import colour_balance
 
         gains = log.get("display_balance") if "display_balance" in log else colour_balance(m)
         if gains:
@@ -380,9 +380,9 @@ def rings_for(
     ``processed``: use the newest processed ring map (Process tab) when there is one; its detail
     and colour are kept, its overall brightness is matched to the original rings' (as drawn
     with this map), so rings and globe stay in step whichever of the two was processed."""
+    from derot.core.maps.ringmap import has_rings, load_rings
     from derot.core.postprocess.mapmode import original_map
     from derot.core.postprocess.ringmode import newest_processed_rings
-    from derot.core.ringmap import has_rings, load_rings
 
     mode = {True: "on", False: "off"}.get(rings, rings) if isinstance(rings, bool) else str(rings)
     if mode not in ("auto", "on", "off"):
@@ -428,7 +428,7 @@ def rings_for(
 def ring_texture(tif: Path, balance: bool = True, processed: bool = True) -> Path | None:
     """The rings as an 8-bit BGRA texture for the app's 3D view (same levels as the globe), or
     None when the map has no rings."""
-    from derot.core.ringmap import ring_texture_png
+    from derot.core.maps.ringmap import ring_texture_png
 
     m = load_map(tif, balance)
     rt = rings_for(tif, m, "auto", balance, processed)

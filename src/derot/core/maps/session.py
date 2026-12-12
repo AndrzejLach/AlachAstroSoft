@@ -25,7 +25,7 @@ from derot.core.derotate.session import (
 from derot.core.ephem.bodies import Planet
 from derot.core.ephem.rotation import LongitudeSystem, default_systems
 from derot.core.io.images import read_image
-from derot.core.maps import (
+from derot.core.maps.build import (
     MapFrame,
     MapOptions,
     PlanetMap,
@@ -224,7 +224,7 @@ def write_map(
     white = display_white(m, gains)  # one white point for the map and its polar views
     import tifffile
 
-    from derot.core.mapsheet import (
+    from derot.core.maps.sheet import (
         annotate_cylindrical,
         annotate_polar,
         annotated_name,
@@ -295,7 +295,7 @@ def write_map(
     js = out / f"{base}.map.json"
     js.write_text(json.dumps(log, indent=1, default=float))
     run.paths.append(js)
-    from derot.core.sessions_table import write_sessions
+    from derot.core.maps.sessions_table import write_sessions
 
     run.paths += write_sessions(js)
     return run
@@ -313,8 +313,8 @@ def _write_rings(
 ) -> dict[str, Any]:
     """Saturn: the ring map of the same stacks, its flat pictures and log beside the map."""
     from derot.core.ephem.geometry import planet_geometry
-    from derot.core.globe import GlobeView, render_globe, to_bgr8
-    from derot.core.ringmap import build_ring_map, write_ring_products
+    from derot.core.maps.globe import GlobeView, render_globe, to_bgr8
+    from derot.core.maps.ringmap import build_ring_map, write_ring_products
 
     rm = build_ring_map(frames, progress=progress)
     from_south = planet_geometry(Planet.SATURN, mid).de_centric_deg < 0

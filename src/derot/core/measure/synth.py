@@ -134,7 +134,7 @@ def render_textured(
     fg = frame_geometry(m, system)
     sun = None
     if opt.sun_shading:
-        from derot.core.maps import _mu0, _sun_body
+        from derot.core.maps.build import _mu0, _sun_body
 
         sun = _sun_body(m, fg.body)
         kf = fg.k
@@ -188,8 +188,8 @@ def render_ringed(
     from dataclasses import replace
 
     from derot.core.derotate.project import frame_geometry, pixels_to_body
-    from derot.core.maps import _sun_body
-    from derot.core.ringmap import R_INNER, R_OUTER, ray_hits_spheroid
+    from derot.core.maps.build import _sun_body
+    from derot.core.maps.ringmap import R_INNER, R_OUTER, ray_hits_spheroid
 
     base = replace(opt, ring_b_deg=None, blur_sigma_px=0.0, noise=0.0, background=0.0)
     globe = render_textured(m, texture, system, base)[..., 0].astype(np.float64) / 65535.0 * 1.4

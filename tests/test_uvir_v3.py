@@ -13,7 +13,7 @@ from derot.core import filters as fl
 from derot.core.batch.presets import resolve
 from derot.core.compose import ComposeOptions
 from derot.core.ephem.bodies import Planet
-from derot.core.maps import PlanetMap
+from derot.core.maps.build import PlanetMap
 from derot.core.mapuvir import WHITE_PCT, map_white, mix_maps
 from tests.test_venus_uvir import NIGHT, _night
 

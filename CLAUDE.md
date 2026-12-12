@@ -312,7 +312,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     (table + ghost before/after), UV/IR chips, Derotate Colour section, Map of Colour/UV/IR; docs/validation/venus-uvir.md
   - [ ] V4 ghost-proof stacking + filter tag at capture (needs new captures)
 - [ ] Simulation tab (design docs/design/simulation.md; ⌘7 after Process, side by side, public reference maps on demand)
-  - [x] S1 (2026-12-10): `core/simulate.py` + `core/render3d.py` (shading split out of the globe, pictures unchanged):
+  - [x] S1 (2026-12-10): `core/simulate.py` + `core/maps/render3d.py` (shading split out of the globe, pictures unchanged):
     the image's measurement drives the view; phase, limb darkening, map texture, rings (ring map or nominal),
     moons and their shadows, outlines, look matching; synthetic truth + Horizons tests, 1000 px Saturn in 0.6 s
   - [x] S2 (2026-12-10): `derot simulate` + comparison sheets (side, overlay, swipe, blink); shadow transits within
@@ -588,7 +588,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   Owner's report: Jupiter 2026-03-08 20:02-20:31 (23 stacks, no moon matched, phase too small for the sunlit side) was
   measured "unknown" at -4 deg instead of 176 deg, so derotation turned the surface the wrong way (double smear). Now 176.0.
   Derotation and maps warn when stacks have an unknown orientation.
-- 2026-12-06: Phase 10c globe (owner approved): the Python renderer (core/globe.py) is the reference and makes every
+- 2026-12-06: Phase 10c globe (owner approved): the Python renderer (core/maps/globe.py) is the reference and makes every
   exported still and animation; the app's SceneKit globe is a preview only, its export runs the Python job from the
   view on the stage. Its mesh and texture coordinates are built in Swift from the map's convention (scene = body
   (x, z, -y)), not SceneKit's sphere mapping. One set of levels (black = no light, white = p99.8 of the seen interior)
@@ -639,14 +639,14 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   APNG has no lossy mode: lossless level 9 is only 5 % smaller than level 6 at 6x the time (Jupiter 288 frames at
   600 px: 56.9 vs 54.3 MB); fewer bits per channel before saving cut it to 29.4 MB (6 bits, error ~1) / 19.6 MB (5 bits).
 - 2026-12-06: Annotated map pictures (owner, after an example sheet they liked): `derot map` and processed maps also write
-  `<map>_annotated.png`, `_north_annotated.png`, `_south_annotated.png` (core/mapsheet.py): dark sheet, title (planet,
+  `<map>_annotated.png`, `_north_annotated.png`, `_south_annotated.png` (core/maps/sheet.py): dark sheet, title (planet,
   projection, system), time span + images + longitude coverage, grid (10 deg longitude / 10-20 deg latitude) with degree
   labels on every side, caption (system and direction, planetographic latitudes, projection); polar views with latitude
   circles labelled on the 180 deg meridian and longitudes round the rim; the map is cropped to the seen latitudes. No
   observation table (owner). Text by Pillow (new core dependency, owner's choice) in Geist, bundled in
   src/derot/resources/fonts (SIL OFL) and in the service build. The plain PNGs stay as they were (globe, processing).
 - 2026-12-06: Combine nights (owner, after making the Jupiter/Saturn season maps by hand): `derot map-combine` and the app's
-  "Combine nights…" (core/mapcombine.py). A night = one stack group (folder + family); folders whose stacks span several
+  "Combine nights…" (core/maps/combine.py). A night = one stack group (folder + family); folders whose stacks span several
   nights (earlier hand-made combinations) and `combine.json` folders are skipped, and the same captures found twice are kept
   once. Coverage per night comes from the stack times and the ephemeris (the map's own weight, at 0 and +-20 deg latitude),
   not from built maps: a season scans in seconds and lands within 1-2 % below the real maps. Suggestion = the shortest run
@@ -654,7 +654,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   the run is used. Each night is selected on its own (its derot.toml, sharpness relative to that night); the combined
   derot.toml lists what was left out with min_sharpness 0, since seeing and scale differ between nights. The combined
   folder holds symlinks + copies of the sidecars, never changes the nights' folders, and is refreshed in place.
-  Sessions tables (core/sessions_table.py, English only, owner): nights grouped by 8 h gaps, dated by their first stack (UT);
+  Sessions tables (core/maps/sessions_table.py, English only, owner): nights grouped by 8 h gaps, dated by their first stack (UT);
   columns Night / Stacks / UT / Longitudes (/ Photo when `[gallery] link` is set; empty by default so testers never link
   to the owner's site); HTML with inline styles on every cell (forum editors drop <style>); the app copies HTML + text to
   the clipboard. Map pictures (`_map_`, `_globe`) are never taken for stacks (pairs.DERIVED_MARKERS).
@@ -662,7 +662,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   (span, nights, stacks, coverage); grid antialiased and inked by the ground under it (dark on bright, light on dark),
   main lines solid at the labelled 30/20 deg, sub lines dashed every 5 deg, equator in the accent; labels only outside the
   map (none on polar views); unseen parts fade into the sheet; footer brand "Alach" white + "AstroSoft" accent. The
-  cylindrical map's right margin names belts and zones found from the latitude profile (core/mapfeatures.py, nominal
+  cylindrical map's right margin names belts and zones found from the latitude profile (core/maps/features.py, nominal
   latitudes approximate). In-map feature labels (GRS, barges, festoons) were tried and dropped by the owner.
 
 - 2026-12-07: Venus UV + IR, V1 (owner: UV/IR tagged by suggestion + confirmation, colour R=IR, G=IR/2+UV/2, B=L=UV; IR gets
