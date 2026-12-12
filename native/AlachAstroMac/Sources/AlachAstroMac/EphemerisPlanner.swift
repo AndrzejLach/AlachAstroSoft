@@ -239,67 +239,160 @@ extension EphemerisStore {
 struct NightTimeline: View {
     @Environment(EphemerisStore.self) private var store
 
-    private static func shade(_ level: Int) -> Double { [0.30, 0.22, 0.15, 0.08, 0.0][level] }
+    /// Sky colour: day at the top of the scale, fading through the twilights to none at night.
+    static let sky = Theme.color(.init(dark: 0x9FB4D6, light: 0x6F86A8))
+    static func skyOpacity(_ sunAlt: Double) -> Double {
+        if sunAlt > -0.8333 { return 0.24 }
+        let f = max(0, min(1, (sunAlt + 18) / 17.2))
+        return 0.18 * f * f
+    }
+
+    /// A stretch of the curve above the horizon, observable or not (shared end points keep it whole).
+    struct Run: Identifiable { let id: Int; let observable: Bool; let points: [NightPoint] }
+
+    static func runs(_ pts: [NightPoint], observable: [(Date, Date)]) -> [Run] {
+        func obs(_ t: Date) -> Bool { observable.contains { t >= $0.0 && t <= $0.1 } }
+        var out: [Run] = [], cur: [NightPoint] = [], curObs = false
+        func flush() { if cur.count > 1 { out.append(Run(id: out.count, observable: curObs, points: cur)) }; cur = [] }
+        for (i, p) in pts.enumerated() {
+            let near = p.alt > 0 || (i > 0 && pts[i - 1].alt > 0) || (i + 1 < pts.count && pts[i + 1].alt > 0)
+            guard near else { flush(); continue }
+            let q = NightPoint(id: p.id, t: p.t, alt: max(p.alt, 0), sunAlt: p.sunAlt)
+            let o = p.alt > 0 && obs(p.t)
+            if !cur.isEmpty && o != curObs { cur.append(q); flush() }
+            if cur.isEmpty { curObs = o }
+            cur.append(q)
+        }
+        flush()
+        return out
+    }
+
+    /// Altitude at a moment, between samples.
+    static func altitude(_ pts: [NightPoint], at t: Date) -> Double? {
+        guard let k = pts.firstIndex(where: { $0.t >= t }), k > 0 else { return pts.first(where: { $0.t == t })?.alt }
+        let a = pts[k - 1], b = pts[k]
+        let f = t.timeIntervalSince(a.t) / max(1, b.t.timeIntervalSince(a.t))
+        return a.alt + (b.alt - a.alt) * f
+    }
+
+    /// Two-hourly ticks on whole UT hours, none within an hour of either end (no clipped labels).
+    static func ticks(_ r: ClosedRange<Date>) -> [Date] {
+        let h = 3600.0
+        var t = (r.lowerBound.timeIntervalSince1970 / (2 * h)).rounded(.up) * 2 * h
+        var out: [Date] = []
+        while t <= r.upperBound.timeIntervalSince1970 {
+            let d = Date(timeIntervalSince1970: t)
+            if d.timeIntervalSince(r.lowerBound) > 3600, r.upperBound.timeIntervalSince(d) > 3600 { out.append(d) }
+            t += 2 * h
+        }
+        return out
+    }
 
     var body: some View {
         let pts = store.plannerPoints
-        let bands = store.skyBands
         let minAlt = store.plan?.minAltDeg ?? 20
         let observable = (store.plan?.observable ?? []).compactMap { iv -> (Date, Date)? in
             guard let a = PlannerTime.date(iv.start), let b = PlannerTime.date(iv.end) else { return nil }
             return (a, b)
         }
+        let runs = Self.runs(pts, observable: observable)
         let cmKey = store.plannerCMKey
         let cmSeries = store.plan?.samples?.cm[cmKey] ?? []
+        let range = store.nightRange ?? Date()...Date().addingTimeInterval(3600)
+        let events = store.nightEvents
+        let top: Double = store.hasEvents && store.events != nil ? 107 : 92
+        let cursorAlt = Self.altitude(pts, at: store.cursor)
+        let highest = PlannerTime.date(store.plan?.maxAltTime)
         Chart {
-            ForEach(bands) { b in
-                RectangleMark(xStart: .value("From", b.start), xEnd: .value("To", b.end),
+            // the sky: day, then the twilights fading into night
+            ForEach(pts.indices.dropLast(), id: \.self) { i in
+                RectangleMark(xStart: .value("From", pts[i].t), xEnd: .value("To", pts[i + 1].t),
                               yStart: .value("Low", 0), yEnd: .value("High", 90))
-                    .foregroundStyle(Theme.ink.opacity(Self.shade(b.level)))
-            }
-            ForEach(Array(observable.enumerated()), id: \.offset) { _, iv in
-                RectangleMark(xStart: .value("From", iv.0), xEnd: .value("To", iv.1),
-                              yStart: .value("Low", 0), yEnd: .value("High", 2.5))
-                    .foregroundStyle(Theme.ink.opacity(0.55))
+                    .foregroundStyle(Self.sky.opacity(Self.skyOpacity((pts[i].sunAlt + pts[i + 1].sunAlt) / 2)))
             }
             RuleMark(y: .value("Altitude limit", minAlt))
-                .foregroundStyle(Theme.run)
-                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            ForEach(pts.filter { $0.alt > -2 }) { p in
-                LineMark(x: .value("Time", p.t), y: .value("Altitude", max(p.alt, 0)))
-                    .foregroundStyle(Theme.ink)
-                    .interpolationMethod(.monotone)
+                .foregroundStyle(Theme.run.opacity(0.75))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                .annotation(position: .top, alignment: .leading, spacing: 2) {
+                    Text("limit \(Int(minAlt))°").font(.caption2).foregroundStyle(Theme.run)
+                }
+            // the planet: filled where it can be imaged, faint where it is up but not observable
+            ForEach(runs.filter(\.observable)) { run in
+                ForEach(run.points) { p in
+                    AreaMark(x: .value("Time", p.t), y: .value("Altitude", p.alt),
+                             series: .value("Run", "area\(run.id)"), stacking: .unstacked)
+                        .foregroundStyle(LinearGradient(colors: [Theme.ink.opacity(0.22), Theme.ink.opacity(0.02)],
+                                                        startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.monotone)
+                }
             }
-            // the night's events (E3): one lane per moon at the top, the GRS as dots
-            ForEach(store.nightEvents) { e in
+            ForEach(runs) { run in
+                ForEach(run.points) { p in
+                    LineMark(x: .value("Time", p.t), y: .value("Altitude", p.alt), series: .value("Run", "line\(run.id)"))
+                        .foregroundStyle(Theme.ink.opacity(run.observable ? 1 : 0.4))
+                        .lineStyle(StrokeStyle(lineWidth: run.observable ? 2.2 : 1.4, lineCap: .round))
+                        .interpolationMethod(.monotone)
+                }
+            }
+            if let t = highest, let a = store.plan?.maxAltDeg, a > 0 {
+                // the peak's label gives way to the cursor's when they would overlap
+                // (the cursor's readout sits to its right, about 3 h wide, just above the point)
+                let dt = t.timeIntervalSince(store.cursor) / 3600
+                let near = dt > -0.6 && dt < 3.6 && abs(a - (cursorAlt ?? -99)) < 16
+                if near {
+                    PointMark(x: .value("Highest", t), y: .value("Altitude", a))
+                        .foregroundStyle(Theme.ink).symbolSize(22)
+                } else {
+                    PointMark(x: .value("Highest", t), y: .value("Altitude", a))
+                        .foregroundStyle(Theme.ink).symbolSize(22)
+                        .annotation(position: .top, spacing: 4) {
+                            Text(String(format: "%.0f°", a)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                }
+            }
+            // the night's events (E3), in lanes above the sky: GRS, Io, Europa, Ganymede, Callisto, double shadows
+            ForEach(events) { e in
                 if let a = e.startDate, let b = e.endDate {
-                    let lane = EventTint.lane(e)
+                    let row = 106 - EventTint.lane(e) * 2.4
                     if e.kind == "grs" {
-                        PointMark(x: .value("GRS", a), y: .value("Lane", 88.0))
-                            .foregroundStyle(EventTint.color(e)).symbolSize(28)
+                        PointMark(x: .value("GRS", a), y: .value("Lane", row - 0.9))
+                            .foregroundStyle(EventTint.color(e)).symbolSize(20)
                     } else {
                         RectangleMark(xStart: .value("From", a), xEnd: .value("To", b),
-                                      yStart: .value("Low", 89 - lane * 4), yEnd: .value("High", 86.5 - lane * 4))
-                            .foregroundStyle(EventTint.color(e).opacity(e.kind == "shadow" || e.kind == "double-shadow" ? 1 : 0.45))
+                                      yStart: .value("Low", row - 1.8), yEnd: .value("High", row))
+                            .foregroundStyle(EventTint.color(e).opacity(e.kind == "shadow" || e.kind == "double-shadow" ? 1 : 0.5))
                             .cornerRadius(1.5)
                     }
                 }
             }
-            RuleMark(x: .value("Moment", store.cursor))
-                .foregroundStyle(Theme.astro)
-                .lineStyle(StrokeStyle(lineWidth: 2))
+            RuleMark(x: .value("Moment", store.cursor), yStart: .value("Low", 0), yEnd: .value("High", 90))
+                .foregroundStyle(Theme.astro.opacity(0.9))
+                .lineStyle(StrokeStyle(lineWidth: 1.5))
+            if let a = cursorAlt, a > 0 {
+                PointMark(x: .value("Moment", store.cursor), y: .value("Altitude", a))
+                    .symbol { Circle().fill(Theme.astro).stroke(Theme.bg, lineWidth: 2).frame(width: 10, height: 10) }
+                    .annotation(position: .topTrailing, spacing: 4,
+                                overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                        Text("\(PlannerTime.utHM.string(from: store.cursor)) UT · \(Int(a.rounded()))°")
+                            .font(.caption2.monospacedDigit().weight(.medium))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Theme.panel.opacity(0.9), in: Capsule())
+                            .overlay(Capsule().stroke(Theme.astro.opacity(0.6), lineWidth: 1))
+                    }
+            }
         }
-        .chartYScale(domain: 0...90)
-        .chartXScale(domain: store.nightRange ?? Date()...Date().addingTimeInterval(3600))
+        .chartYScale(domain: 0...top)
+        .chartXScale(domain: range)
         .chartYAxis {
-            AxisMarks(position: .leading, values: [0, 20, 40, 60, 80]) { v in
-                AxisGridLine().foregroundStyle(Theme.line)
+            AxisMarks(position: .leading, values: [0, 30, 60, 90]) { v in
+                AxisGridLine().foregroundStyle(Theme.line.opacity(0.6))
                 AxisValueLabel { Text("\(v.as(Int.self) ?? 0)°").monospacedDigit() }
             }
         }
         .chartXAxis {
-            AxisMarks(values: .stride(by: .hour, count: 2)) { v in
-                AxisGridLine().foregroundStyle(Theme.line.opacity(0.5))
+            AxisMarks(values: Self.ticks(range)) { v in
+                AxisGridLine().foregroundStyle(Theme.line.opacity(0.35))
+                AxisTick(length: 4).foregroundStyle(Theme.line)
                 AxisValueLabel {
                     if let d = v.as(Date.self) {
                         VStack(spacing: 1) {
@@ -310,6 +403,7 @@ struct NightTimeline: View {
                             }
                         }
                         .font(.caption2)
+                        .fixedSize()   // Charts shortens the last label otherwise ("II 2…")
                     }
                 }
             }
@@ -531,10 +625,11 @@ struct PlannerStage: View {
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .frame(height: 250)
                 HStack(spacing: 14) {
-                    legend(Theme.ink.opacity(0.55), "observable")
+                    legend(LinearGradient(colors: [Theme.ink.opacity(0.5), Theme.ink.opacity(0.1)], startPoint: .top, endPoint: .bottom), "observable")
                     legend(Theme.run, "altitude limit")
                     legend(Theme.astro, "moment (drag)")
-                    Text("Shading: day, civil, nautical, astronomical twilight, night").foregroundStyle(.secondary)
+                    legend(LinearGradient(colors: (0...4).map { NightTimeline.sky.opacity(NightTimeline.skyOpacity([5, -3, -9, -15, -20][$0])) },
+                                          startPoint: .leading, endPoint: .trailing), "day → twilights → night", width: 30)
                     Spacer()
                     Text("Times UT · local").foregroundStyle(.secondary)
                 }
@@ -552,8 +647,12 @@ struct PlannerStage: View {
         }
     }
 
-    private func legend(_ c: Color, _ t: String) -> some View {
-        HStack(spacing: 4) { RoundedRectangle(cornerRadius: 2).fill(c).frame(width: 12, height: 8); Text(t) }
+    private func legend(_ c: some ShapeStyle, _ t: String, width: CGFloat = 12) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2).fill(c).frame(width: width, height: 8)
+                .overlay(RoundedRectangle(cornerRadius: 2).stroke(Theme.line, lineWidth: 0.5))
+            Text(t).foregroundStyle(.secondary)
+        }
     }
 }
 
