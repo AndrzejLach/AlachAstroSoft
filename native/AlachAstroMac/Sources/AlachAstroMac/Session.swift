@@ -113,12 +113,15 @@ struct StepBar: View {
     var body: some View {
         let s = app.session.status
         let area = app.tab.area
+        // the views centred under the toolbar (owner), "Next" on the right
         HStack(spacing: 6) {
             ForEach(area.tabs) { t in
                 if area == .process, t != .night { Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary).accessibilityHidden(true) }
                 StepButton(tab: t, step: area == .process ? s?.step(t) : nil, current: app.tab == t) { app.select(t) }
             }
-            Spacer(minLength: 8)
+        }
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .trailing) {
             if area == .process, let n = s?.next, let t = Self.tab(n), t != app.tab {
                 Button { app.select(t) } label: {
                     Label("Next: \(t.title)", systemImage: "arrow.right")
