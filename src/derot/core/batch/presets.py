@@ -18,6 +18,7 @@ from typing import Any
 class Preset:
     name: str = "series-20m"
     description: str = "A derotated image every 2 min from a 20-min window (animations)"
+    title: str = "A series every 2 minutes"  # plain words for the app (the name stays the CLI's)
     measure: bool = True
     derotate: bool = True
     mode: str = "series"  # series | mid | count | rolling
@@ -68,17 +69,20 @@ class Preset:
 BUILTIN: dict[str, Preset] = {
     "recommended": Preset(
         name="recommended",
+        title="As recommended",
         mode="mid",
         description="Per session: the recommender's stacks, weights, reference time and window",
     ),
     "rolling-5": Preset(
         name="rolling-5",
+        title="Rolling series (animation frames)",
         mode="rolling",
         batch_size=5,
         description="Animation frames: every 5 consecutive stacks (1-5, 2-6, ...), raw + preview",
     ),
     "rolling-5-anim": Preset(
         name="rolling-5-anim",
+        title="Rolling series + animation",
         mode="rolling",
         batch_size=5,
         postprocess="auto",
@@ -88,21 +92,27 @@ BUILTIN: dict[str, Preset] = {
     "series-20m": Preset(),
     "single-mid": Preset(
         name="single-mid",
+        title="One picture at mid-session",
         mode="mid",
         window_min=20.0,
         description="One derotated image per session at mid-session (20-min window)",
     ),
     "winjupos-like": Preset(
         name="winjupos-like",
+        title="One picture from 8 stacks (WinJUPOS-like)",
         mode="count",
         count=8,
         description="One image from the 8 frames nearest mid-session",
     ),
     "measure-only": Preset(
-        name="measure-only", derotate=False, description="Measure every stack, no derotation"
+        name="measure-only",
+        title="Measure only",
+        derotate=False,
+        description="Measure every stack, no derotation",
     ),
     "stack-and-derotate": Preset(
         name="stack-and-derotate",
+        title="Stack and derotate the whole night",
         stack=True,
         mode="mid",
         window_min=20.0,
@@ -111,6 +121,7 @@ BUILTIN: dict[str, Preset] = {
     ),
     "venus-uvir": Preset(
         name="venus-uvir",
+        title="Venus UV + IR colour and maps",
         mode="mid",
         uvir=True,
         description="Venus UV + IR: confirmed filters -> IR ghost removed -> colour image at "
@@ -118,6 +129,7 @@ BUILTIN: dict[str, Preset] = {
     ),
     "stack-only": Preset(
         name="stack-only",
+        title="Stack only",
         stack=True,
         measure=False,
         derotate=False,

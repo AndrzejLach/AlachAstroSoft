@@ -56,6 +56,7 @@ def meta() -> dict[str, Any]:
         CONTROL_WHEN,
         CONTROLS,
         GROUPS,
+        MACROS,
         STEP_GROUP,
         STEP_HINTS,
         TITLES,
@@ -105,6 +106,10 @@ def meta() -> dict[str, Any]:
         "palettes": palettes,
         "recipe": Recipe().to_dict(),
         "neutral": Recipe.neutral().to_dict(),
+        "macros": [
+            {"key": k, "label": lab, "min": lo, "max": hi, "default": d, "hint": h}
+            for k, lab, lo, hi, d, h in MACROS
+        ],
     }
 
 
@@ -421,6 +426,10 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return builtin_recipe(q["name"])
     if method == "POST" and path == "/api/process/auto":
         return auto(body.get("path"), body.get("recipe") or {}, bool(body.get("keep_manual")))
+    if method == "POST" and path == "/api/process/macros":
+        from derot.core.postprocess.controls import apply_macros
+
+        return {"recipe": apply_macros(body.get("recipe") or {}, body.get("macros") or {})}
     if method == "POST" and path == "/api/process/render":
         return render(str(body["path"]), body.get("recipe") or {}, float(body.get("scale", 1)))
     if method == "POST" and path == "/api/process/psf":

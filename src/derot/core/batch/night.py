@@ -406,11 +406,12 @@ def process_night(
                             if preset.postprocess:  # sharpen the raw result once, at the end
                                 from derot.core.postprocess.run import load_recipe, process_file
 
-                                process_file(
+                                proc, _, _ = process_file(
                                     r.main if r.main.exists() else path,
                                     load_recipe(preset.postprocess),
                                     png="png" in preset.formats,
                                 )
+                                entry.setdefault("processed", []).append(str(proc))
                         if r.preview is not None:
                             produced.append(r.preview)
                         entry["outputs"] += [str(p_) for p_ in produced]

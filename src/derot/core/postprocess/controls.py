@@ -6,6 +6,9 @@ each control has two parts (x and y shift).
 
 from __future__ import annotations
 
+import copy
+from typing import Any
+
 # (step, field, index or None, label, min, max, single step, decimals)
 CONTROLS: dict[str, list[tuple[str, int | None, str, float, float, float, int]]] = {
     "background": [
@@ -234,3 +237,90 @@ for _i in range(6):
         f"Noise removed from layer {_i + 1} before its gain (soft threshold, in noise sigmas); "
         "the finest layers need it most.",
     )
+
+
+# Simple mode (docs/design/ux-audit.md phase 4): five sliders over the Auto recipe. Each macro
+# is a factor (1 = what Auto chose, 0 = that part off, 2 = twice as strong) or an offset
+# (brightness, contrast: 0 = Auto). They never touch the recipe themselves: the app keeps Auto's
+# recipe as the base and asks for base + macros, so Auto's output is unchanged at the defaults.
+# (key, label, min, max, default, hint)
+MACROS: list[tuple[str, str, float, float, float, str]] = [
+    ("sharpen", "Sharpen", 0, 2, 1, "Deconvolution and wavelet detail together; 1 = as Auto chose"),
+    (
+        "noise",
+        "Noise reduction",
+        0,
+        3,
+        1,
+        "Brightness and colour noise reduction; 1 = as Auto chose",
+    ),
+    (
+        "brightness",
+        "Brightness",
+        -0.5,
+        0.5,
+        0,
+        "Lighter or darker overall, on top of Auto's levels",
+    ),
+    (
+        "contrast",
+        "Contrast",
+        -0.5,
+        0.5,
+        0,
+        "Local contrast and the levels' contrast, on top of Auto",
+    ),
+    ("colour", "Colour", 0, 2, 1, "Colour saturation; 1 = as Auto chose, 0 = grey"),
+]
+MACRO_DEFAULTS = {k: d for k, _, _, _, d, _ in MACROS}
+
+
+def _clip(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+def apply_macros(base: dict[str, Any], macros: dict[str, float]) -> dict[str, Any]:
+    """The recipe ``base`` (as Auto made it) with the simple sliders applied.
+
+    Steps changed by a macro become manual (``auto`` false) so a later render keeps the values;
+    at the default values ``base`` comes back unchanged (a deep copy)."""
+    r: dict[str, Any] = copy.deepcopy(base)
+    m = {**MACRO_DEFAULTS, **{k: float(v) for k, v in macros.items() if k in MACRO_DEFAULTS}}
+
+    def step(name: str) -> dict[str, Any]:
+        s: dict[str, Any] = r.setdefault(name, {})
+        s["auto"] = False
+        return s
+
+    k = m["sharpen"]
+    if k != 1:
+        w = step("wavelets")
+        gains = [float(g) for g in w.get("gains", [1.0, 1.6, 1.5, 1.25, 1.1, 1.0])]
+        w["gains"] = [round(_clip(1 + (g - 1) * k, 0, 6), 4) for g in gains]
+        d = step("deconv")
+        d["iterations"] = round(_clip(float(d.get("iterations", 12)) * k, 0, 100))
+        if k == 0:
+            d["enabled"] = False
+            w["enabled"] = False
+    k = m["noise"]
+    if k != 1:
+        n = step("denoise")
+        n["strength"] = round(_clip(float(n.get("strength", 1.0)) * k, 0, 4), 4)
+        n["chroma"] = round(_clip(float(n.get("chroma", 1.0)) * k, 0, 4), 4)
+        if k == 0:
+            n["enabled"] = False
+    b, c = m["brightness"], m["contrast"]
+    if b != 0 or c != 0:
+        lv = step("levels")
+        lv["enabled"] = True
+        lv["brightness"] = round(_clip(float(lv.get("brightness", 0.0)) + b, -0.5, 0.5), 4)
+        lv["contrast"] = round(_clip(float(lv.get("contrast", 0.0)) + c, -0.8, 1.5), 4)
+    if c != 0:
+        lc = step("local_contrast")
+        lc["strength"] = round(_clip(float(lc.get("strength", 0.4)) * (1 + 2 * c), 0, 2), 4)
+    k = m["colour"]
+    if k != 1:
+        co = step("color")
+        co["enabled"] = True
+        co["saturation"] = round(_clip(float(co.get("saturation", 1.0)) * k, 0, 2.5), 4)
+    return r
