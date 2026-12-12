@@ -1,10 +1,9 @@
-"""Derotate tab API: the Qt Derotate tab's state and actions behind HTTP.
+"""Derotate tab API: the tab's state and actions behind HTTP.
 
 The service keeps one :class:`DerotSession` per folder (measured images, frame selection,
 session analysis, recommendation, last result), so the client sends only what the user
-changes. The reference time travels as a fraction of the session span (0..1), exactly like
-the Qt slider, and decisions are logged with the same calls and at the same moments as
-``ui/derotate_tab.py`` (``_log_change`` / ``_saved`` / ``_rated``).
+changes. The reference time travels as a fraction of the session span (0..1), and decisions
+are logged for the recommender (changes, saved results, ratings).
 """
 
 from __future__ import annotations
@@ -37,7 +36,7 @@ class DerotSession:
     result: Any = None  # Derotated: the last preview/saved image(s)
     lock: threading.RLock = field(default_factory=threading.RLock)
 
-    # -- helpers (same arithmetic as the Qt tab) -------------------------------------------
+    # -- helpers ----------------------------------------------------------------------
     def load(self, path: Path) -> Any:
         from derot.core.io.images import read_image
 
@@ -221,7 +220,7 @@ class DerotSession:
 
 
 def rgb_info(sh: Any) -> dict[str, Any]:
-    """The Qt RGB column: |B - R| in px, and the R/B shifts (vs green) for the tooltip."""
+    """The RGB column: |B - R| in px, and the R/B shifts (vs green) for the tooltip."""
     if not sh:
         return {"rgb": None, "rgb_tip": None}
     spread = ((sh[1][0] - sh[0][0]) ** 2 + (sh[1][1] - sh[0][1]) ** 2) ** 0.5
@@ -293,7 +292,7 @@ def open_folder(folder: str) -> dict[str, Any]:
 
 def select(body: dict[str, Any]) -> dict[str, Any]:
     """One of: ``{tag, included}`` (a tick), ``{auto: true}`` (Auto select) or
-    ``{min_sharpness}``. Saved to derot.toml like the Qt tab; a tick is logged."""
+    ``{min_sharpness}``. Saved to derot.toml; a tick is logged."""
     s = _session(str(body["folder"]))
     with s.lock:
         if "tag" in body:
@@ -447,7 +446,7 @@ def _result_info(d: Any) -> dict[str, Any]:
 
 
 def run_job(job: Any) -> dict[str, Any]:
-    """``mode``: preview | save | series (the Qt Preview / Save image / Save series)."""
+    """``mode``: preview | save | series (Preview / Save image / Save series)."""
     from derot.core.derotate.session import (
         Derotated,
         choose_frames,

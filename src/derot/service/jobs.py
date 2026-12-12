@@ -92,7 +92,7 @@ Runner = Callable[[Job], dict[str, Any]]
 
 def _measure(job: Job) -> dict[str, Any]:
     """Auto-measure a whole folder (pairs measured on the sharpened twin), then write the
-    sidecars exactly like the Qt tab's "Auto-measure all". Nothing is written on cancel."""
+    sidecars. Nothing is written on cancel."""
     from derot.core.measure.model import save_sidecar
     from derot.core.measure.pairing import measure_pairs
     from derot.service.api import ApiError, _folder, folder_pairs

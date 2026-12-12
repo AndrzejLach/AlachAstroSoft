@@ -1,4 +1,4 @@
-"""Ephemeris tab API: the same table the Qt tab shows (``core/ephem/table.py``)."""
+"""Ephemeris tab API: the table of ``core/ephem/table.py``."""
 
 from __future__ import annotations
 

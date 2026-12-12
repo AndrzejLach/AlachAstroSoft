@@ -1,4 +1,4 @@
-"""The manual controls of every post-processing step (shared by the Qt and native UIs).
+"""The manual controls of every post-processing step (served to the app by /api/process/meta).
 
 Each entry: (field, index or None, label, min, max, single step, decimals). For ``align``
 each control has two parts (x and y shift).

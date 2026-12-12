@@ -52,8 +52,18 @@ src/derot/
     io/           # SER, AVI, FITS, TIFF, PNG readers/writers; timestamp parsing
     measure/      # limb detection, ellipse fitting, measurement model
     derotate/     # planetographic projection, reprojection, stacking, moon/ring handling
-    video/        # frame tracking, per-frame measurement, derotated SER writer
+    stack/        # capture ingest, frame grading, alignment and stacking
+    postprocess/  # recipes: sharpening, denoise, colour, animations, map processing
+    analysis/     # session analysis and frame metrics
+    recommend/    # rule-based recommendations
+    maps/         # planet maps, ring map, 3D globe, combined nights, shared ray tracing (render3d)
+    simulate/     # simulated image of a measured moment, comparison sheets, reference maps
+    venus/        # UV + IR: filter tags, ghost removal, colour, maps
+    collimate/    # collimation helper
+    capture/      # equipment setups, camera catalog, ADC setup
+    video/        # frame tracking, per-frame measurement, derotated SER writer (Phase 4, empty)
     batch/        # job queue, folder scanning, presets
+    config.py, appdirs.py  # site/user config, Application Support folders
   cli/            # typer app: `derot ephem|measure|derotate|video ...`
   service/        # `derot serve`: local HTTP API + jobs for the SwiftUI app
 native/AlachAstroMac/  # SwiftUI app (Swift package), fonts in Resources/fonts
