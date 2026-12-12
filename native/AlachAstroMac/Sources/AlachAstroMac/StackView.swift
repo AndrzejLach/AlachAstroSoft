@@ -81,11 +81,12 @@ final class StackStore {
     var selected: StackCapture? { captures.first { $0.path == selection } }
 
     func open(_ d: String) async {
-        struct R: Decodable { let folder: String; let captures: [StackCapture] }
+        struct R: Decodable { let folder: String; let selected: String?; let captures: [StackCapture] }
         do {
             let r: R = try await service.getJSON("api/stack/captures", ["folder": d])
             folder = r.folder
             captures = r.captures
+            if let s = r.selected { selection = s }
             if selection == nil || !captures.contains(where: { $0.path == selection }) { selection = captures.first?.path }
             status = captures.isEmpty ? "No SER/AVI captures in this folder." : "\(captures.count) captures"
             await loadImage()
@@ -216,6 +217,10 @@ struct StackView: View {
             }
         }
         .navigationTitle(store.selected?.name ?? "Stack")
+        .task(id: app.session.rev) {
+            // the session's captures (folder, or the single SER/AVI it was opened with)
+            if let f = app.session.take(.stack), f != store.folder, f != store.selection { await store.open(f) }
+        }
         .navigationSubtitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "")
         .toolbar {
             ToolbarItem(placement: .navigation) {

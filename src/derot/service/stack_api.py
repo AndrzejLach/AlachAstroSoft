@@ -1,7 +1,8 @@
 """Service endpoints of the Stack tab (Phase 6d): captures of a folder with their ingest / grade /
 stack results, previews of a capture's best frame and of its stack, and the ``stack`` job.
 
-    GET  /api/stack/captures?folder=        captures + saved results (curve, AP grid, outputs)
+    GET  /api/stack/captures?folder=        captures + saved results (curve, AP grid, outputs);
+                                            a capture file lists its folder, ``selected`` = it
     GET  /api/stack/frame?path=[&index=]    PNG: the best graded frame (or frame ``index``), cropped
     GET  /api/stack/result?path=&kind=raw   PNG: the capture's latest stack (raw | conv)
     job  "stack" {captures: [...], keep?, ap_size?, drizzle?, conv?, analyse_only?}
@@ -86,12 +87,24 @@ def capture_info(capture: Path) -> dict[str, Any]:
 
 
 def captures(folder: str) -> dict[str, Any]:
+    """Captures of a folder; a capture file (SER/AVI) lists its folder with the file selected."""
+    from derot.core.io.video import VIDEO_SUFFIXES
     from derot.core.stack.pipeline import find_captures
 
     d = Path(folder).expanduser()
+    selected = None
+    if d.is_file() and d.suffix.lower() in VIDEO_SUFFIXES:
+        selected, d = d, d.parent
     if not d.is_dir():
-        raise ApiError(404, f"not a folder: {folder}")
-    return {"folder": str(d), "captures": [capture_info(c) for c in find_captures([d])]}
+        raise ApiError(404, f"not a folder or capture: {folder}")
+    found = find_captures([d])
+    if selected is not None and selected not in found:
+        found.append(selected)  # e.g. a hidden name: opened by hand, so listed anyway
+    return {
+        "folder": str(d),
+        "selected": str(selected) if selected else None,
+        "captures": [capture_info(c) for c in found],
+    }
 
 
 def _png(img: np.ndarray) -> bytes:
