@@ -109,6 +109,9 @@ final class EphemerisStore {
     // the moon strip of the shown night (E4)
     var strip: StripDTO?
     @ObservationIgnored var stripKey = ""
+    // the season strip around the shown night (E6)
+    var season: SeasonDTO?
+    @ObservationIgnored var seasonKey = ""
 
     init(service: DerotService) { self.service = service }
 

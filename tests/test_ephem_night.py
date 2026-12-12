@@ -245,3 +245,52 @@ def test_cli_night(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert json.loads(j.output)["planet_transit"].startswith("2027-01-19T01:17")
     bad = CliRunner().invoke(app, ["ephem", "jupiter", "--night", "2027-01-18", "--site", "geo"])
     assert bad.exit_code != 0
+
+
+# -- season strip (E6) ---------------------------------------------------------------------------
+
+
+def test_season_matches_the_night_planner_and_the_table() -> None:
+    """Each night of the strip: transit time and altitude as the night planner's, observable hours
+    within the 10-minute grid, and diameter / phase / B exactly the ephemeris table's at the
+    transit (to its rounding)."""
+    import time as _time
+
+    from derot.core.ephem.night import night_plan
+    from derot.core.ephem.season import season, season_report
+
+    _kernels()
+    site = SITES["n50"]
+    first = date(2026, 9, 1)
+    t0 = _time.perf_counter()
+    rep = season_report(Planet.SATURN, first, 120, site)
+    assert _time.perf_counter() - t0 < 5.0
+    nights = rep["nights"]
+    assert len(nights) == 120 and nights[0]["night"] == "2026-09-01"
+    raw = season(Planet.SATURN, first, 120, site)
+    for k in (0, 37, 119):
+        r, s = nights[k], raw[k]
+        plan = night_plan(Planet.SATURN, s.night, site, step_min=10)
+        assert s.transit_jd is not None and plan.planet_transit_jd is not None
+        assert abs(s.transit_jd - plan.planet_transit_jd) * 86400 < 1
+        assert abs(r["transit_alt_deg"] - plan.max_alt_deg) < 0.006
+        assert abs(r["observable_h"] - plan.observable_minutes / 60) <= 2 * 10 / 60
+        g = planet_geometry(Planet.SATURN, Time(s.transit_jd, format="jd", scale="utc"), site)
+        assert r["diameter_arcsec"] == round(g.eq_diameter_arcsec, 2)
+        assert r["phase_deg"] == round(g.phase_angle_deg, 2)
+        assert r["ring_b_deg"] == round(g.de_centric_deg, 2)
+    # Saturn's 2026 opposition (4 Oct): smallest phase and the elongation through +-180
+    best = min(nights, key=lambda r: r["phase_deg"])
+    assert best["night"] in ("2026-10-03", "2026-10-04")
+    assert nights[0]["elongation_deg"] < -90 < 90 < nights[-1]["elongation_deg"]
+
+
+def test_season_without_rings_and_limits() -> None:
+    from derot.core.ephem.season import season
+
+    _kernels()
+    s = season(Planet.JUPITER, date(2027, 1, 1), 3, SITES["n50"])
+    assert all(n.ring_b_deg is None for n in s)
+    assert all(0 < n.observable_h <= n.dark_h <= 24 for n in s)
+    with pytest.raises(ValueError):
+        season(Planet.JUPITER, date(2027, 1, 1), 0, SITES["n50"])

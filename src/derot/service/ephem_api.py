@@ -144,6 +144,55 @@ def night(q: dict[str, str]) -> dict[str, Any]:
     return {**out, "needs_site": False}
 
 
+@lru_cache(maxsize=16)
+def _season_cached(
+    planet: str, first: date, days: int, site: tuple[float, float, float], sun: float | None,
+    alt: float | None, limits: tuple[float, float],
+) -> dict[str, Any]:  # fmt: skip
+    from derot.core.ephem.bodies import Planet
+    from derot.core.ephem.geometry import Site
+    from derot.core.ephem.season import season_report
+
+    _ = limits  # part of the key: Settings changes make a new strip
+    return season_report(Planet.parse(planet), first, days, Site(*site), sun, alt)
+
+
+def season(q: dict[str, str]) -> dict[str, Any]:
+    """The season strip (E6): ``days`` nights from ``from`` (default: tonight) at the site."""
+    from astropy.time import Time
+
+    from derot.core.config import observing_limits
+    from derot.core.ephem.bodies import Planet
+    from derot.core.ephem.night import night_of
+    from derot.core.ephem.season import MAX_DAYS
+
+    try:
+        pl = Planet.parse(q.get("planet", "saturn"))
+        days = int(q.get("days", "180"))
+    except ValueError as e:
+        raise ApiError(400, str(e)) from e
+    if not 1 <= days <= MAX_DAYS:
+        raise ApiError(400, f"days must be 1-{MAX_DAYS}")
+    site = _site(q.get("site"))
+    if site is None:
+        return {"needs_site": True, "planet": pl.value,
+                "note": "The season strip needs an observing site: Settings → Site."}  # fmt: skip
+    text = q.get("from", "").strip()
+    try:
+        d = date.fromisoformat(text) if text else night_of(Time.now(), site)
+    except ValueError as e:
+        raise ApiError(400, f"bad date {text!r}; use YYYY-MM-DD") from e
+    sun, alt = _float(q, "sun_limit"), _float(q, "min_alt")
+    try:
+        out = _season_cached(
+            pl.value, d, days, (site.lat_deg, site.lon_deg, site.elevation_m), sun, alt,
+            observing_limits(pl.value),
+        )  # fmt: skip
+    except ValueError as e:  # outside the kernels' 1990-2040
+        raise ApiError(400, str(e)) from e
+    return {**out, "needs_site": False}
+
+
 @lru_cache(maxsize=32)
 def _events_cached(
     planet: str, first: date, nights: int, site: tuple[float, float, float] | None,
@@ -296,6 +345,8 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return night(q)
     if method == "GET" and path == "/api/ephem/events":
         return events(q)
+    if method == "GET" and path == "/api/ephem/season":
+        return season(q)
     if method == "GET" and path == "/api/ephem/strip":
         return strip(q)
     if method == "GET" and path == "/api/ephem/moment":

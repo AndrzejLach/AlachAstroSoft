@@ -141,6 +141,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     `[jupiter] grs_lon_ii, grs_epoch, grs_drift_deg_per_month, grs_source` (service `POST /api/observing {grs: {...}}`)
   - `uv run derot ephem jupiter --night 2027-01-18|tonight [--site lat,lon] [--step 10m] [-f json|csv]` — night planner:
     twilight, rise/transit/set, observable hours (`[observing]` limits in config.toml), timeline
+  - `uv run derot ephem saturn --season 2026-09-01|tonight [--days 180] [--site lat,lon] [-f csv|json]` — season strip:
+    transit altitude, observable hours, diameter, phase, B, elongation night by night (service `GET /api/ephem/season`)
   - `uv run derot measure <folder> [--mirrored] [--review] [--out DIR]` — auto-measure a night,
     writes `measurements/<image>.derot.json` sidecars (use `--out` for testdata/, which is read-only)
   - `uv run derot import-winjupos <folder>` — WinJUPOS .ims → sidecars
@@ -355,7 +357,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     at download and before use, conversion to the map convention), `derot refmaps`, auto after the night's own maps;
     Hubble OPAL Jupiter/Saturn/Uranus/Neptune pinned 2026-12-11 (conventions from their READMEs; Jupiter checked on
     2026-01-03: GRS where it is, offset +6.5 deg vs +6.2 predicted; Saturn's ~1 deg is one belt edge, not geometry)
-- [ ] Visual Ephemeris + event finder (design docs/design/ephemeris-visual.md; owner's answers in §9)
+- [x] Visual Ephemeris + event finder (design docs/design/ephemeris-visual.md; owner's answers in §9)
   - [x] E1 (2026-12-12): night planner (`core/ephem/sky.py`, `night.py`), `/api/ephem/night|moment`, `/api/observing`,
     `derot ephem --night`, Ephemeris → Planner (timeline, facts at a moment); altitudes within 0.0012 deg, twilight and
     rise/transit/set within Horizons' minute (docs/validation/ephemeris-visual.md)
@@ -370,6 +372,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - [x] E5 (2026-12-12): Jupiter mutual events (`core/ephem/mutual.py`: moon occults / eclipses moon, PHEMU
     convention, type + peak), kinds `mutual-occultation`, `mutual-eclipse`; 59/59 IMCCE events, peaks within 15 s
     (one long partial 74 s), contacts within 50 s; 90 days in 1.2 s
+  - [x] E6 (2026-12-12): season strip (`core/ephem/season.py`: transit altitude, observable hours, diameter,
+    phase, B, elongation by night), `derot ephem --season`, `/api/ephem/season`, planner sidebar "Season";
+    equal to the night planner and the table at the transit
 - [x] UX simplification (2026-12-12, docs/design/ux-audit.md): areas Observe / Night / Explore, one session
   with a step bar and hand-offs, guided Night Overview ("Process night"), Maps view, Simple/Advanced inspectors
   (Process macro sliders), job centre + notifications, undo in Measure/Process, Help menu, WinJUPOS import /

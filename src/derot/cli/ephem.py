@@ -95,6 +95,15 @@ def ephem(
             "transit, setting, observable hours and a timeline (needs a site)",
         ),
     ] = None,
+    season: Annotated[
+        str | None,
+        typer.Option(
+            "--season",
+            help="Season strip from YYYY-MM-DD (or 'tonight'): diameter, transit altitude, "
+            "observable hours, phase and (Saturn) ring tilt B night by night (needs a site)",
+        ),
+    ] = None,
+    days: Annotated[int, typer.Option("--days", help="Nights in the season strip")] = 180,
     fmt: Annotated[Format, typer.Option("--format", "-f")] = Format.table,
 ) -> None:
     """Planet geometry (CM, P, De, Ds, diameter, phase, rings, moons) for times or files."""
@@ -112,6 +121,13 @@ def ephem(
         if obs is None:
             raise typer.BadParameter("--night needs a site: --site lat,lon or Settings → Site")
         _night(Planet.parse(planet), night, obs, step, fmt)
+        return
+    if season is not None:
+        if planet is None:
+            raise typer.BadParameter("give a planet with --season")
+        if obs is None:
+            raise typer.BadParameter("--season needs a site: --site lat,lon or Settings → Site")
+        _season(Planet.parse(planet), season, days, obs, fmt)
         return
 
     jobs: list[tuple[Planet, Time, str]] = []
@@ -156,6 +172,43 @@ def ephem(
     _emit(rows, fmt)
     if moons:
         _emit(mrows, fmt, title="Moons (offsets from planet centre; x/y in equatorial radii)")
+
+
+def _season(p: Planet, when: str, days: int, site: Site, fmt: Format) -> None:
+    from datetime import date
+
+    from derot.core.ephem.night import night_of
+    from derot.core.ephem.season import season_report
+
+    d = night_of(Time.now(), site) if when.lower() == "tonight" else date.fromisoformat(when)
+    try:
+        rep = season_report(p, d, days, site)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+    if fmt is Format.json:
+        typer.echo(json.dumps(rep, indent=1))
+        return
+    rows = [
+        {
+            "night": r["night"],
+            "transit": (r["transit"] or "")[11:16],
+            "transit alt": r["transit_alt_deg"],
+            "best dark alt": r["best_alt_deg"],
+            "observable h": r["observable_h"],
+            'diam"': r["diameter_arcsec"],
+            "phase": r["phase_deg"],
+            **({"B": r["ring_b_deg"]} if p is Planet.SATURN else {}),
+            "elong": r["elongation_deg"],
+        }
+        for r in rep["nights"]
+    ]
+    if fmt is Format.table:
+        typer.echo(
+            f"# {p.value.title()} season, {days} nights from {d}, site {site.lat_deg:.2f}, "
+            f"{site.lon_deg:.2f}; transit UT; observable = Sun < {rep['sun_limit_deg']:g} deg and "
+            f"{p.value} > {rep['min_alt_deg']:g} deg; elongation + east of the Sun"
+        )
+    _emit(rows, fmt)
 
 
 def _night(p: Planet, when: str, site: Site, step: str, fmt: Format) -> None:

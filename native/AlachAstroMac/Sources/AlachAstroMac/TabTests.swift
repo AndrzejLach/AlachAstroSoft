@@ -149,6 +149,11 @@ import AppKit
             check(false, "planner: an event on 2026-03-11")
         }
         check(e.nextGRS != nil, "planner: the next GRS transit for the facts panel")
+        // E6: the season strip around the shown night
+        await e.loadSeason()
+        let sn = e.season?.nights ?? []
+        check(sn.count == 365 && sn.allSatisfy { $0.diameterArcsec > 0 } && sn.contains { $0.observableH > 0 },
+              "planner: season strip of a year (\(sn.count) nights)")
         // E5: mutual events (Jupiter's equinox season 2026-27)
         e.eventKinds.formUnion(["mutual-occultation", "mutual-eclipse"])
         e.night = utc("2026-12-01T00:00:00")

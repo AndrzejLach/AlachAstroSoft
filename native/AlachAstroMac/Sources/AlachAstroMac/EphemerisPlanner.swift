@@ -136,6 +136,7 @@ extension EphemerisStore {
             await loadDisc()   // the disc at the cursor (E2), the events around this night (E3), the moon strip (E4)
             await loadEvents()
             await loadStrip()
+            await loadSeason()
         } catch {
             plannerError = error.localizedDescription
         }
@@ -601,6 +602,15 @@ struct PlannerSidebar: View {
                         LabeledContent("Planet above", value: String(format: "%g°", p.minAltDeg ?? 20))
                     }
                     .hint("Lower than this the seeing is rarely worth it")
+                }
+            }
+            if store.plan?.needsSite == false, let s = store.season, s.nights?.isEmpty == false {
+                Section {
+                    SeasonStrip(data: s)
+                } header: {
+                    Text("Season")
+                } footer: {
+                    Text("A year around this night; click a date to open it").font(.caption2).foregroundStyle(.secondary)
                 }
             }
             if store.plan?.needsSite == false && store.hasEvents {

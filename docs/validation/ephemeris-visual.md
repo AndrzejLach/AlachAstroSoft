@@ -286,3 +286,37 @@ next launch.
 Not done in E5:
 - The expected brightness drop. IMCCE gives it; we give only the type and the separation ratio.
 - Saturn's mutual events (the 2024–2026 PHESAT season is over).
+
+## E6: season strip (2026-12-12)
+
+What was built:
+- **`core/ephem/season.py`** gives, night by night over up to 800 nights:
+  - the planet's transit time and altitude;
+  - its highest altitude while dark;
+  - observable and dark hours, using the night planner's limits;
+  - its diameter, phase and illuminated fraction;
+  - Saturn's ring tilt B;
+  - its signed solar elongation (+ = east of the Sun).
+
+  Altitudes for the whole span come from one vectorised pass on a 10-minute grid. The geometry is
+  `planet_geometry` at each night's transit (local mean midnight when there is none), so its
+  values are the ephemeris table's at that moment.
+- **CLI:** `derot ephem <planet> --season YYYY-MM-DD|tonight [--days 180] [--site] [-f csv|json]`.
+- **Service:** `GET /api/ephem/season?planet=&from=&days=&site=`.
+- **App:** a "Season" section in the planner's sidebar. It has four small charts on one date axis
+  covering a year from the month before the shown night: diameter, observable hours, transit
+  altitude and, for Saturn, ring opening |B| with the face named. The shown night is marked, the
+  values follow the pointer, and a click opens that night.
+
+Checks (`tests/test_ephem_night.py`):
+
+| Check | Result |
+|---|---|
+| Transit time vs the night planner | within 1 s |
+| Transit altitude vs the night planner | within 0.006° |
+| Observable hours vs the night planner | within the 10-minute grid |
+| Diameter, phase and B vs the ephemeris table at the transit | equal to its rounding |
+| Saturn's 2026 opposition | smallest phase on 3–4 October, elongation through ±180° |
+| Speed | 120 nights in ~1 s; a year about 2.5 s, once per month of browsing (cached) |
+
+Picture: `out/compare/e6-season.png`.
