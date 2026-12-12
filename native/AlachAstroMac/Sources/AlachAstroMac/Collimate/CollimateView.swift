@@ -12,7 +12,7 @@ struct CollimateView: View {
 
     var body: some View {
         NavigationSplitView {
-            CollimateSidebar().navigationSplitViewColumnWidth(min: 240, ideal: 280)
+            CollimateSidebar().sidebarColumn()
         } detail: {
             VStack(spacing: 0) {
                 CollimateStage()
@@ -24,8 +24,9 @@ struct CollimateView: View {
                         .frame(height: 140).padding(.horizontal, 16).padding(.vertical, 10)
                 }
             }
+            .viewBar(.collimate)
             .inspector(isPresented: $showInspector) {
-                CollimateInspector().inspectorColumnWidth(min: 300, ideal: 340, max: 440)
+                CollimateInspector().inspectorColumn()
             }
         }
         .sheet(isPresented: Binding(get: { store.showWindowPicker }, set: { store.showWindowPicker = $0 })) {

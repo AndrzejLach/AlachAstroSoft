@@ -14,7 +14,7 @@ struct DerotateView: View {
         @Bindable var store = store
         NavigationSplitView {
             DerotateFrameList()
-                .navigationSplitViewColumnWidth(min: 290, ideal: 310)
+                .sidebarColumn()
         } detail: {
             VStack(spacing: 0) {
                 DerotateStage()
@@ -23,9 +23,9 @@ struct DerotateView: View {
                         .frame(height: 250)
                 }
             }
-            .nightStep(.derotate) { p in Task { await store.open(p) } }
+            .viewBar(.derotate) { p in Task { await store.open(p) } }
             .inspector(isPresented: $showOptions) {
-                DerotateSidebar().inspectorColumnWidth(min: 320, ideal: 340, max: 460)
+                DerotateSidebar().inspectorColumn()
             }
         }
         .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Derotate")

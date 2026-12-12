@@ -104,20 +104,22 @@ final class SessionStore {
     }
 }
 
-/// The night's steps under the toolbar of every Night view: each step with its state, the way to
-/// move between them (the toolbar's area switcher only picks Observe / Night / Explore) and "Next".
+/// The second row under the toolbar of every view: the views of the current area (the toolbar's switcher
+/// only picks Observe / Night / Explore). In Night the views are the night's steps, each with its state,
+/// joined by chevrons, plus "Next"; in Observe and Explore each view with a short description (owner, 2026-12-12).
 struct StepBar: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
         let s = app.session.status
+        let area = app.tab.area
         HStack(spacing: 6) {
-            ForEach(AppArea.process.tabs) { t in
-                if t != .night { Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary).accessibilityHidden(true) }
-                StepButton(tab: t, step: s?.step(t), current: app.tab == t) { app.select(t) }
+            ForEach(area.tabs) { t in
+                if area == .process, t != .night { Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary).accessibilityHidden(true) }
+                StepButton(tab: t, step: area == .process ? s?.step(t) : nil, current: app.tab == t) { app.select(t) }
             }
             Spacer(minLength: 8)
-            if let n = s?.next, let t = Self.tab(n), t != app.tab {
+            if area == .process, let n = s?.next, let t = Self.tab(n), t != app.tab {
                 Button { app.select(t) } label: {
                     Label("Next: \(t.title)", systemImage: "arrow.right")
                 }
@@ -151,6 +153,8 @@ private struct StepButton: View {
                         Text(step.text).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     } else if tab == .night {
                         Text("whole night").font(.caption2).foregroundStyle(.secondary)
+                    } else if tab.area != .process {
+                        Text(tab.blurb).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }
@@ -160,7 +164,7 @@ private struct StepButton: View {
         }
         .buttonStyle(.plain)
         .help("\(tab.title)\(tab.digit.map { " (⌘\($0))" } ?? "")\(step.map { ": \($0.text)" } ?? "")")
-        .accessibilityLabel("\(tab.title) step")
+        .accessibilityLabel(tab.area == .process ? "\(tab.title) step" : tab.title)
         .accessibilityValue(step.map { "\(stateWord), \($0.text)" } ?? "")
         .accessibilityAddTraits(current ? .isSelected : [])
     }
@@ -170,7 +174,7 @@ private struct StepButton: View {
     }
 
     private var icon: String {
-        if tab == .night { return "moon.stars" }
+        if tab == .night || tab.area != .process { return tab.symbol }
         switch step?.state {
         case "done": return "checkmark.circle.fill"
         case "review": return "exclamationmark.circle.fill"
@@ -217,8 +221,8 @@ struct HandoffBanner: View {
 }
 
 extension View {
-    /// The step bar above a Night view's stage and its hand-off banner on top of the stage.
-    func nightStep(_ tab: AppTab, undo: @escaping (String) -> Void = { _ in }) -> some View {
+    /// The second row (StepBar) above a view's stage and its hand-off banner on top of the stage.
+    func viewBar(_ tab: AppTab, undo: @escaping (String) -> Void = { _ in }) -> some View {
         self
             .overlay(alignment: .top) { HandoffBanner(tab: tab, undo: undo) }
             .safeAreaInset(edge: .top, spacing: 0) { StepBar() }

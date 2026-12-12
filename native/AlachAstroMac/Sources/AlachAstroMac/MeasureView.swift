@@ -10,13 +10,13 @@ struct MeasureView: View {
         @Bindable var store = store
         NavigationSplitView {
             FrameList()
-                .navigationSplitViewColumnWidth(min: 250, ideal: 300)
+                .sidebarColumn()
         } detail: {
             MeasureStage()
-                .nightStep(.measure) { p in Task { await store.open(p) } }
+                .viewBar(.measure) { p in Task { await store.open(p) } }
                 .inspector(isPresented: $showInspector) {
                     MeasureInspector()
-                        .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+                        .inspectorColumn()
                 }
         }
         .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "AlachAstroSoft")

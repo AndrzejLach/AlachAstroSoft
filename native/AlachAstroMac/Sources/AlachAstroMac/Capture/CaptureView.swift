@@ -11,7 +11,7 @@ struct CaptureView: View {
 
     var body: some View {
         NavigationSplitView {
-            CaptureSidebar().navigationSplitViewColumnWidth(min: 230, ideal: 260)
+            CaptureSidebar().sidebarColumn()
         } detail: {
             VStack(spacing: 0) {
                 CaptureStage()
@@ -44,8 +44,9 @@ struct CaptureView: View {
                     .frame(height: 120).padding(.horizontal, 16).padding(.vertical, 10)
                 }
             }
+            .viewBar(.capture)
             .inspector(isPresented: $showInspector) {
-                CaptureInspector().inspectorColumnWidth(min: 290, ideal: 320, max: 420)
+                CaptureInspector().inspectorColumn()
             }
         }
         .navigationTitle("Capture")

@@ -38,6 +38,17 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .maps: "globe.europe.africa"
         }
     }
+    /// Under the name in the second row (Observe / Explore; Night shows each step's state instead).
+    var blurb: String {
+        switch self {
+        case .capture: "live, record, focus, ADC"
+        case .collimate: "star test"
+        case .maps: "maps and globe"
+        case .simulation: "image vs model"
+        case .ephemeris: "geometry tables"
+        default: ""
+        }
+    }
     var area: AppArea {
         switch self {
         case .night, .stack, .measure, .derotate, .process: .process
@@ -256,15 +267,7 @@ struct TabPicker: View {
                 }
                 .pickerStyle(.segmented).fixedSize()
                 .help("⌃⌘1 Observe · ⌃⌘2 Night · ⌃⌘3 Explore")
-                if app.tab.area != .process {
-                    Picker("View", selection: Binding(get: { app.tab }, set: { app.select($0) })) {
-                        ForEach(app.tab.area.tabs) { t in
-                            if style == .labels { Text(t.title).tag(t) }
-                            else { Image(systemName: t.symbol).accessibilityLabel(t.title).help(t.title).tag(t) }
-                        }
-                    }
-                    .pickerStyle(.segmented).fixedSize()
-                }
+                // the views of an area are in the second row under the toolbar (AreaBar), for every area
             }
             ActivityButton()
             SetupMenu(compact: style != .labels)
@@ -384,5 +387,21 @@ struct InspectorMode: View {
             .labelsHidden()
             .help("Simple: what most nights need. Advanced: every option.")
         }
+    }
+}
+
+/// One layout on every tab (owner, 2026-12-12): the list on the left and the inspector on the right
+/// open at the same widths whichever view is shown.
+enum Columns {
+    static let sidebar: (min: CGFloat, ideal: CGFloat) = (240, 280)
+    static let inspector: (min: CGFloat, ideal: CGFloat, max: CGFloat) = (320, 360, 520)
+}
+
+extension View {
+    func sidebarColumn() -> some View {
+        navigationSplitViewColumnWidth(min: Columns.sidebar.min, ideal: Columns.sidebar.ideal)
+    }
+    func inspectorColumn() -> some View {
+        inspectorColumnWidth(min: Columns.inspector.min, ideal: Columns.inspector.ideal, max: Columns.inspector.max)
     }
 }

@@ -11,15 +11,16 @@ struct MapsView: View {
 
     var body: some View {
         NavigationSplitView {
-            MapsList().navigationSplitViewColumnWidth(min: 220, ideal: 250)
+            MapsList().sidebarColumn()
         } detail: {
             MapsStage()
+                .viewBar(.maps)
                 .inspector(isPresented: $showInspector) {
                     Form {
                         MapSection()
                     }
                     .formStyle(.grouped)
-                    .inspectorColumnWidth(min: 320, ideal: 340, max: 460)
+                    .inspectorColumn()
                 }
         }
         .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Maps")

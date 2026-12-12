@@ -177,7 +177,7 @@ struct StackView: View {
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 240, ideal: 290)
+            .sidebarColumn()
         } detail: {
             VStack(spacing: 0) {
                 ImageStage(image: store.image, pixelSize: store.imageSize, camera: store.camera, fitRect: nil) { cam in
@@ -210,9 +210,9 @@ struct StackView: View {
                         .padding(.horizontal, 16).padding(.vertical, 10)
                 }
             }
-            .nightStep(.stack) { p in Task { await store.open(p) } }
+            .viewBar(.stack) { p in Task { await store.open(p) } }
             .inspector(isPresented: $showInspector) {
-                StackInspector().inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+                StackInspector().inspectorColumn()
             }
         }
         .navigationTitle(store.selected?.name ?? "Stack")

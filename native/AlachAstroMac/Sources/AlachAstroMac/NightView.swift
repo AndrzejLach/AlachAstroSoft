@@ -203,7 +203,7 @@ struct NightView: View {
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .nightStep(.night)
+        .viewBar(.night)
         .overlay(alignment: .bottom) {
             if let j = store.job { JobProgressView(job: j) { store.cancel() }.padding(.bottom, 18) }
         }
@@ -223,7 +223,7 @@ struct NightView: View {
                                            description: Text("The night's derotated images appear here."))
                 }
             }
-            .inspectorColumnWidth(min: 260, ideal: 360, max: 700)
+            .inspectorColumn()
         }
         .navigationTitle(app.session.name ?? "Night")
         .navigationSubtitle(store.groups.isEmpty ? "Overview" : "Overview · \(store.groups.count) group\(store.groups.count == 1 ? "" : "s") · \(store.presetTitle)")

@@ -11,11 +11,12 @@ struct SimulationView: View {
     var body: some View {
         NavigationSplitView {
             SimFileList()
-            .navigationSplitViewColumnWidth(min: 220, ideal: 270)
+            .sidebarColumn()
         } detail: {
             SimStage()
+                .viewBar(.simulation)
                 .inspector(isPresented: $showInspector) {
-                    SimInspector().inspectorColumnWidth(min: 300, ideal: 340, max: 460)
+                    SimInspector().inspectorColumn()
                 }
         }
         .sheet(isPresented: Binding(get: { store.showSaveSheet }, set: { store.showSaveSheet = $0 })) { SavePicturesSheet() }

@@ -155,7 +155,7 @@ struct EphemerisView: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationSplitViewColumnWidth(min: 260, ideal: 300)
+            .sidebarColumn()
         } detail: {
             VStack(spacing: 0) {
                 let c = store.current
@@ -185,6 +185,7 @@ struct EphemerisView: View {
             .overlay(alignment: .top) {
                 if let e = store.error, !store.current.rows.isEmpty { ErrorBanner(text: e) { store.error = nil } }
             }
+            .viewBar(.ephemeris)
         }
         .navigationTitle("Ephemeris")
         .navigationSubtitle("\(store.planet.capitalized) · \(store.current.rows.count) rows")

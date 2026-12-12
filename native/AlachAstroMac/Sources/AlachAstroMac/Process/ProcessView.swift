@@ -13,12 +13,12 @@ struct ProcessView: View {
         @Bindable var store = store
         NavigationSplitView {
             ProcessFileList()
-                .navigationSplitViewColumnWidth(min: 220, ideal: 260)
+                .sidebarColumn()
         } detail: {
             ProcessStage()
-                .nightStep(.process) { p in Task { await store.openFolder(p) } }
+                .viewBar(.process) { p in Task { await store.openFolder(p) } }
                 .inspector(isPresented: $showInspector) {
-                    RecipeInspector().inspectorColumnWidth(min: 340, ideal: 400, max: 520)
+                    RecipeInspector().inspectorColumn()
                 }
         }
         .navigationTitle(store.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Process")
