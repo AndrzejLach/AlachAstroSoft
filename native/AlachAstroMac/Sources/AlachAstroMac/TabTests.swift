@@ -600,7 +600,19 @@ extension TabTests {
     /// Stack tab: the session's two synthetic AVI captures -> analyse -> stack -> Measure picks it up.
     static func stack(_ app: AppModel, _ folder: String) async {
         let s = app.stack
-        await s.open(folder + "/captures")
+        // the session drives the view: opening a night (or one capture file) must load Stack's list
+        // (it never did after the session replaced Stack's own Open: "SER files are not opened")
+        let caps = folder + "/captures"
+        await app.session.open(caps)
+        await SelfTest.waitFor(20) { s.folder == caps && s.captures.count == 2 }
+        check(s.folder == caps && s.captures.count == 2, "stack: the session's captures load in the view (\(s.folder ?? "none"))")
+        if let one = s.captures.last?.path {
+            await app.session.open(one)
+            await SelfTest.waitFor(20) { s.selection == one }
+            check(app.session.root == caps && s.folder == caps && s.selection == one,
+                  "stack: a single capture file opens its folder's session, selected (\(s.selection ?? "none"))")
+        }
+        await s.open(caps)
         check(s.captures.count == 2 && s.image != nil, "stack: two captures listed, best frame shown (\(s.captures.count))")
         await s.run(s.captures.map(\.path), analyseOnly: true)
         check(s.captures.allSatisfy { $0.graded && ($0.curve?.first ?? 0) == 100 }, "stack: analyse grades every capture (\(s.status))")

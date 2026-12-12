@@ -1,10 +1,10 @@
 """Where a night session stands, step by step, for the app's step bar.
 
-``GET /api/session/status?folder=<night or stacks folder>`` reads the folder tree only (no image is
-opened): captures (SER/AVI) -> stacks (``stacks/AS_P*`` / ``AS_F*``, or the folder itself) ->
-measurements -> ``derotated/`` -> processed ``_proc`` versions -> ``maps/``. Each step gets a state
-(``todo`` | ``done`` | ``review`` | ``stale``), a short text and the folder the app opens for
-it, so every tab works on the same session and the bar can say what comes next.
+``GET /api/session/status?folder=<night or stacks folder, or one SER/AVI capture>`` reads the folder
+tree only (no image is opened): captures (SER/AVI) -> stacks (``stacks/AS_P*`` / ``AS_F*``, or
+the folder itself) -> measurements -> ``derotated/`` -> processed ``_proc`` versions -> ``maps/``.
+Each step gets a state (``todo`` | ``done`` | ``review`` | ``stale``), a short text and the folder
+the app opens for it, so every tab works on the same session and the bar can say what comes next.
 """
 
 from __future__ import annotations
@@ -31,16 +31,25 @@ def _stack_dirs(d: Path) -> list[Path]:
     return out
 
 
+def _captures(d: Path) -> list[Path]:
+    """SER/AVI files of ``d`` as the Stack tab lists them (any case, no hidden files)."""
+    return sorted(
+        p
+        for p in d.iterdir()
+        if p.suffix.lower() in CAPTURE_SUFFIXES and not p.name.startswith(".") and p.is_file()
+    )
+
+
 def resolve(folder: Path) -> tuple[Path, Path | None, list[Path]]:
     """(session root, stacks folder or None, captures) for any folder of the session."""
     d = folder
     if d.name.startswith(("AS_P", "AS_F")):  # a stacks folder: the night is above it
         root = d.parent.parent if d.parent.name == "stacks" else d.parent
-        captures = sorted(p for p in root.iterdir() if p.suffix.lower() in CAPTURE_SUFFIXES)
+        captures = _captures(root)
         return root, d, captures
     if d.name in ("derotated", "maps", "measurements"):
         d = d.parent
-    captures = sorted(p for p in d.iterdir() if p.suffix.lower() in CAPTURE_SUFFIXES)
+    captures = _captures(d)
     stacks = _newest(_stack_dirs(d))
     if stacks is None and folder_pairs(d):
         stacks = d
@@ -48,7 +57,12 @@ def resolve(folder: Path) -> tuple[Path, Path | None, list[Path]]:
 
 
 def status(folder: str) -> dict[str, Any]:
+    """Where the session of ``folder`` stands. A single capture (SER/AVI) opens its folder's
+    session, with ``capture`` naming the file (the Stack tab selects it)."""
     f = Path(folder).expanduser()
+    capture = None
+    if f.is_absolute() and f.is_file() and f.suffix.lower() in CAPTURE_SUFFIXES:
+        capture, f = f, f.parent
     if not f.is_absolute() or not f.is_dir():
         raise ApiError(404, f"not a folder: {folder}")
     root, stacks, captures = resolve(f)
@@ -126,6 +140,7 @@ def status(folder: str) -> dict[str, Any]:
         "root": str(root),
         "name": root.name,
         "stacks": str(stacks) if stacks else None,
+        "capture": str(capture) if capture else None,
         "kind": "captures" if captures else "stacks" if pairs else "empty",
         "steps": steps,
         "next": nxt,
