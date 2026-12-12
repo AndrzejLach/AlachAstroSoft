@@ -286,7 +286,7 @@ extension TabTests {
         let cm0 = d.globe.cm
         d.globe.drag(dx: 40, dy: 0)
         check(abs(d.globe.cm - cm0) > 5, "derotate: dragging turns the globe (\(String(format: "%.1f", cm0)) -> \(String(format: "%.1f", d.globe.cm)))")
-        // globe zoom: preview only, at the pointer, 0.8x..8x of the fitted view, kept while it turns, ⌘0 resets
+        // globe zoom: preview only, at the pointer, 0.5x..8x of the fitted view, kept while it turns, ⌘0 resets
         let g = d.globe, fitted = g.fittedScale
         g.zoom(by: 2, at: CGPoint(x: 500, y: 300), in: CGSize(width: 800, height: 600))
         check(abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted / 2) < 1e-9 && g.pan != .zero,
@@ -300,8 +300,8 @@ extension TabTests {
               "derotate: globe zoom stops at 8x (zoom-in button off) and stays while turning")
         g.zoom(by: 1e-3)
         check(g.zoom == GlobeModel.minZoom && !g.canZoomOut && g.pan == .zero
-              && abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted / 0.8) < 1e-9,
-              "derotate: globe zoom out stops at 0.8x of the fitted view")
+              && abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted / 0.5) < 1e-9,
+              "derotate: globe zoom out stops at 0.5x of the fitted view")
         g.zoom(by: 3)
         g.resetZoom()   // ⌘0
         check(g.zoom == 1 && g.pan == .zero && abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted) < 1e-9,
