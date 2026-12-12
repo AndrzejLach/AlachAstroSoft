@@ -115,9 +115,41 @@ Counted on the snapshots at 1320 × 820 (visible without scrolling).
 | O2 | 1 | Capture | "ZWO driver not fetched (dev: …)" in the sidebar of a dev build only (fine), but it is cut off. | Two lines or a help tooltip. |
 | O3 | 1 | snapshots | `DEROT_SNAPSHOT_*` cannot open the inspector in a given mode or make the window key. | `DEROT_SNAPSHOT_ADVANCED=1` and `makeKeyAndOrderFront` before capture, so before/after sets are comparable. |
 
-## 4. Proposal list (waiting for the owner's OK)
+## 4. Proposal list
 
-| # | What | Size |
+The owner said "do all" (2026-12-12); P2–P13 are now done on this branch except P4's choice of hue.
+What was built, per proposal:
+
+- **P2** `Theme.astroOnPlate` is pale Arctic #8ED6FF (outline, AP grid, crosses, CM, terminator, moon
+  shadows, swipe divider); moon marks and the expected disc in `skyInk`; Simulation's longitude 0 amber
+  instead of red; help texts no longer say "orange".
+- **P3** Night Overview links are `.borderless` (no system blue).
+- **P4** Not switched: an Arctic build was snapshotted next to rust in `out/compare/ux-audit-2/arctic/`
+  (Overview, Measure, Derotate, Process). Owner's call.
+- **P5/P6** Derotate: recommendation in one line (reference, window, stacks) with warnings and a "Why"
+  disclosure; Edit only in Advanced; rating only once a result exists; "Derotate now" plain; Preview (⌘↩)
+  and Save image (the one accent) in the Reference section; toolbar Preview removed. Process: toolbar
+  "Auto all" plain, the inspector's Auto is the accent.
+- **P7** Process inspector is one Form like the others: mode switch first, Advanced picks the tool group
+  from a menu, steps that are off collapse to their header.
+- **P8** Simulation: Surface → Light/Rings/Moons/Look → Compare; "Save pictures…" opens a sheet with
+  the pictures and outlines (toolbar button too).
+- **P9** Maps: loads the night's newest saved map on its first visit; Make map is the accent only in
+  the inspector.
+- **P10** Measure: Auto-fit / Accept & next first; no reset arrow per slider (double-click the row,
+  Reset outline for all).
+- **P11** Camera Simple: Exposure, Gain, ROI, Target, Limit, Folder, Follow; Offset, Bit depth, Bin,
+  Flip, preset Reset and Ingest in Advanced. Stack: a one-line empty state until captures are found.
+- **P12** Collimate: Simple (source, advice, record a turn) / Advanced (telescope, calibration,
+  settings); "Start over" destructive with a confirmation. Process now uses the shared `InspectorMode`.
+- **P13** Ephemeris readable column labels, planet column hidden; Night Overview "Where this night
+  stands" card (each step, its state, Open; summary sheet inline); snapshots activate the app and make
+  the window key 1.5 s before capture (Advanced per launch: `-advanced.<tab> YES`). Launched from a
+  shell the window still rendered inactive in the 2026-12-12 runs (macOS keeps the terminal frontmost), so
+  accent buttons look grey in those PNGs; open the app from Finder to judge accents. A folder given on the command line opens only Measure, not the
+  session (App.swift), so the Overview's step card shows after ⌘O but not in scripted snapshots.
+
+| # | What (as proposed) | Size |
 |---|------|------|
 | P1 | Done in this branch: `CLAUDE.md` decisions log has a 2026-12-12 colour entry (rule C1–C11, rust is the accent in use). Left for the owner: whether to edit the old Arctic entry itself. | — |
 | P2 | Photo overlays (C12): outline, AP grid, CM/terminator in a cool colour that contrasts with warm planets (e.g. the focus teal #3EE0D0 or a pale cyan), moons in white/ink; keep amber only for "needs a look". | ½ day, check on Saturn/Jupiter/Mars/Venus |
@@ -138,3 +170,6 @@ Counted on the snapshots at 1320 × 820 (visible without scrolling).
 - `./scripts/build_native_app.sh` (release build, clean-env self-test, tab-switch budget): **passed** —
   `SELFTEST OK (254 checks)`, `TABBENCH OK` (best revisits 132–221 ms, budget 250 ms; first visits ≤ 346 ms).
 - No Python changed, so `uv run pytest` was not run.
+- After P2–P13 (2026-12-12): release build passed again: `SELFTEST OK (254 checks)`, `TABBENCH OK`
+  (best revisits 122–185 ms; first visits ≤ 348 ms). Snapshots of every view in
+  `out/compare/ux-audit-2/after2/`, the Arctic trial in `out/compare/ux-audit-2/arctic/` (git-ignored).

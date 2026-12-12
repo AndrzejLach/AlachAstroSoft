@@ -775,4 +775,6 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   tab root has `.controlTint()`; plain `.glass` buttons get `.tint(nil)` (clear glass). Warnings: calmer amber
   `Theme.run` #E2B65C / #8A5A00; red `Theme.err` only for errors and destructive actions (Record is no longer red; the
   recording HUD keeps its pulsing red dot). Status "good/done" is ink, data marks in app charts are ink. Image outputs
-  (maps, chart, coverage strip) keep the rust accent.
+  (maps, chart, coverage strip) keep the rust accent. Follow-ups (owner: "do all"): photo overlays pale Arctic
+  (`astroOnPlate` #8ED6FF) with moons in `skyInk`; one accented action per view; Collimate has Simple/Advanced
+  (`advanced.collimate`); Night Overview lists each step's state.
