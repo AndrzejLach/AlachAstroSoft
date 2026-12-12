@@ -28,3 +28,37 @@ jobs:
         run: |
           mkdir -p "$DEROT_KERNELS"
           uv run pytest -q
+
+  app:
+    # SwiftUI app: needs the macOS 26 SDK and Swift 6 (GitHub's macos-26 image, Xcode 26.x)
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Build
+        run: swift build -c release --package-path native/AlachAstroMac
+      - name: Install
+        run: uv sync --locked
+      - name: JPL kernels (~110 MB)
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Application Support/derot/kernels
+          key: jpl-kernels-${{ hashFiles('src/derot/core/ephem/kernels.py') }}
+      - name: Download missing kernels
+        run: uv run derot kernels download
+      - name: App self-test (simulated camera and fake camera SDKs)
+        timeout-minutes: 15
+        run: scripts/native_selftest.sh
+      - name: Keep the self-test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-log
+          path: out/dev_selftest.log
+          if-no-files-found: ignore
