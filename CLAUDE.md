@@ -727,3 +727,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-12-09: Tab loads run once (performance plan step 3): a kept tab's `.task`s still run whenever it comes back, so every
   load checks first (Venus status once per folder, Collimate on an equipment revision, ADC prediction per target/setup or
   5 min, map version after a Process save, Process's derotated/ once per folder). Revisits send no requests.
+- 2026-12-12: Performance steps 4–6 (docs/design/performance.md). Capture: live values in `CaptureLive`, set only on
+  change (counters 5 Hz, preview per new frame), read only by leaf views (app CPU ~115 % -> ~60 % on the simulator).
+  Service: frame size from the header; folder pairing and preview PNGs cached and keyed by the files' mtime + size
+  (folder entries, siblings, twin folders, sidecars), never by time; Process drags at the stage's size. The release
+  build fails when a tab's best revisit exceeds 250 ms (`DEROT_TABBENCH_BUDGET`, one retry).

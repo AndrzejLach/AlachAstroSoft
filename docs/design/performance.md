@@ -95,6 +95,70 @@ Before, switches got slower the longer the app ran (later visits 1.2–4.3 s), w
 - `DEROT_TABBENCH_REBUILD=1` throws each tab away before it is shown, for comparison (later visits 190–500 ms:
   the slider fix alone).
 
+## Done (2026-12-12): steps 4–6
+
+### Step 4 — Capture polling
+`CaptureStore.pull` (40 ms) used to assign `stats` and a new `NSImage` every time, so the whole Capture tab
+(toolbar, inspector, sidebar list) was redrawn 25 times a second while a camera was open, on any tab. Now the
+live values sit in `CaptureLive` (its own `@Observable`) and are set only when they changed: counters (fps,
+frames, dropped, temperature) at most every 0.2 s, the preview image and its analysis (histogram, peak, target,
+sharpness) once per new preview frame (CGImage identity), the recording on change, `isRecording` and
+`hasTarget` only when they flip. Only leaf views read them (`CaptureStage`, `RateHUD`, `CaptureNowRows`,
+`CaptureMeters`, `LiveRecordingHUD`). ROI follow, the seeing trace and the focus meter run per new preview
+frame. `CaptureStore.stats` keeps the latest full snapshot for code and checks (not observed). The capture
+thread, the SER recorder and error reporting are unchanged.
+
+Simulated planet camera (`DEROT_SNAPSHOT_TAB=capture DEROT_SNAPSHOT_CAMERA=sim:planet DEROT_SNAPSHOT_STATS=26`,
+480 × 480, CPU time of the app between the 5th and 25th stats line, two runs each):
+
+| | Rate | Dropped | App CPU over 20 s |
+|---|---|---|---|
+| Before | 71.4 fps | 0 | 23.6 s, 21.9 s (~115 %) |
+| After | 71.4 fps | 0 | 12.5 s, 11.9 s (~60 %) |
+
+A 10 s recording during the check: 715 frames, 0 dropped. Not tried on a real camera.
+
+### Step 5 — Service previews
+- `api.frame` takes width, height and dtype from the TIFF / PNG header (`io.images.image_info`; FITS and
+  palette PNGs are still read).
+- `folder_pairs` is cached per folder; the entry holds what the pairing read (every file of the folder with
+  mtime and size, so derot.toml, .ims.xml and stacks rewritten in place count; the sibling folders; an
+  explicit `[pairing] raw_dir`; the raw-twin folders it used) and is made again when any of it differs.
+- `preview_png` is an LRU (64 entries, 96 MB) keyed by path, the image's mtime + size, max size, mode and,
+  with moons, the pair's sidecars (path + mtime + size); older versions of a changed file are dropped.
+- `to_display` works in float32 and takes its levels from a regular subsample (~4 M values) on large images
+  (small images: every value, as before).
+- Process drags render at the stage's size: a power-of-2 scale from the stage's points per image pixel
+  (0.5 at most, 300 px at least).
+- Tests: tests/test_service_cache.py (header vs full read for 7 formats; pairing after a file added, a twin
+  rewritten at another size, derot.toml changed, files removed, a twin folder appearing / changing; previews
+  after the image or the sidecar changed; LRU limits; levels from the subsample).
+
+Same requests over HTTP (in-process `derot serve`), first call / median of 5 more, ms:
+
+| Request | Before | After |
+|---|---|---|
+| Saturn 2026-11-08 (16 stacks): session | 11.8 / 2.8 | 12.2 / 0.6 |
+| frame | 4.0 / 2.7 | 0.5 / 0.5 |
+| preview | 22.3 / 21.1 | 18.2 / 0.4 |
+| preview moons | 23.6 / 23.6 | 17.3 / 0.5 |
+| Moon 2026-03-29 stack, 2696 × 1504 RGB16: frame | 7.2 / 2.6 | 0.5 / 0.5 |
+| preview | 366 / 318 | 208 / 1.9 |
+| preview moons | 318 / 321 | 200 / 2.1 |
+| Jupiter map (6 MB): preview | 48 / 43 | 38 / 0.4 |
+
+Process drag frame on that Moon stack (gentle recipe after Auto): full size 2584 ms, scale 0.5 669 ms,
+0.25 167 ms, 0.125 43 ms. Fitted into the stage it now drags at 0.25 (was 0.5).
+JPEG / raw RGBA drag frames were not needed: at these sizes PNG encoding is a small part.
+
+### Step 6 — Regression guard
+`DEROT_TABBENCH_BUDGET=<ms>` checks each tab's fastest later visit (a slow slider or view costs every visit;
+noise rarely hits all of them), `DEROT_TABBENCH_FIRST_BUDGET=<ms>` its first visit; the app prints
+`TABBENCH OK` or `TABBENCH SLOW …` lines and exits with 3. `scripts/build_native_app.sh` runs it after the
+self-test in the same clean environment (3 rounds, 250 ms / 2000 ms, one retry) and fails the build when it
+stays over. Dev build on Saturn 2026-11-08 (with the test suite running alongside): best revisits 136–218 ms
+(Derotate the slowest), first visits 196–413 ms.
+
 ## Plan (in order; each step measured before and after with the same `sample` run)
 
 ### Step 1 — Sliders without tick marks (largest gain, small change)
