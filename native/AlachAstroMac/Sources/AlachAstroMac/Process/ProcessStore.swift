@@ -1,0 +1,350 @@
+import AppKit
+import SwiftUI
+
+// MARK: - store
+
+@MainActor @Observable
+final class ProcessStore {
+    let service: DerotService
+    let camera = StageCamera()
+
+    var meta: ProcMeta?
+    /// Bumped on every local change, so a slow Auto result never overwrites a newer recipe.
+    private(set) var version = 0
+    var autoing = false
+    var recipe: JSONValue = .object([:]) { didSet { version += 1 } }
+    var defaults: JSONValue = .object([:])   // what the reset buttons return to
+    var builtin = "auto"
+    var folder: String?
+    var files: [String] = []
+    var path: String?
+    var info: ProcOpen?
+    var result: NSImage?
+    var original: NSImage?
+    var showOriginal = false {
+        didSet {
+            if showOriginal && original == nil { Task { await loadOriginal() } }
+            if showOriginal != oldValue { Task { await loadHistogram() } }
+        }
+    }
+    var histogram: ProcHistogram?
+    var psfInfo: PsfInfo?
+    var psfImage: NSImage?
+    var showHistogram = true
+    var status = "Open an image or a folder of derotated images."
+    var rendering = false
+    var job: JobState?
+    var error: String?
+    // animation of the processed images of the folder
+    var handedGen = -1   // Derotate's outcomeGen this tab last loaded
+    var animFps = 8.0
+    var animReverse = false
+    var animFormat = "gif"   // gif | apng | webp | all
+    var animFrames = 0
+    var animations: [String] = []
+    var animFolder: String? { folder ?? path.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path } }
+
+    private var renderTask: Task<Void, Never>?
+    private var inFlight = false
+    private var pendingScale: Double?
+
+    init(service: DerotService) { self.service = service }
+
+    var fitRect: CGRect? {
+        info?.planetRect.map { CGRect(x: $0.cx - $0.r, y: $0.cy - $0.r, width: 2 * $0.r, height: 2 * $0.r) }
+    }
+    var shown: NSImage? { showOriginal || result == nil ? original ?? result : result }
+
+    func loadMeta() async {
+        guard meta == nil else { return }
+        do {
+            let m: ProcMeta = try await service.getJSON("api/process/meta", snake: false)
+            meta = m
+            if case .object(let o) = recipe, o.isEmpty {
+                // start neutral: every step off and manual, values that leave the image as it
+                // is; Auto runs only when asked (Auto all, a step's Auto box, a built-in recipe)
+                var r = m.neutral ?? m.recipe
+                for st in m.steps { r.setStep(st.key, "auto", .bool(false)) }
+                recipe = r
+                defaults = r
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    // MARK: files
+
+    func openImage(_ p: String) async {
+        do {
+            let o: ProcOpen = try await service.postJSON("api/process/open", ["path": .string(p)])
+            path = p
+            info = o
+            result = nil
+            original = nil
+            camera.imageSize = CGSize(width: o.width, height: o.height)
+            await loadOriginal()
+            camera.show(fitRect)   // the shared zoom, or fit
+            await render(scale: 1)   // the current values; Auto only on demand
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func openFolder(_ d: String, select: String? = nil) async {
+        struct F: Decodable { let folder: String; let files: [String] }
+        do {
+            let f: F = try await service.getJSON("api/process/files", ["folder": d], snake: false)
+            folder = f.folder
+            files = f.files
+            await refreshAnimation()
+            if let first = files.first(where: { $0 == select }) ?? files.first { await openImage(first) }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func loadOriginal() async {
+        guard let p = path else { return }
+        original = (try? await service.getData("api/process/original", ["path": p])).flatMap(NSImage.init(data:))
+    }
+
+    // MARK: recipe
+
+    struct AutoResult: Decodable { let recipe: JSONValue; let status: String }
+
+    /// Auto all: fill every auto step from the image (keep_manual: manual steps keep numbers).
+    func autoAll(keepManual: Bool = false) async {
+        // from a fresh (all off) start, Auto all switches on the usual steps; otherwise it keeps
+        // the user's on/off choices
+        if !keepManual, let m = meta, !m.steps.contains(where: { recipe[$0.key]?["enabled"]?.bool == true }) {
+            for st in m.steps { recipe.setStep(st.key, "enabled", m.recipe[st.key]?["enabled"] ?? .bool(false)) }
+        }
+        autoing = true
+        defer { autoing = false }
+        do {
+            var body: [String: JSONValue] = ["recipe": recipe, "keep_manual": .bool(keepManual)]
+            if let p = path { body["path"] = .string(p) }
+            let v = version
+            let r: AutoResult = try await service.postJSON("api/process/auto", body, snake: false)
+            guard version == v else { return }  // the recipe changed meanwhile: drop this result
+            recipe = r.recipe
+            if !keepManual { defaults = r.recipe }
+            if !r.status.isEmpty { status = r.status }
+            if path != nil { await render(scale: 1) }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func useBuiltin(_ name: String) async {
+        struct R: Decodable { let recipe: JSONValue }
+        do {
+            let r: R = try await service.getJSON("api/process/builtin", ["name": name], snake: false)
+            builtin = name
+            recipe = r.recipe
+            await autoAll()
+            if path == nil { defaults = recipe }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func value(_ k: ProcKey) -> Double { recipe.value(k) ?? 0 }
+    func defaultValue(_ k: ProcKey) -> Double? { defaults.value(k) }
+
+    /// A slider/field change: the step becomes manual, then a (scaled while dragging) render.
+    func edit(_ k: ProcKey, _ v: Double, dragging: Bool) {
+        recipe.set(k, v)
+        recipe.setStep(k.step, "auto", .bool(false))
+        scheduleRender(dragging: dragging)
+    }
+
+    func reset(_ k: ProcKey) {
+        guard let d = defaultValue(k) else { return }
+        edit(k, d, dragging: false)
+    }
+
+    func setEnabled(_ step: String, _ on: Bool) {
+        recipe.setStep(step, "enabled", .bool(on))
+        scheduleRender(dragging: false)
+    }
+
+    func setAuto(_ step: String, _ on: Bool) {
+        recipe.setStep(step, "auto", .bool(on))
+        if on { Task { await autoAll(keepManual: true) } }
+    }
+
+    func setPalette(_ v: String) {
+        var choice = v
+        if v == "file" {
+            guard let p = chooseFile(prompt: "Use", types: ["tif", "tiff", "png", "jpg", "jpeg"]) else { return }
+            choice = p
+        }
+        recipe.setStep("color", "palette", .string(choice))
+        scheduleRender(dragging: false)
+    }
+
+    var palette: String { recipe["color"]?["palette"]?.string ?? "planet" }
+
+    // MARK: rendering
+
+    /// Dragging: render at the stage's size right away (one request at a time, the latest wins).
+    /// Otherwise: full size 250 ms after the last change (the Qt tab's timer).
+    func scheduleRender(dragging: Bool) {
+        guard path != nil else { return }
+        renderTask?.cancel()
+        if dragging {
+            Task { await render(scale: dragScale) }
+        } else {
+            renderTask = Task {
+                try? await Task.sleep(for: .milliseconds(250))
+                if !Task.isCancelled { await render(scale: 1) }
+            }
+        }
+    }
+
+    /// Drag previews at about the size the stage shows the image, one pixel per view point (half size at most,
+    /// a power of 2 so the service keeps one shrunk copy, never under 300 px): a 2700 px stack fitted into the
+    /// stage renders at a quarter (Moon 2026-03-29: 670 -> 170 ms a drag frame); the release renders full size.
+    var dragScale: Double {
+        let big = max(info?.width ?? 0, info?.height ?? 0)
+        guard big > 400 else { return 1 }
+        let shown = Double(camera.scale)   // view points per image pixel
+        var s = 0.5
+        while s > 0.125, s / 2 >= shown, Double(big) * s / 2 >= 300 { s /= 2 }
+        return s
+    }
+
+    func render(scale: Double) async {
+        guard let p = path else { return }
+        if inFlight { pendingScale = (pendingScale == 1 || scale == 1) ? 1 : scale; return }
+        inFlight = true
+        rendering = true
+        status = "Rendering…"
+        defer {
+            inFlight = false
+            rendering = false
+            if let s = pendingScale { pendingScale = nil; Task { await render(scale: s) } }
+        }
+        do {
+            let data = try await service.postData("api/process/render", ["path": .string(p), "recipe": recipe, "scale": .number(scale)])
+            guard path == p else { return }
+            result = NSImage(data: data)
+            status = "\(URL(fileURLWithPath: p).lastPathComponent): " + (scale < 1 ? "preview (\(Int((scale * 100).rounded())) %)" : "ready")
+            await loadHistogram()
+            if scale == 1 { await loadPsf() }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// The deconvolution PSF in use (moon, file, Gaussian or Moffat) and where it came from.
+    func loadPsf() async {
+        struct R: Decodable { let info: PsfInfo; let png: String }
+        guard let p = path, recipe["deconv"]?["enabled"]?.bool == true else { psfInfo = nil; psfImage = nil; return }
+        if let r: R = try? await service.postJSON("api/process/psf", ["path": .string(p), "recipe": recipe]), path == p {
+            psfInfo = r.info
+            psfImage = Data(base64Encoded: r.png).flatMap(NSImage.init(data:))
+        }
+    }
+
+    /// A text choice of a step (deconvolution method, PSF source).
+    func choice(_ step: String, _ field: String) -> String { recipe[step]?[field]?.string ?? "" }
+
+    func setChoice(_ step: String, _ field: String, _ v: String) {
+        if step == "deconv", field == "psf", v == "file" {
+            guard let f = chooseFile(prompt: "Use as PSF", types: ["tif", "tiff", "png", "fits", "fit"]) else { return }
+            recipe.setStep("deconv", "psf_file", .string(f))
+        }
+        recipe.setStep(step, field, .string(v))
+        // Auto on: re-measure (iterations, damping follow the PSF); else render these numbers
+        if recipe[step]?["auto"]?.bool == true { Task { await autoAll(keepManual: true) } }
+        else { scheduleRender(dragging: false) }
+    }
+
+    /// The histogram of what is on screen: the last render, or the original.
+    func loadHistogram() async {
+        guard let p = path else { histogram = nil; return }
+        let which = showOriginal ? "original" : "result"
+        if let h: ProcHistogram = try? await service.getJSON("api/process/histogram", ["path": p, "which": which, "bins": "256"]) {
+            if path == p { histogram = h }
+        }
+    }
+
+    // MARK: output
+
+    func saveImage() async {
+        struct S: Decodable { let target: String; let status: String }
+        guard let p = path else { return }
+        do {
+            let s: S = try await service.postJSON("api/process/save", ["path": .string(p), "recipe": recipe], snake: false)
+            status = s.status
+            lastSaved = s.target
+            savedGen += 1
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// The image Save image wrote last (the Simulation tab opens it).
+    var lastSaved: String?
+
+    /// Bumped whenever this tab writes processed images (Save image, Apply to folder): the
+    /// Derotate tab's map then looks for a processed version again.
+    var savedGen = 0
+    /// The Derotate folder's derotated/ last opened on its own (tried once per folder).
+    @ObservationIgnored var triedFolder: String?
+
+    func applyToFolder() async {
+        guard let f = folder ?? path.map({ URL(fileURLWithPath: $0).deletingLastPathComponent().path }), job?.running != true else { return }
+        let j = JobState(title: "Apply to folder")
+        job = j
+        do {
+            try await service.runJob("process-folder", params: ["folder": .string(f), "recipe": recipe], into: j)
+            status = j.raw?["status"]?.string ?? j.text
+            if j.finished == "done" { savedGen += 1 }
+            await refreshAnimation()
+            try? await Task.sleep(for: .seconds(2))
+            if job === j { job = nil }
+        } catch { self.error = error.localizedDescription; job = nil }
+    }
+
+    // MARK: animation
+
+    /// How many processed images the folder holds, and the animations made so far.
+    func refreshAnimation() async {
+        struct A: Decodable { let frames: Int; let animations: [String] }
+        guard let f = animFolder, let a: A = try? await service.getJSON("api/process/animation", ["folder": f], snake: false) else {
+            animFrames = 0; animations = []; return
+        }
+        animFrames = a.frames
+        animations = a.animations
+    }
+
+    /// Animation of the processed images (*_proc) of the folder, into <folder>/animation/.
+    func makeAnimation() async {
+        guard let f = animFolder, job?.running != true else { return }
+        let formats: [JSONValue] = (animFormat == "all" ? ["apng", "gif", "webp"] : [animFormat]).map { .string($0) }
+        let j = JobState(title: "Animation")
+        job = j
+        do {
+            try await service.runJob("animate", params: [
+                "folder": .string(f), "formats": .array(formats), "fps": .number(animFps), "reverse": .bool(animReverse),
+            ], into: j)
+            if j.finished == "done" { status = j.raw?["status"]?.string ?? j.text }
+            else if j.finished == "error" { error = j.text }
+            await refreshAnimation()
+            try? await Task.sleep(for: .seconds(2))
+            if job === j { job = nil }
+        } catch { self.error = error.localizedDescription; job = nil }
+    }
+
+    func saveRecipe() async {
+        guard let file = chooseSave(name: "recipe.json", types: ["json"]) else { return }
+        _ = try? await service.postData("api/process/recipe/save", ["file": .string(file), "recipe": recipe])
+        status = "Saved recipe \(URL(fileURLWithPath: file).lastPathComponent)"
+    }
+
+    func loadRecipe(_ file: String? = nil) async {
+        struct R: Decodable { let recipe: JSONValue }
+        guard let f = file ?? chooseFile(prompt: "Load", types: ["json"]) else { return }
+        do {
+            let r: R = try await service.postJSON("api/process/recipe/load", ["file": .string(f)], snake: false)
+            recipe = r.recipe
+            await autoAll(keepManual: true)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func cancel() {
+        guard let j = job, j.running, !j.id.isEmpty else { return }
+        Task { try? await service.cancelJob(j.id) }
+    }
+}
