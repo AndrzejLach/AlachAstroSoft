@@ -20,7 +20,7 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
       - name: Types (strict on core/)
-        run: uv run mypy src/derot/core
+        run: uv run mypy src/derot/core src/derot/service src/derot/cli
       - name: Tests
         # testdata/ images and the JPL kernels are not in the repository: those tests skip
         env:
