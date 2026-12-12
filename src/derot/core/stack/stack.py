@@ -76,6 +76,12 @@ class StackOptions:
     weight_power: float = 1.0
     # global (whole-frame) shift: "ls" | "centroid" | "phase" (see ``global_shift``)
     global_align: str = "centroid"
+    # AP box sizes, as multiples of the AP size (AS!3's "double AP grid" lays 1x, ~1.5x and ~3x
+    # grids on top of each other); (1.0,) = one size
+    ap_scales: tuple[float, ...] = (1.0,)
+    # how several AP sizes make one warp field: "pyramid" (largest first; each smaller size is
+    # searched around the field so far and adds its residual) or "blend" (one kernel over all)
+    ap_mode: str = "pyramid"
 
 
 @dataclass
@@ -83,6 +89,10 @@ class APGrid:
     size: int
     spacing: int
     centres: list[tuple[int, int]]  # (x, y) in crop pixels
+    sizes: list[int] = field(default_factory=list)  # per centre; empty = all ``size``
+
+    def size_of(self, j: int) -> int:
+        return self.sizes[j] if self.sizes else self.size
 
     @property
     def count(self) -> int:
@@ -256,7 +266,24 @@ def ap_grid(ref_lum: F32, opts: StackOptions) -> APGrid:
     if not centres:
         cy, cx = int(np.mean(ys)), int(np.mean(xs))
         centres = [(cx, cy)]
-    return APGrid(size, spacing, centres)
+    scales = [k for k in opts.ap_scales if k != 1.0]
+    if not scales:
+        return APGrid(size, spacing, centres)
+    sizes = [size] * len(centres)
+    for k in scales:  # larger boxes: brightness only (they always hold structure)
+        sz = int(round(size * k / 8) * 8)
+        hz, sp = sz // 2, max(8, sz // 2)
+        for cy in range(int(ys.min()), int(ys.max()) + 1, sp):
+            for cx in range(int(xs.min()), int(xs.max()) + 1, sp):
+                if cx - hz < 0 or cy - hz < 0 or cx + hz >= w or cy + hz >= h:
+                    continue
+                if float(ref_lum[cy - hz : cy + hz, cx - hz : cx + hz].mean()) - bg < (
+                    opts.min_bright * median_b
+                ):
+                    continue
+                centres.append((cx, cy))
+                sizes.append(sz)
+    return APGrid(size, spacing, centres, sizes)
 
 
 # --- fields ---------------------------------------------------------------------------------------
@@ -267,15 +294,21 @@ class _FieldKernel:
 
     def __init__(
         self, grid: APGrid, shape: tuple[int, int], step: int = 4, k0: float = 0.02,
-        sigma_factor: float = 1.0,
+        sigma_factor: float = 1.0, idx: list[int] | None = None,
     ) -> None:  # fmt: skip
         h, w = shape
         self.shape = shape
+        self.step = step
         self.gy, self.gx = np.mgrid[0:h:step, 0:w:step].astype(np.float32)
-        sigma = float(grid.spacing) * sigma_factor
-        cs = np.array(grid.centres, np.float32)
+        idx = list(range(grid.count)) if idx is None else idx
+        cs = np.array([grid.centres[j] for j in idx], np.float32).reshape(-1, 2)
         d2 = (self.gx[..., None] - cs[:, 0]) ** 2 + (self.gy[..., None] - cs[:, 1]) ** 2
-        self.k = np.exp(-d2 / (2 * sigma * sigma)).astype(np.float32)  # (gh, gw, n)
+        if grid.sizes:  # sigma = each AP's own spacing (half its size)
+            sig = np.array([max(8, grid.size_of(j) // 2) for j in idx], np.float32) * sigma_factor
+            self.k = np.exp(-d2 / (2 * sig * sig)).astype(np.float32)
+        else:
+            sigma = float(grid.spacing) * sigma_factor
+            self.k = np.exp(-d2 / (2 * sigma * sigma)).astype(np.float32)  # (gh, gw, n)
         self.k0 = k0  # weight of the fallback (global) value
 
     def dense(self, values: F32, valid: NDArray[np.bool_], fallback: float) -> F32:
@@ -285,6 +318,113 @@ class _FieldKernel:
         coarse = (num / den).astype(np.float32)
         h, w = self.shape
         return np.asarray(cv2.resize(coarse, (w, h), interpolation=cv2.INTER_CUBIC), np.float32)
+
+    def coarse_add(self, values: F32, valid: NDArray[np.bool_], base: F32) -> F32:
+        """``base`` (coarse grid) plus the APs' residuals ``values`` (fallback 0 = keep base)."""
+        k = self.k * valid.astype(np.float32)
+        return np.asarray(base + (k * values).sum(axis=2) / (k.sum(axis=2) + self.k0), np.float32)
+
+    def to_full(self, coarse: F32) -> F32:
+        h, w = self.shape
+        return np.asarray(cv2.resize(coarse, (w, h), interpolation=cv2.INTER_CUBIC), np.float32)
+
+
+def _box(a: F32, cx: float, cy: float, size: int) -> F32:
+    hz = size // 2
+    x, y = round(cx), round(cy)
+    return a[y - hz : y + hz, x - hz : x + hz]
+
+
+@dataclass
+class _Level:
+    size: int
+    idx: list[int]
+    kernel: _FieldKernel
+
+
+def _levels(grid: APGrid, shape: tuple[int, int], o: StackOptions) -> list[_Level]:
+    """Pyramid: one level per AP size, largest first. Blend: one level holding every AP."""
+    if o.ap_mode == "blend":
+        idx = list(range(grid.count))
+        return [_Level(0, idx, _FieldKernel(grid, shape, sigma_factor=o.field_sigma, idx=idx))]
+    out = []
+    for sz in sorted(set(grid.sizes), reverse=True):
+        idx = [j for j in range(grid.count) if grid.sizes[j] == sz]
+        out.append(_Level(sz, idx, _FieldKernel(grid, shape, sigma_factor=o.field_sigma, idx=idx)))
+    return out
+
+
+def _match_one(
+    match_ref: F32, match: F32, lum: F32, cx: int, cy: int, size: int, px0: float, py0: float,
+    search: int, ref_q: float,
+) -> tuple[float, float, float] | None:  # fmt: skip
+    """One AP: (dx, dy, relative sharpness) searched around the predicted shift, or None."""
+    h, w = match.shape
+    half = size // 2
+    tpl = match_ref[cy - half : cy + half, cx - half : cx + half]
+    x0 = round(cx + px0) - half - search
+    y0 = round(cy + py0) - half - search
+    x1, y1 = x0 + size + 2 * search, y0 + size + 2 * search
+    if x0 < 0 or y0 < 0 or x1 > w or y1 > h:
+        return None
+    c = np.asarray(cv2.matchTemplate(match[y0:y1, x0:x1], tpl, cv2.TM_CCOEFF_NORMED), np.float32)
+    px, py, val = _subpixel_peak(c)
+    if not math.isfinite(px) or val < 0.5:
+        return None
+    dx, dy = x0 + px + half - cx, y0 + py + half - cy
+    box = _box(lum, cx + dx, cy + dy, size)
+    q = _lap_var(box) / max(ref_q, 1e-9) if box.shape == tpl.shape else 0.0
+    return dx, dy, q
+
+
+def _match_multi(
+    grid: APGrid, levels: list[_Level], match_ref: F32, match: F32, lum: F32, gdx: float,
+    gdy: float, o: StackOptions, ref_q: NDArray[np.float32],
+) -> tuple[F32, F32, F32, NDArray[np.bool_], int, F32, F32]:  # fmt: skip
+    """APs of several sizes -> per-AP shifts and sharpness and the warp field (dense x, y)."""
+    n = grid.count
+    dxs, dys, qs = (np.zeros(n, np.float32) for _ in range(3))
+    ok = np.zeros(n, bool)
+    dropped = 0
+    k0 = levels[0].kernel
+    cfx = np.full(k0.gx.shape, gdx, np.float32)  # coarse field so far
+    cfy = np.full(k0.gx.shape, gdy, np.float32)
+    for lv in levels:
+        rx = np.zeros(len(lv.idx), np.float32)
+        ry = np.zeros(len(lv.idx), np.float32)
+        lok = np.zeros(len(lv.idx), bool)
+        for i, j in enumerate(lv.idx):
+            cx, cy = grid.centres[j]
+            sz = grid.size_of(j)
+            if o.ap_mode == "blend":
+                px0, py0 = gdx, gdy
+            else:  # the field so far at this AP
+                gi = min(round(cy / k0.step), cfx.shape[0] - 1)
+                gj = min(round(cx / k0.step), cfx.shape[1] - 1)
+                px0, py0 = float(cfx[gi, gj]), float(cfy[gi, gj])
+            r = _match_one(match_ref, match, lum, cx, cy, sz, px0, py0,
+                           o.search or max(4, sz // o.search_div), float(ref_q[j]))  # fmt: skip
+            if r is None:
+                dropped += 1
+                continue
+            dxs[j], dys[j], qs[j] = r
+            ok[j] = lok[i] = True
+            rx[i], ry[i] = r[0] - px0, r[1] - py0
+        if o.ap_mode == "blend":
+            vx = np.array([dxs[j] for j in lv.idx], np.float32)
+            vy = np.array([dys[j] for j in lv.idx], np.float32)
+            return (
+                dxs,
+                dys,
+                qs,
+                ok,
+                dropped,
+                lv.kernel.dense(vx, lok, gdx),
+                lv.kernel.dense(vy, lok, gdy),
+            )
+        cfx = lv.kernel.coarse_add(rx, lok, cfx)
+        cfy = lv.kernel.coarse_add(ry, lok, cfy)
+    return dxs, dys, qs, ok, dropped, k0.to_full(cfx), k0.to_full(cfy)
 
 
 # --- the stack ------------------------------------------------------------------------------------
@@ -347,6 +487,17 @@ def stack_capture(
         np.float32,
     )
     kernel = _FieldKernel(grid, ref_lum.shape, sigma_factor=o.field_sigma)
+    if (
+        grid.sizes
+    ):  # per-AP sizes: sharpness reference per box, one kernel per size (or one for all)
+        ref_q = np.array(
+            [
+                _lap_var(_box(ref_lum, cx, cy, grid.size_of(j)))
+                for j, (cx, cy) in enumerate(grid.centres)
+            ],
+            np.float32,
+        )
+        levels = _levels(grid, ref_lum.shape, o)
     h, w = ref_lum.shape
     s = float(o.drizzle) if o.drizzle and o.drizzle > 1 else 1.0
     oh, ow = round(h * s), round(w * s)
@@ -369,36 +520,48 @@ def stack_capture(
         gdx, gdy = global_shift(ref_lum, lum, win, ref_mask, o.global_align)
         match = _bandpass(lum) if o.bandpass else lum
         # local shifts and sharpness per AP (around the global shift)
-        dxs = np.zeros(grid.count, np.float32)
-        dys = np.zeros(grid.count, np.float32)
-        qs = np.zeros(grid.count, np.float32)
-        ok = np.zeros(grid.count, bool)
-        dropped = 0
-        for j, (cx, cy) in enumerate(grid.centres):
-            tpl = match_ref[cy - half : cy + half, cx - half : cx + half]
-            x0 = round(cx + gdx) - half - search
-            y0 = round(cy + gdy) - half - search
-            x1, y1 = x0 + size + 2 * search, y0 + size + 2 * search
-            if x0 < 0 or y0 < 0 or x1 > w or y1 > h:
-                dropped += 1
-                continue
-            region = match[y0:y1, x0:x1]
-            c = np.asarray(cv2.matchTemplate(region, tpl, cv2.TM_CCOEFF_NORMED), np.float32)
-            px, py, val = _subpixel_peak(c)
-            if not math.isfinite(px) or val < 0.5:
-                dropped += 1
-                continue
-            dxs[j] = x0 + px + half - cx  # where the reference box sits in this frame
-            dys[j] = y0 + py + half - cy
-            ok[j] = True
-            box = lum[round(cy + dys[j]) - half : round(cy + dys[j]) + half,
-                      round(cx + dxs[j]) - half : round(cx + dxs[j]) + half]  # fmt: skip
-            qs[j] = _lap_var(box) / max(float(ref_q[j]), 1e-9) if box.shape == tpl.shape else 0.0
-        fx = kernel.dense(dxs, ok, gdx)
-        fy = kernel.dense(dys, ok, gdy)
+        if grid.sizes:
+            dxs, dys, qs, ok, dropped, fx, fy = _match_multi(
+                grid, levels, match_ref, match, lum, gdx, gdy, o, ref_q
+            )
+        else:
+            dxs = np.zeros(grid.count, np.float32)
+            dys = np.zeros(grid.count, np.float32)
+            qs = np.zeros(grid.count, np.float32)
+            ok = np.zeros(grid.count, bool)
+            dropped = 0
+            for j, (cx, cy) in enumerate(grid.centres):
+                tpl = match_ref[cy - half : cy + half, cx - half : cx + half]
+                x0 = round(cx + gdx) - half - search
+                y0 = round(cy + gdy) - half - search
+                x1, y1 = x0 + size + 2 * search, y0 + size + 2 * search
+                if x0 < 0 or y0 < 0 or x1 > w or y1 > h:
+                    dropped += 1
+                    continue
+                region = match[y0:y1, x0:x1]
+                c = np.asarray(cv2.matchTemplate(region, tpl, cv2.TM_CCOEFF_NORMED), np.float32)
+                px, py, val = _subpixel_peak(c)
+                if not math.isfinite(px) or val < 0.5:
+                    dropped += 1
+                    continue
+                dxs[j] = x0 + px + half - cx  # where the reference box sits in this frame
+                dys[j] = y0 + py + half - cy
+                ok[j] = True
+                box = lum[round(cy + dys[j]) - half : round(cy + dys[j]) + half,
+                          round(cx + dxs[j]) - half : round(cx + dxs[j]) + half]  # fmt: skip
+                qs[j] = (
+                    _lap_var(box) / max(float(ref_q[j]), 1e-9) if box.shape == tpl.shape else 0.0
+                )
+            fx = kernel.dense(dxs, ok, gdx)
+            fy = kernel.dense(dys, ok, gdy)
         g = (score[rec.index] / gmax) ** pw
         qp = qs**pw
-        wq = kernel.dense(qp, ok & (qs > 0), g * float(np.median(qp[ok])) if ok.any() else g)
+        base_ok = ok & (qs > 0) & (np.array([grid.size_of(j) for j in range(grid.count)]) == size)
+        wq = kernel.dense(
+            qp,
+            base_ok if grid.sizes else ok & (qs > 0),
+            g * float(np.median(qp[ok])) if ok.any() else g,
+        )
         img = crop.astype(np.float32)
         if img.ndim == 2:
             img = img[..., None]
@@ -472,7 +635,8 @@ def stack_capture(
     log = StackLog(
         str(ingested.path), str(raw_path), str(conv_path) if conv_path else None, sorted(keep),
         graded.mid_utc, graded.keep_pct, graded.noise_robust,
-        {"size": grid.size, "spacing": grid.spacing, "count": grid.count, "centres": grid.centres},
+        {"size": grid.size, "spacing": grid.spacing, "count": grid.count, "centres": grid.centres,
+         **({"sizes": grid.sizes} if grid.sizes else {})},
         round(dropped / max(total, 1), 4), shifts, rgb_shift, s, ingested.crop,
         round(seconds, 2), round(done / seconds, 1) if seconds else 0.0, asdict(o),
     )  # fmt: skip
