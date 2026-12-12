@@ -159,6 +159,15 @@ self-test in the same clean environment (3 rounds, 250 ms / 2000 ms, one retry) 
 stays over. Dev build on Saturn 2026-11-08 (with the test suite running alongside): best revisits 136–218 ms
 (Derotate the slowest), first visits 196–413 ms.
 
+Measurement fix (2026-12-12, after the merge): on the merged main the budget failed in another session's runs
+(round 2 Ephemeris 650–675 ms, Collimate 750–850 ms, then every round-3 switch 650–1200 ms; no service requests).
+The code was the same; the app was running behind other windows. About 30 s after its window stops being
+visible, App Nap throttles the main run loop (reproduced by hiding the app at round 1 Night: Collimate in
+round 3 754 ms), and a hidden window measures 20–40 ms slower per switch even before that. TabBench now holds a
+`ProcessInfo` activity (user-initiated, latency-critical) for the whole run, and before each switch it unhides
+the app and brings its window to the front if it is not visible; each round line says "(window not visible)"
+if it still was. Hidden twice during the run: TABBENCH OK, best revisits 155–233 ms.
+
 ## Plan (in order; each step measured before and after with the same `sample` run)
 
 ### Step 1 — Sliders without tick marks (largest gain, small change)
