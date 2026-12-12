@@ -124,6 +124,31 @@ import AppKit
         check(e.cursor == e.nightRange?.upperBound, "planner: the moment stays inside the night")
         await e.shiftNight(1)
         check(e.plan?.night == "2027-01-19", "planner: next night (\(e.plan?.night ?? "nil"))")
+        // E3: the events of the coming nights, on the timeline, and going to one
+        let kinds = e.eventKinds, only = e.observableOnly, nights = e.eventNights
+        defer { e.eventKinds = kinds; e.observableOnly = only; e.eventNights = nights }
+        e.eventKinds = ["transit", "shadow", "occultation", "eclipse", "double-shadow", "grs"]
+        e.observableOnly = true
+        e.eventNights = 7
+        e.night = utc("2026-03-09T00:00:00")
+        await e.loadNight(force: true)
+        await e.loadEvents()
+        let ev = e.events?.events ?? []
+        let ioOcc = ev.first { $0.kind == "occultation" && $0.moons == ["Io"] && $0.night == "2026-03-09" }
+        check(ioOcc?.start.time.hasPrefix("2026-03-09T20:46") == true && ioOcc?.end.hidden == true,
+              "planner: events — Io occultation 20:46 UT, reappears hidden in eclipse (\(e.eventsError ?? ioOcc?.start.time ?? "none of \(ev.count)"))")
+        check(e.nightEvents.contains { $0.kind == "grs" } && e.nightEvents.contains { $0.kind == "eclipse" },
+              "planner: the night's events on the timeline (\(e.nightEvents.count))")
+        check(e.shownEvents.allSatisfy { $0.observable != "none" }, "planner: only events that can be seen are listed")
+        if let first = e.shownEvents.first(where: { $0.night == "2026-03-11" }) {
+            await e.showEvent(first)
+            check(e.nightString == "2026-03-11" && abs(e.cursor.timeIntervalSince(first.mid ?? .distantPast)) < 1
+                  && e.events?.from.hasPrefix("2026-03-09") == true,
+                  "planner: an event opens its night at its middle, the list stays (\(e.nightString))")
+        } else {
+            check(false, "planner: an event on 2026-03-11")
+        }
+        check(e.nextGRS != nil, "planner: the next GRS transit for the facts panel")
     }
 }
 

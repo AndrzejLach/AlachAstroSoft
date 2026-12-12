@@ -213,3 +213,99 @@ def _night(p: Planet, when: str, site: Site, step: str, fmt: Format) -> None:
     )
     shown = [r for r in rows if r["sun alt"] < 0 or r["alt"] > 0]
     _emit(shown, fmt)
+
+
+def events_cmd(
+    planet: Annotated[str, typer.Argument(help="Planet (Jupiter; Saturn's moons too)")],
+    start: Annotated[
+        str, typer.Option("--from", help="First night (YYYY-MM-DD) or 'tonight'")
+    ] = "tonight",
+    nights: Annotated[int, typer.Option(help="How many nights")] = 30,
+    kinds: Annotated[
+        str | None,
+        typer.Option(help="transit,shadow,occultation,eclipse,double-shadow,grs (default: all)"),
+    ] = None,
+    site: Annotated[
+        str | None, typer.Option(help="lat,lon[,elev_m]; 'geo' = geocentre; default: config")
+    ] = None,
+    sun: Annotated[float | None, typer.Option(help="Sun limit (deg), default: config")] = None,
+    alt: Annotated[float | None, typer.Option(help="Planet altitude limit (deg)")] = None,
+    all_: Annotated[
+        bool, typer.Option("--all", help="Also events that cannot be seen from the site")
+    ] = False,
+    fmt: Annotated[Format, typer.Option("--format", "-f")] = Format.table,
+) -> None:
+    """Moon events (transits, shadows, occultations, eclipses, double shadows) and the GRS on
+    the central meridian, night by night, with what can be seen from the site."""
+    from datetime import date
+
+    from derot.core.ephem.events import events_report, parse_kinds
+    from derot.core.ephem.night import night_of
+
+    p = Planet.parse(planet)
+    s = _site(site)
+    if start.lower() == "tonight":
+        first = night_of(Time.now(), s) if s else Time.now().to_datetime().date()
+    else:
+        first = date.fromisoformat(start)
+    try:
+        rep = events_report(p, first, nights, s, sun, alt, parse_kinds(kinds), not all_)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if fmt is Format.json:
+        typer.echo(json.dumps(rep, indent=1))
+        return
+
+    def hm(e: dict[str, Any]) -> str:
+        t = e["time"][11:16]
+        if e["hidden"]:
+            return f"[{t}]"
+        return f"({t})" if e["observable"] is False else t
+
+    rows = [
+        {
+            "night": r["night"],
+            "event": _event_name(r),
+            "start": hm(r["start"]),
+            "end": hm(r["end"]) if r["kind"] != "grs" else "",
+            "alt": ""
+            if r["start"]["planet_alt_deg"] is None
+            else f"{r['start']['planet_alt_deg']:.0f}",
+            "seen": r["observable"],
+        }
+        for r in rep["events"]
+    ]
+    if fmt is Format.csv:
+        _emit(rows, fmt)
+        return
+    where = "geocentric (no site)" if s is None else f"site {s.lat_deg:.2f}, {s.lon_deg:.2f}"
+    typer.echo(
+        f"# {p.value.title()} events, {nights} nights from {first}, {where}; UT"
+        f" ((hh:mm): not observable, [hh:mm]: hidden behind or in the shadow of the planet)"
+    )
+    _emit(rows, fmt)
+
+
+def _event_name(r: dict[str, Any]) -> str:
+    k = r["kind"]
+    if k == "grs":
+        return "GRS on the CM"
+    if k == "double-shadow":
+        return (
+            ("Triple" if r["note"] == "triple" else "Double") + " shadow: " + ", ".join(r["moons"])
+        )
+    names = {
+        "transit": "transit",
+        "shadow": "shadow transit",
+        "occultation": "occultation",
+        "eclipse": "eclipse",
+    }
+    return f"{r['moons'][0]} {names[k]}"
+
+
+def _site(text: str | None) -> Site | None:
+    if text is None:
+        return default_site()
+    if text.lower() in ("geo", "geocentre", "geocenter"):
+        return None
+    return Site.parse(text)

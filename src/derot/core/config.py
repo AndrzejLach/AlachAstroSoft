@@ -161,3 +161,54 @@ def save_observing(values: dict[str, float]) -> Path:
             raise ValueError(f"min_altitude_deg must be 0..80 degrees (got {v:g})")
         lines.append(f"{k} = {v:g}")
     return _save_table("observing", lines)
+
+
+# Jupiter's Great Red Spot (docs/design/ephemeris-visual.md §9.1): a published System II longitude
+# with its date and drift; never downloaded. Seed: Sky & Telescope's stated assumption (JUPOS).
+GRS_DEFAULTS: dict[str, Any] = {
+    "grs_lon_ii": 91.0,
+    "grs_epoch": "2026-06-01",
+    "grs_drift_deg_per_month": 1.75,
+    "grs_source": "Sky & Telescope GRS transit tool (JUPOS trend), L2 91 deg on 2026-06-01",
+}
+
+
+def grs_settings() -> dict[str, Any]:
+    """The GRS longitude setting from ``[jupiter]`` with the defaults filled in."""
+    t = load_config().get("jupiter", {})
+    out = dict(GRS_DEFAULTS)
+    out.update({k: t[k] for k in GRS_DEFAULTS if k in t})
+    out["grs_lon_ii"] = float(out["grs_lon_ii"]) % 360.0
+    out["grs_drift_deg_per_month"] = float(out["grs_drift_deg_per_month"])
+    out["grs_epoch"] = str(out["grs_epoch"])
+    out["grs_source"] = str(out["grs_source"])
+    out["default"] = not any(k in t for k in GRS_DEFAULTS)
+    return out
+
+
+def save_grs(values: dict[str, Any]) -> Path:
+    """Store the GRS setting in ``[jupiter]`` (missing keys keep their current value)."""
+    from datetime import date
+
+    cur = grs_settings()
+    for k, v in values.items():
+        if k not in GRS_DEFAULTS:
+            raise ValueError(f"unknown GRS setting {k!r}")
+        cur[k] = v
+    lon = float(cur["grs_lon_ii"])
+    drift = float(cur["grs_drift_deg_per_month"])
+    if not -10.0 <= drift <= 10.0:
+        raise ValueError(f"grs_drift_deg_per_month must be -10..10 (got {drift:g})")
+    try:
+        date.fromisoformat(str(cur["grs_epoch"]))
+    except ValueError as exc:
+        raise ValueError(f"grs_epoch must be a date YYYY-MM-DD (got {cur['grs_epoch']!r})") from exc
+    return _save_table(
+        "jupiter",
+        [
+            f"grs_lon_ii = {lon % 360.0:g}",
+            f"grs_epoch = {json.dumps(str(cur['grs_epoch']))}",
+            f"grs_drift_deg_per_month = {drift:g}",
+            f"grs_source = {json.dumps(str(cur['grs_source']))}",
+        ],
+    )

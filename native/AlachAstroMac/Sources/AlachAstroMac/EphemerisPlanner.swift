@@ -133,6 +133,8 @@ extension EphemerisStore {
             loadedNightKey = "\(planet)|\(nightString)|\(plannerSite)"
             placeCursor()
             await loadMoment()
+            await loadDisc()   // the disc at the cursor (E2), then the events around this night (E3)
+            await loadEvents()
         } catch {
             plannerError = error.localizedDescription
         }
@@ -268,6 +270,21 @@ struct NightTimeline: View {
                     .foregroundStyle(Theme.ink)
                     .interpolationMethod(.monotone)
             }
+            // the night's events (E3): one lane per moon at the top, the GRS as dots
+            ForEach(store.nightEvents) { e in
+                if let a = e.startDate, let b = e.endDate {
+                    let lane = EventTint.lane(e)
+                    if e.kind == "grs" {
+                        PointMark(x: .value("GRS", a), y: .value("Lane", 88.0))
+                            .foregroundStyle(EventTint.color(e)).symbolSize(28)
+                    } else {
+                        RectangleMark(xStart: .value("From", a), xEnd: .value("To", b),
+                                      yStart: .value("Low", 89 - lane * 4), yEnd: .value("High", 86.5 - lane * 4))
+                            .foregroundStyle(EventTint.color(e).opacity(e.kind == "shadow" || e.kind == "double-shadow" ? 1 : 0.45))
+                            .cornerRadius(1.5)
+                    }
+                }
+            }
             RuleMark(x: .value("Moment", store.cursor))
                 .foregroundStyle(Theme.astro)
                 .lineStyle(StrokeStyle(lineWidth: 2))
@@ -400,6 +417,10 @@ struct MomentInspector: View {
                     ForEach(m.geometry.keys.filter { $0.hasPrefix("CM") }.sorted(), id: \.self) { k in
                         row(k == "CM" ? "CM (IAU)" : k, (m.geometry[k]?.double).map { String(format: "%.1f°", $0) } ?? "—")
                     }
+                    if store.planet == "jupiter", let g = store.nextGRS, let d = g.startDate {
+                        row("GRS on the CM", PlannerTime.both(d))
+                            .hint(store.events?.grs.map { String(format: "GRS at L2 %.0f° on %@, %+.2f°/month: %@", $0.grsLonIi, $0.grsEpoch, $0.grsDriftDegPerMonth, $0.grsSource) } ?? "")
+                    }
                 }
                 Section("Disc") {
                     ForEach(Self.keys.filter { m.geometry[$0.0] != nil }, id: \.0) { k, label in
@@ -479,6 +500,9 @@ struct PlannerSidebar: View {
                     .hint("Lower than this the seeing is rarely worth it")
                 }
             }
+            if store.plan?.needsSite == false && store.hasEvents {
+                EventsSection()
+            }
             if store.plan?.needsSite == true {
                 Section {
                     Text("The night planner needs an observing site.").foregroundStyle(.secondary)
@@ -553,7 +577,9 @@ struct MomentDisc: View {
                         .frame(width: side, height: side).position(x: geo.size.width / 2, y: geo.size.height / 2)
                     ForEach(d.outlines.moons, id: \.name) { m in
                         let x = ox + CGFloat(m.x + 0.5) * k, y = oy + CGFloat(m.y + 0.5) * k
-                        if x > 8, x < geo.size.width - 8, y > 8, y < geo.size.height - 8 {
+                        // a moon behind the disc is not drawn, so it gets no name
+                        let hidden = m.front == false && hypot(m.x - discCentre(d).0, m.y - discCentre(d).1) < discCentre(d).2
+                        if !hidden, x > 8, x < geo.size.width - 8, y > 8, y < geo.size.height - 8 {
                             Text(m.name).font(.caption2).foregroundStyle(Theme.skyInk).shadow(color: .black, radius: 2)
                                 .position(x: x, y: y - max(CGFloat(m.r) * k, 3) - 9)
                         }
@@ -583,6 +609,13 @@ struct MomentDisc: View {
                     .font(.caption2).foregroundStyle(Theme.skyInk.opacity(0.6)).padding(10)
             }
         }
+    }
+
+    /// Disc centre and equatorial radius in picture px, from the moment's measurement.
+    private func discCentre(_ d: SimMomentReply) -> (Double, Double, Double) {
+        guard case .object(let m)? = d.measurement, case .number(let cx)? = m["center_x"],
+              case .number(let cy)? = m["center_y"], case .number(let r)? = m["eq_radius_px"] else { return (0, 0, 0) }
+        return (cx, cy, r)
     }
 
     private var caption: String {

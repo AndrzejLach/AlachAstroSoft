@@ -68,6 +68,31 @@ final class EphemerisStore {
     var discBusy = false
     @ObservationIgnored var discKey = ""
     @ObservationIgnored var sessionRoot: () -> String? = { nil }
+    // events of the nights from the shown one (E3)
+    var events: EventsDTO?
+    var eventsBusy = false
+    var eventsError: String?
+    @ObservationIgnored var eventsKey = ""
+    var eventNights = UserDefaults.standard.object(forKey: "ephemeris.eventNights") as? Int ?? 30 {
+        didSet { UserDefaults.standard.set(eventNights, forKey: "ephemeris.eventNights") }
+    }
+    var eventKinds: Set<String> = Set((UserDefaults.standard.string(forKey: "ephemeris.eventKinds")
+        ?? "transit,shadow,occultation,eclipse,double-shadow,grs").split(separator: ",").map(String.init)) {
+        didSet { UserDefaults.standard.set(eventKinds.sorted().joined(separator: ","), forKey: "ephemeris.eventKinds") }
+    }
+    var observableOnly = UserDefaults.standard.object(forKey: "ephemeris.observableOnly") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(observableOnly, forKey: "ephemeris.observableOnly") }
+    }
+    var notifyIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "ephemeris.notify") ?? []) {
+        didSet { UserDefaults.standard.set(Array(notifyIDs), forKey: "ephemeris.notify") }
+    }
+    var notifyDoubles = UserDefaults.standard.object(forKey: "ephemeris.notifyDoubles") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(notifyDoubles, forKey: "ephemeris.notifyDoubles") }
+    }
+    var notifyLeadMin = UserDefaults.standard.object(forKey: "ephemeris.notifyLead") as? Int ?? 30 {
+        didSet { UserDefaults.standard.set(notifyLeadMin, forKey: "ephemeris.notifyLead") }
+    }
+    var selectedEvent: String?
 
     init(service: DerotService) { self.service = service }
 

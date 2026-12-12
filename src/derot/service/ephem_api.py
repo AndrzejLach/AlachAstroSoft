@@ -144,6 +144,60 @@ def night(q: dict[str, str]) -> dict[str, Any]:
     return {**out, "needs_site": False}
 
 
+@lru_cache(maxsize=32)
+def _events_cached(
+    planet: str, first: date, nights: int, site: tuple[float, float, float] | None,
+    sun: float | None, alt: float | None, kinds: str, settings_key: str,
+) -> dict[str, Any]:  # fmt: skip
+    from derot.core.ephem.bodies import Planet
+    from derot.core.ephem.events import events_report, parse_kinds
+    from derot.core.ephem.geometry import Site
+
+    _ = settings_key  # part of the key: limits and the GRS setting
+    obs = Site(*site) if site is not None else None
+    return events_report(Planet.parse(planet), first, nights, obs, sun, alt, parse_kinds(kinds))
+
+
+def events(q: dict[str, str]) -> dict[str, Any]:
+    """Moon events + GRS transits of ``nights`` nights from ``from`` (default: tonight).
+    Every event comes with ``observable`` (all / part / none); the app filters."""
+    import json
+
+    from astropy.time import Time
+
+    from derot.core.config import grs_settings, observing_limits
+    from derot.core.ephem.bodies import Planet
+    from derot.core.ephem.night import night_of
+
+    try:
+        pl = Planet.parse(q.get("planet", "jupiter"))
+        nights = int(q.get("nights", "30"))
+    except ValueError as e:
+        raise ApiError(400, str(e)) from e
+    if not 1 <= nights <= 400:
+        raise ApiError(400, "nights must be 1-400")
+    site = _site(q.get("site"))
+    text = q.get("from", "").strip()
+    try:
+        if text:
+            first = date.fromisoformat(text)
+        elif site is not None:
+            first = night_of(Time.now(), site)
+        else:
+            first = Time.now().to_datetime().date()
+    except ValueError as e:
+        raise ApiError(400, f"bad date {text!r}; use YYYY-MM-DD") from e
+    key = json.dumps([observing_limits(pl.value), grs_settings()], sort_keys=True)
+    try:
+        return _events_cached(
+            pl.value, first, nights,
+            None if site is None else (site.lat_deg, site.lon_deg, site.elevation_m),
+            _float(q, "sun_limit"), _float(q, "min_alt"), q.get("kinds", ""), key,
+        )  # fmt: skip
+    except ValueError as e:  # a bad kind, or outside the kernels' span
+        raise ApiError(400, str(e)) from e
+
+
 def moment(q: dict[str, str]) -> dict[str, Any]:
     from derot.core.ephem.bodies import Planet
     from derot.core.ephem.night import moment as facts
@@ -161,19 +215,27 @@ def moment(q: dict[str, str]) -> dict[str, Any]:
 
 
 def observing_state() -> dict[str, Any]:
-    from derot.core.config import observing_settings
+    from derot.core.config import grs_settings, observing_settings
 
-    return {"settings": observing_settings(), "twilight_planets": ["venus", "mercury"]}
+    return {
+        "settings": observing_settings(),
+        "twilight_planets": ["venus", "mercury"],
+        "grs": grs_settings(),
+    }
 
 
 def save_observing_api(body: dict[str, Any]) -> dict[str, Any]:
-    from derot.core.config import save_observing
+    from derot.core.config import save_grs, save_observing
 
-    values = body.get("settings", body)
-    if not isinstance(values, dict):
-        raise ApiError(400, "settings must be an object")
+    grs = body.get("grs")
+    values = body.get("settings", {} if grs is not None else body)
+    if not isinstance(values, dict) or (grs is not None and not isinstance(grs, dict)):
+        raise ApiError(400, "settings and grs must be objects")
     try:
-        save_observing({str(k): float(v) for k, v in values.items()})
+        if values:
+            save_observing({str(k): float(v) for k, v in values.items()})
+        if grs:
+            save_grs({str(k): v for k, v in grs.items()})
     except (TypeError, ValueError) as e:
         raise ApiError(400, str(e)) from e
     return observing_state()
@@ -184,6 +246,8 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return defaults()
     if method == "GET" and path == "/api/ephem/night":
         return night(q)
+    if method == "GET" and path == "/api/ephem/events":
+        return events(q)
     if method == "GET" and path == "/api/ephem/moment":
         return moment(q)
     if method == "GET" and path == "/api/observing":

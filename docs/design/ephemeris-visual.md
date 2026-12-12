@@ -1,6 +1,6 @@
 # Visual Ephemeris and event finder — design
 
-Status: **E1 and E2 done (2026-12-12, docs/validation/ephemeris-visual.md); E3 (event finder) next, after a design check with the owner.**
+Status: **E1, E2 and E3 done (2026-12-12, docs/validation/ephemeris-visual.md); E4 (Saturn events, moon strip) next, after a design check with the owner.**
 
 Mockup: `out/compare/ephemeris-visual-mockup.png` (git-ignored). Real data: Jupiter on 2026-01-18
 from the site in Settings, rendered by the existing simulator (S1) with the Hubble OPAL 2025 map. The

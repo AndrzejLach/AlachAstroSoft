@@ -396,6 +396,28 @@ def test_ephem_night_and_moment(
         _code(lambda: _req(server, "/api/observing", "POST", {"settings": {"sun_limit_deg": 3}}))
         == 400
     )
+    # E3: events of a few nights, the GRS setting changes the GRS transits
+    q = "planet=jupiter&from=2026-03-08&nights=2&site=50,10,0"
+    ev = json.load(_req(server, f"/api/ephem/events?{q}"))
+    kinds = {e["kind"] for e in ev["events"]}
+    assert {"transit", "shadow", "occultation", "eclipse", "grs"} <= kinds
+    assert all(e["night"] in ("2026-03-08", "2026-03-09") for e in ev["events"])
+    assert ev["grs"]["grs_lon_ii"] == 91 and ev["sun_limit_deg"] == -18  # saved above
+    g1 = [e["start"]["time"] for e in ev["events"] if e["kind"] == "grs"]
+    o = json.load(_req(server, "/api/observing", "POST", {"grs": {"grs_lon_ii": 120}}))
+    assert o["grs"]["grs_lon_ii"] == 120 and o["settings"]["sun_limit_deg"] == -18
+    ev2 = json.load(_req(server, f"/api/ephem/events?{q}&kinds=grs"))
+    g2 = [e["start"]["time"] for e in ev2["events"]]
+    assert {e["kind"] for e in ev2["events"]} == {"grs"} and g2 != g1
+    geo = json.load(
+        _req(server, "/api/ephem/events?planet=jupiter&from=2026-03-08&nights=1&site=geo")
+    )
+    assert geo["site"] is None and geo["events"][0]["observable"] == "unknown"
+    for bad in ("kinds=moonrise", "nights=0", "from=x", "planet=pluto"):
+        k = bad.split("=")[0]
+        rest = "&".join(p for p in q.split("&") if not p.startswith(k + "="))
+        assert _code(lambda b=f"{rest}&{bad}": _req(server, f"/api/ephem/events?{b}")) == 400, bad
+    assert _code(lambda: _req(server, "/api/observing", "POST", {"grs": {"grs_epoch": "x"}})) == 400
 
 
 # --- night ------------------------------------------------------------------------------------

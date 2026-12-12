@@ -20,7 +20,7 @@ def _register() -> None:
     from derot.cli.analyze import analyze_cmd, rate_cmd, recommend_cmd
     from derot.cli.collimate import collimate_app
     from derot.cli.derotate import derotate_cmd
-    from derot.cli.ephem import ephem, kernels_app
+    from derot.cli.ephem import ephem, events_cmd, kernels_app
     from derot.cli.equipment import equipment_app
     from derot.cli.filters import compose_cmd, deghost_cmd, filters_cmd
     from derot.cli.globe import globe_cmd
@@ -34,6 +34,7 @@ def _register() -> None:
     from derot.cli.stack import grade_cmd, ingest_cmd, stack_cmd
 
     app.command()(ephem)
+    app.command("events")(events_cmd)
     app.command()(measure)
     app.command("import-winjupos")(import_winjupos_cmd)
     app.command("derotate")(derotate_cmd)

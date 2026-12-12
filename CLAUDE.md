@@ -135,6 +135,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - `uv run derot ephem --files <folder>` — geometry at each file's capture time
   - disc at a moment (no image): service `POST /api/simulate/moment {planet, time, size, orientation axis|sky|camera, session}`;
     snapshots `DEROT_SNAPSHOT_ORIENT=sky` (ephemeris), `DEROT_SNAPSHOT_SIM_MOMENT=jupiter,2026-01-18T20:47:00[,axis]` (simulation)
+  - `uv run derot events jupiter [--from 2027-01-01|tonight] [--nights 30] [--kinds shadow,double-shadow,grs] [--site lat,lon] [--all] [-f csv|json]`
+    — moon events + GRS transits by night ([hh:mm] hidden contact, (hh:mm) not observable); GRS longitude in config.toml
+    `[jupiter] grs_lon_ii, grs_epoch, grs_drift_deg_per_month, grs_source` (service `POST /api/observing {grs: {...}}`)
   - `uv run derot ephem jupiter --night 2027-01-18|tonight [--site lat,lon] [--step 10m] [-f json|csv]` — night planner:
     twilight, rise/transit/set, observable hours (`[observing]` limits in config.toml), timeline
   - `uv run derot measure <folder> [--mirrored] [--review] [--out DIR]` — auto-measure a night,
@@ -357,6 +360,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     rise/transit/set within Horizons' minute (docs/validation/ephemeris-visual.md)
   - [x] E2 (2026-12-12): disc at the moment (`core/simulate/moment.py`, `POST /api/simulate/moment`; axis up / sky / camera),
     Simulation "Moment" source + "Open in Simulation"; pixels identical to an image's simulation at that moment
+  - [x] E3 (2026-12-12): Jupiter event finder (`core/ephem/events.py`: TR/SH/OC/EC, double shadows, GRS on the CM,
+    hidden contacts), `derot events`, `/api/ephem/events`, Planner event list + timeline bars + notifications;
+    all 28 IMCCE contacts of 4 days found and nothing else, eclipses within 8 s, 90 days in ~1.6 s
 - [x] UX simplification (2026-12-12, docs/design/ux-audit.md): areas Observe / Night / Explore, one session
   with a step bar and hand-offs, guided Night Overview ("Process night"), Maps view, Simple/Advanced inspectors
   (Process macro sliders), job centre + notifications, undo in Measure/Process, Help menu, WinJUPOS import /
