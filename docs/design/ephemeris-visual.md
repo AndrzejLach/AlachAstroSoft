@@ -1,6 +1,6 @@
 # Visual Ephemeris and event finder — design
 
-Status: **proposal, waiting for the owner's OK** (2026-12-12). Nothing here is built. The only
+Status: **proposal; the owner answered the open questions on 2026-12-12 (§9). Waiting for the OK to start E1.** Nothing here is built. The only
 code so far is a throwaway spike in the scratchpad, used to check speed and accuracy (numbers below).
 
 Mockup: `out/compare/ephemeris-visual-mockup.png` (git-ignored). Real data: Jupiter on 2026-01-18
@@ -87,14 +87,14 @@ The geometry and moon tables stay as a third view ("Table") with CSV export unch
 - **Moment**: drag the timeline cursor, use ◀ ▶ (1 / 5 / 15 min, ⌥ for an hour), or press "Now". A
   selected event moves the cursor to its mid-time.
 - **Orientation** of the disc and strip:
-  - *Sky* (default): north up, east left, as seen with no optics.
+  - *Sky*: north up, east left, as seen with no optics.
   - *Camera*: the active equipment setup's orientation, or the last measured night's rotation and
     mirror, so the disc looks like the capture screen.
-  - *Axis up*: the planet's north up, as maps show it.
+  - *Axis up* (**default**, owner): the planet's north up, as maps show it.
 - **Texture**: the newest own map of the planet if one exists, else a reference map, else plain
   bands. The longitude system follows the planet default (Jupiter II). A map from another date is
   shifted by the configured drift, as Simulation does.
-- Units: UT everywhere, with local time as a secondary label in the timeline (setting).
+- Units: UT first, with local time beside it in the event list and as a second label row in the timeline (owner).
 - The view follows the colour rules of 2026-12-12. Accent only for "Open in Simulation" (the one
   primary action), the selected event and the cursor. Graphite controls. Amber `Theme.run` for the
   altitude-limit line. Event bars use per-moon tints from the photo-overlay palette.
@@ -117,7 +117,8 @@ Each event carries:
 
 - start and end (ingress, egress), with the moment of the moon's (or shadow's) centre on the limb
   as the primary time, the convention IMCCE uses;
-- optional first/last contact, from the moon's (or umbra's) radius, as an open question (§9);
+- for shadows, the **umbra** (the dark core; owner) is the shadow: its centre on the limb gives the times, and the
+  penumbra is not reported;
 - the planet's altitude and the Sun's altitude at start and end, and whether each end is
   observable;
 - the CM (default system) at mid-event, and the moon's and shadow's latitude on the disc;
@@ -128,7 +129,9 @@ Each event carries:
 An event is listed when **any part** of it falls inside the observable window: the Sun below the
 twilight limit and the planet above the altitude limit, both at the site. Ends outside the window
 show in parentheses (as in the mockup), and the list can be set to show only fully observable
-events. Limits are user settings, with defaults Sun < −12° (nautical) and planet > 20°. They are
+events. Limits are user settings, with defaults Sun < −12° (nautical) and planet > 20°, except **Venus and
+Mercury, which are listed in twilight** (owner): their default Sun limit is 0° (Sun below the horizon), and the planet only has
+to be above the altitude limit. They are
 stored in the app's settings beside the site. With no site set, the finder lists geocentric events
 and says that visibility needs a site, with a link to Settings → Site.
 
@@ -176,7 +179,7 @@ differentially), so event times are geocentric. Only the altitudes depend on the
 
 **Required accuracy**: ingress and egress within **60 s** of IMCCE (the same limit as S2). Europa's
 steady +54 s is the gap between JPL's jup365 and Lainey's theory, not geometry. It sits close to
-the limit, and that is one open question (§9).
+the limit. The owner accepts 1 minute (§9).
 
 ### 4.4 Reference data for the tests
 
@@ -221,7 +224,6 @@ class EventKind(StrEnum):
 @dataclass(frozen=True)
 class EventEnd:
     time: Time            # centre on the limb (UTC)
-    contact: Time | None  # first/last contact (if enabled)
     planet_alt_deg: float | None
     sun_alt_deg: float | None
     observable: bool
@@ -259,7 +261,7 @@ class NightWindow:
 
 CLI parity (CLAUDE.md: every operation in the UI and the CLI):
 `derot events jupiter --from 2027-01-01 --nights 30 [--kinds shadow,transit] [--sun -12] [--alt 20] [-f csv|ics]`
-and `derot ephem jupiter --night 2027-01-18` (night summary). An `.ics` export (calendar) is an open question.
+and `derot ephem jupiter --night 2027-01-18` (night summary). No `.ics` export (owner chose notifications instead, see E3).
 
 ## 7. "Open in Simulation"
 
@@ -280,34 +282,59 @@ Each phase gets a short design check with the owner before it starts (CLAUDE.md)
 | E1 | `core/ephem/sky.py` + `night.py`, `/api/ephem/night`, `/moment`; Ephemeris **Planner** view: timeline + facts + cursor; table kept as "Table" | Sun and planet altitudes within 0.1° of Horizons at a test site (1990–2040 sample). Sunset, sunrise and twilight within 1 min of Horizons. Rise, transit and set within 1 min. Tab-switch budget (250 ms) still met. |
 | E2 | `POST /api/simulate/moment`, disc on the stage, orientation modes; Simulation "Moment" source; "Open in Simulation" | Disc pixels identical to `/api/simulate`'s rendering of a synthetic measurement at the same moment. Moon positions on the disc within 0.1 R of `moon_positions`. Self-test opens a moment in Simulation. |
 | E3 | `core/ephem/events.py` (Jupiter: TR/SH/OC/EC + double shadows + GRS), job `events`, cache, sidebar list, timeline bars, `derot events` | ≥ 12 IMCCE phenE events (2 years, all four moons, all four kinds) within 60 s. No IMCCE event in a test month missed, and none invented. GRS crossing times within 1 min of our own CM II. 90 days of Jupiter for a site in < 5 s cold, < 0.2 s cached. |
-| E4 | Saturn: TR/SH/OC/EC for Mimas–Iapetus; moon strip for Jupiter + Saturn; optional ring occultation of moons and moon shadows on the rings | IMCCE Saturn phenomena (a handful, incl. a Titan shadow transit from the last season, e.g. 2025) within 2 min (the Saturn theories are looser). A year of Saturn in < 30 s cold. |
-| E5 (optional) | Jupiter mutual events 2026–27 | Within 2 min of IMCCE PHEMU predictions for a sample. |
-| E6 (optional) | Season strip (diameter, transit altitude, B by date); `.ics` export | Values match the table to its rounding. |
+| E4 | Saturn: TR/SH/OC/EC for Mimas–Iapetus; moon strip for Jupiter + Saturn; moons hidden by or seen through the rings, and moon shadows on the rings (owner: yes) | IMCCE Saturn phenomena (a handful, incl. a Titan shadow transit from the last season, e.g. 2025) within 2 min (the Saturn theories are looser). A year of Saturn in < 30 s cold. |
+| E5 | Jupiter mutual events 2026–27 (owner: yes) | Within 2 min of IMCCE PHEMU predictions for a sample. |
+| E6 (optional) | Season strip (diameter, transit altitude, B by date) | Values match the table to its rounding. |
 
-## 9. Open questions for the owner
+## 9. Owner's decisions (2026-12-12)
 
-1. **Twilight and altitude defaults**: Sun < −12° and planet > 20°? Or should the limit follow the
-   planet? For example, Mars or Venus in civil twilight are often fine and better imaged in daylight.
-2. **Ingress/egress definition**: centre on the limb only (IMCCE's convention, simplest to
-   validate), or also first and last contact? For shadows: umbra only, or the penumbra edge too?
-3. **Accuracy**: is "within 1 min" enough, given JPL vs Lainey differ by up to ~55 s for Europa?
-   Or should the theory gap show as "±1 min" in the list (as the mockup does)?
-4. **GRS longitude**: where should it come from? Options:
-   - the owner types L2 + drift into Settings (default proposal);
-   - it is measured from the owner's own maps (we have Jupiter maps in System II, so a "set from
-     this map" button could pick the GRS by clicking it);
-   - a published value is updated by hand each season.
-   Should other features (e.g. Oval BA) be allowed as well?
-5. **Disc orientation default**: Sky (north up, east left), Camera (as the capture screen), or Axis up?
-6. **Which events matter most** in the list by default? Proposal: shadow transits and GRS on, the
-   others available but off. Should double shadow transits trigger a notification?
-7. **How far ahead** should the finder look by default: 30 nights, or the whole apparition?
-8. **Saturn rings**: is it worth modelling moons hidden by or seen through the rings, and moon
-   shadows on the rings (E4)? Without it, a few Mimas and Enceladus events near the ring plane
-   would be listed as "on the globe" when the rings cover them.
-9. **Mutual events (E5)**: the 2026–27 season is now. Include them?
-10. **Calendar export** (`.ics`) and/or notifications before an event starts: wanted?
-11. **Local time**: show local time beside UT in the list, or UT only?
+| # | Question | Decision |
+|---|---|---|
+| 1 | Twilight and altitude limits | Sun < −12°, planet > 20°, but **Venus and Mercury are listed in twilight** (Sun limit 0°). |
+| 2 | Ingress/egress | Shadows: the **umbra (dark core)**. Times are the centre on the limb (IMCCE's convention). |
+| 3 | Accuracy | **Within 1 minute** is enough. The list shows times to the minute. |
+| 4 | GRS longitude | "Find a source". See §9.1. |
+| 5 | Disc orientation | **Planet axis up** by default. Sky and Camera stay selectable. |
+| 6 | Default events, notification | Shadow transits and GRS on by default. **Double shadow transits: yes, highlighted and notified.** |
+| 7 | How far ahead | Not answered. Default 30 nights, adjustable up to the whole apparition. |
+| 8 | Saturn rings hiding moons, moon shadows on the rings | **Yes**, in E4. |
+| 9 | Jupiter mutual events | **Yes**, E5 (season 2026–27). |
+| 10 | Calendar / notification | **Notification before an event**, no `.ics`. A macOS notification N minutes before the start of a selected event (default 30 min; per-event bell in the list and an "all double shadows" switch), scheduled by the app with `UNUserNotificationCenter`, so it fires even when the service is not running. |
+| 11 | Local time | **Yes**, beside UT. |
+
+Not asked explicitly: CLAUDE.md lists observation planning as out of scope. Answering these questions
+is taken as the owner widening that scope to this per-planet night view and the event list. On approval,
+the Decisions log in CLAUDE.md gets an entry.
+
+### 9.1 GRS longitude: sources found (2026-12-12)
+
+Every published GRS longitude comes from **JUPOS** amateur measurements. None of them can be
+downloaded under stated terms, and none is current to the day:
+
+| Source | What | Latest | Use |
+|---|---|---|---|
+| [Sky & Telescope GRS transit tool](https://skyandtelescope.org/observing/interactive-sky-watching-tools/transit-times-of-jupiters-great-red-spot/) | States its assumption: L2 = 91° on 2026-06-01, drift +1.75°/month (from JUPOS trends). | 2026-06 | Seed value for the default (a published number with its date, not copied content). |
+| [Project Pluto `grs_lon.txt`](https://mail.projectpluto.com/grs_lon.txt) (Bill Gray, for Guide) | Text table of L2 by date, 1831–2025. JUPOS since 2010. | 2025-12-01 (unwrapped 439°, i.e. 79°). Notes about +16°/year in late 2025. | Cross-check only. No licence stated, so it is neither fetched nor bundled. |
+| [IMCCE JGRS web service](https://ssp.imcce.fr/webservices/vo-tools/jgrs) | REST/SOAP; GRS transits and the GRS longitude from a JUPOS-based series. | Series ends 2025-01-01. | Not usable for current dates. |
+| [BAA Jupiter Section reports](https://britastro.org/section_information_/jupiter-section-overview/baa-guide-to-jupiter) | Drift rates in System II per apparition. | Each apparition | Cross-check of the drift. |
+| JUPOS itself | The primary measurements. | Live | Linked from Settings for the user to read. |
+| **The owner's own maps** | System II maps of Jupiter nights (Phase 10). | Each night imaged | The best source: it is the GRS on the owner's own images. |
+
+Both published values agree: S&T's 91° in June 2026 and Project Pluto's 79° in December 2025 plus
+16°/year give ~87° in June 2026. At +1.75°/month, December 2026 gives **≈ 102°**. The mockup's 77° was a
+placeholder and is too low. One degree of longitude is ~2 min of transit time, so a value a few
+months old is still within the 1-minute target only if the drift is right. This is why the setting
+carries a date.
+
+**Proposal:**
+- **Settings**: `[jupiter] grs_lon_ii`, `grs_drift_deg_per_month`, `grs_epoch`, `grs_source` (text).
+- **Default seed**: S&T's published 91° at 2026-06-01, +1.75°/month, with the source named.
+- **Set from a map**: in Maps, click the GRS on one of the owner's System II maps to store its
+  longitude and the map's date. With two or more such points a month or more apart, the drift is
+  fitted from them.
+- **Staleness**: when the epoch is over 90 days old, the GRS events and the facts panel say so, with the
+  value and its date, and offer "Set from a map".
+- No automatic download, since no source states terms for reuse. Revisit if JUPOS publishes a feed.
 
 ## 10. Not in scope
 
