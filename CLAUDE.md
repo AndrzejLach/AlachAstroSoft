@@ -777,4 +777,4 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   recording HUD keeps its pulsing red dot). Status "good/done" is ink, data marks in app charts are ink. Image outputs
   (maps, chart, coverage strip) keep the rust accent. Follow-ups (owner: "do all"): photo overlays pale Arctic
   (`astroOnPlate` #8ED6FF) with moons in `skyInk`; one accented action per view; Collimate has Simple/Advanced
-  (`advanced.collimate`); Night Overview lists each step's state.
+  (`advanced.collimate`); Night Overview lists each step's state. Accent hue: rust kept after an Arctic trial (owner, 2026-12-12).

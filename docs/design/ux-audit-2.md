@@ -125,7 +125,7 @@ What was built, per proposal:
   instead of red; help texts no longer say "orange".
 - **P3** Night Overview links are `.borderless` (no system blue).
 - **P4** Not switched: an Arctic build was snapshotted next to rust in `out/compare/ux-audit-2/arctic/`
-  (Overview, Measure, Derotate, Process). Owner's call.
+  (Overview, Measure, Derotate, Process). Owner kept rust (2026-12-12).
 - **P5/P6** Derotate: recommendation in one line (reference, window, stacks) with warnings and a "Why"
   disclosure; Edit only in Advanced; rating only once a result exists; "Derotate now" plain; Preview (⌘↩)
   and Save image (the one accent) in the Reference section; toolbar Preview removed. Process: toolbar
