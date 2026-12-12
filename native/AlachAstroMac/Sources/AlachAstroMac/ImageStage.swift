@@ -57,10 +57,30 @@ final class StageCamera {
 
     /// Zoom keeping the image point under `at` (view coordinates) fixed. A user action: the
     /// new zoom becomes the shared one.
+    /// Zoom-in limit: 1600 % (a small stack shows its pixels as 16-point blocks), or 2x the
+    /// whole image's fit when a tiny image in a large view fits beyond that.
+    var maxScale: CGFloat { max(Self.maxZoom, fitScale.map { $0 * 2 } ?? 0) }
+    /// Zoom-out limit: the smaller of half the whole image's fit and 25 %, so the image never
+    /// shrinks to a dot yet can always be seen whole with room around it.
+    var minScale: CGFloat { min(Self.minZoom, fitScale.map { $0 / 2 } ?? Self.minZoom) }
+    static let maxZoom: CGFloat = 16
+    static let minZoom: CGFloat = 0.25
+    /// Scale that fits the whole image (as `fit()` with its margin), nil before the first layout.
+    private var fitScale: CGFloat? {
+        guard viewSize.width > 0, imageSize.width > 0 else { return nil }
+        return min(viewSize.width / imageSize.width, viewSize.height / imageSize.height) * 0.92
+    }
+    var canZoomIn: Bool { scale < maxScale * (1 - 1e-6) }
+    var canZoomOut: Bool { scale > minScale * (1 + 1e-6) }
+
     func zoom(by factor: CGFloat, at point: CGPoint? = nil) {
         let a = point ?? CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
         let p = toImage(a)
-        scale = min(max(scale * factor, 0.05), 64)
+        let lo = minScale, hi = maxScale
+        let target = min(max(scale * factor, lo), hi)
+        // at a limit already (wheel / pinch keep pushing): change nothing, so no pan drift
+        if abs(target - scale) < 1e-9 * max(1, scale) { return }
+        scale = target
         offset = CGPoint(x: a.x - (p.x + 0.5) * scale, y: a.y - (p.y + 0.5) * scale)
         remember()
     }
@@ -305,8 +325,14 @@ struct ZoomControls: View {
     var body: some View {
         GlassEffectContainer(spacing: 6) {
             VStack(spacing: 6) {
-                button("plus.magnifyingglass", "Zoom in (⌘+)") { camera.zoom(by: 1.25) }
-                button("minus.magnifyingglass", "Zoom out (⌘−)") { camera.zoom(by: 0.8) }
+                button("plus.magnifyingglass",
+                       camera.canZoomIn ? "Zoom in (⌘+)" : "Zoomed in as far as it goes (\(Int((camera.maxScale * 100).rounded())) %)",
+                       enabled: camera.canZoomIn) { camera.zoom(by: 1.25) }
+                    .accessibilityIdentifier("zoom.in")
+                button("minus.magnifyingglass",
+                       camera.canZoomOut ? "Zoom out (⌘−)" : "Zoomed out as far as it goes (\(Int((camera.minScale * 100).rounded())) %)",
+                       enabled: camera.canZoomOut) { camera.zoom(by: 0.8) }
+                    .accessibilityIdentifier("zoom.out")
                 button("scope", "Fit planet (⇧⌘0): fit every image again") { camera.fitPlanet(fitRect) }
                 // the zoom level is the actual-size button's label: click for 100 %
                 Button { withAnimation(.smooth(duration: 0.25)) { camera.actualSize() } } label: {
@@ -321,10 +347,25 @@ struct ZoomControls: View {
         }
     }
 
-    private func button(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
+    private func button(_ symbol: String, _ help: String, enabled: Bool = true,
+                        _ action: @escaping () -> Void) -> some View {
+        ZoomButton(symbol: symbol, help: help, enabled: enabled, action: action)
+    }
+}
+
+/// One round glass zoom button (image stages and the globe). A disabled button keeps its
+/// tooltip, which says why (the zoom limit).
+struct ZoomButton: View {
+    let symbol: String
+    let help: String
+    var enabled = true
+    let action: () -> Void
+
+    var body: some View {
         Button { withAnimation(.smooth(duration: 0.25)) { action() } } label: {
             Image(systemName: symbol).frame(width: 30, height: 30)
         }
+        .disabled(!enabled)
         .help(help)
     }
 }
