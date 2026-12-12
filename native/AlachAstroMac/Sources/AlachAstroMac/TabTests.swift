@@ -73,6 +73,36 @@ import AppKit
         await e.compute()
         check(e.error != nil, "ephemeris: bad step reported")
         e.step = "10m"; e.error = nil
+        await planner(app)
+    }
+
+    /// Night planner (E1): a made-up site at 50 N 10 E, Jupiter on the night of 2027-01-18
+    /// (tests/test_ephem_night.py checks the same night against JPL Horizons).
+    static func planner(_ app: AppModel) async {
+        let e = app.ephemeris
+        let mode = e.mode, site = e.plannerSite, planet = e.planet
+        defer { e.mode = mode; e.plannerSite = site; e.planet = planet }
+        e.mode = "planner"
+        e.planet = "jupiter"
+        e.plannerSite = "geo"
+        await e.loadNight(force: true)
+        check(e.plan?.needsSite == true, "planner: asks for a site without one")
+        e.plannerSite = "50,10,0"
+        e.night = utc("2027-01-18T00:00:00")
+        await e.loadNight(force: true)
+        check(e.plan?.planetTransit?.hasPrefix("2027-01-19T01:17") == true,
+              "planner: Jupiter transits 01:17 UT (\(e.plan?.planetTransit ?? "nil"))")
+        check((e.plan?.observableMinutes ?? 0) > 500, "planner: ~9.6 h observable (\(e.plan?.observableMinutes ?? 0) min)")
+        check(e.plannerPoints.count == 289 && e.skyBands.count >= 9,
+              "planner: timeline \(e.plannerPoints.count) samples, \(e.skyBands.count) sky bands")
+        e.cursor = utc("2027-01-18T22:00:00")
+        await e.loadMoment()
+        let alt = e.moment?.sky?.altDeg ?? 0
+        check(abs(alt - 36.34) < 0.05 && e.moment?.moons.count == 4, "planner: facts at 22:00 UT (alt \(alt))")
+        e.moveCursor(minutes: 24 * 60)
+        check(e.cursor == e.nightRange?.upperBound, "planner: the moment stays inside the night")
+        await e.shiftNight(1)
+        check(e.plan?.night == "2027-01-19", "planner: next night (\(e.plan?.night ?? "nil"))")
     }
 }
 
@@ -1033,9 +1063,18 @@ extension TabTests {
         case .ephemeris:
             let e = app.ephemeris
             await e.loadDefaults()
+            if let m = env["DEROT_SNAPSHOT_EPHEM"] { e.mode = m }  // planner | table
+            if e.mode == "planner" {
+                e.planet = env["DEROT_SNAPSHOT_PLANET"] ?? "jupiter"
+                if let s = env["DEROT_SNAPSHOT_SITE"] { e.plannerSite = s }
+                if let n = env["DEROT_SNAPSHOT_NIGHT"] { e.night = TabTests.utc(n + "T00:00:00") }
+                await e.loadNight(force: true)
+                if let t = env["DEROT_SNAPSHOT_MOMENT"] { e.cursor = TabTests.utc(t); await e.loadMoment() }
+            } else {
             e.planet = "saturn"; e.step = "10m"
             e.start = TabTests.utc("2026-11-08T20:30:00"); e.end = TabTests.utc("2026-11-08T22:30:00")
             await e.compute()
+            }
         case .night:
             let n = app.night
             await n.loadPresets()

@@ -343,6 +343,61 @@ def test_ephem_table_matches_core_and_csv(server: Any) -> None:
     assert _code(lambda: _req(server, f"/api/ephem?{huge}")) == 400  # over the 5000-row limit
 
 
+def test_ephem_night_and_moment(
+    server: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from datetime import date
+
+    from derot.core.ephem.geometry import Site
+    from derot.core.ephem.night import night_plan, plan_dict
+
+    try:
+        kernels.load_planetary()
+    except kernels.KernelMissing:
+        pytest.skip("JPL kernels not downloaded")
+    monkeypatch.setenv("DEROT_CONFIG", str(tmp_path / "config.toml"))
+    monkeypatch.delenv("DEROT_SITE", raising=False)
+    q = "planet=jupiter&date=2027-01-18"
+    assert json.load(_req(server, f"/api/ephem/night?{q}"))["needs_site"] is True  # no site yet
+    n = json.load(_req(server, f"/api/ephem/night?{q}&site=50,10,0"))
+    want = plan_dict(night_plan(Planet.JUPITER, date(2027, 1, 18), Site(50, 10, 0)))
+    assert n["needs_site"] is False
+    assert n["planet_transit"] == want["planet_transit"] and n["dark"] == want["dark"]
+    assert n["sun_limit_deg"] == -12 and n["min_alt_deg"] == 20
+    assert len(n["samples"]["time"]) == 289 and set(n["samples"]["cm"]) == {"I", "II", "III"}
+    m = json.load(
+        _req(server, "/api/ephem/moment?planet=jupiter&time=2027-01-18T22:00:00Z&site=50,10,0")
+    )
+    assert m["sky"]["night"] == "2027-01-18" and len(m["moons"]) == 4
+    # observing limits: Settings change the plan
+    o = json.load(_req(server, "/api/observing"))
+    assert o["settings"]["sun_limit_venus_deg"] == 0 and o["settings"]["sun_limit_deg"] == -12
+    _req(
+        server,
+        "/api/observing",
+        "POST",
+        {"settings": {"sun_limit_deg": -18, "min_altitude_deg": 30}},
+    )
+    n2 = json.load(_req(server, f"/api/ephem/night?{q}&site=50,10,0"))
+    assert n2["sun_limit_deg"] == -18 and n2["min_alt_deg"] == 30
+    assert n2["observable_minutes"] < n["observable_minutes"]
+    v = json.load(_req(server, "/api/ephem/night?planet=venus&date=2027-01-18&site=50,10,0"))
+    assert v["sun_limit_deg"] == 0
+    for bad in (
+        "/api/ephem/night?planet=pluto",
+        "/api/ephem/night?planet=mars&date=x&site=50,10",
+        "/api/ephem/night?planet=mars&site=1",
+        "/api/ephem/night?planet=mars&step=2h&site=50,10",
+        "/api/ephem/moment?planet=mars",
+        "/api/ephem/night?planet=jupiter&site=50,10&date=2050-01-01",
+    ):
+        assert _code(lambda bad=bad: _req(server, bad)) == 400, bad
+    assert (
+        _code(lambda: _req(server, "/api/observing", "POST", {"settings": {"sun_limit_deg": 3}}))
+        == 400
+    )
+
+
 # --- night ------------------------------------------------------------------------------------
 
 

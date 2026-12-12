@@ -87,6 +87,14 @@ def ephem(
         str | None, typer.Option(help="Longitude systems, e.g. I,II,III (default: all)")
     ] = None,
     moons: Annotated[bool, typer.Option("--moons", help="Also list moon positions")] = False,
+    night: Annotated[
+        str | None,
+        typer.Option(
+            "--night",
+            help="Night planner for the night of YYYY-MM-DD (or 'tonight'): twilight, rising, "
+            "transit, setting, observable hours and a timeline (needs a site)",
+        ),
+    ] = None,
     fmt: Annotated[Format, typer.Option("--format", "-f")] = Format.table,
 ) -> None:
     """Planet geometry (CM, P, De, Ds, diameter, phase, rings, moons) for times or files."""
@@ -97,6 +105,14 @@ def ephem(
         obs = None
     else:
         obs = Site.parse(site)
+
+    if night is not None:
+        if planet is None:
+            raise typer.BadParameter("give a planet with --night")
+        if obs is None:
+            raise typer.BadParameter("--night needs a site: --site lat,lon or Settings → Site")
+        _night(Planet.parse(planet), night, obs, step, fmt)
+        return
 
     jobs: list[tuple[Planet, Time, str]] = []
     if files is not None:
@@ -140,3 +156,60 @@ def ephem(
     _emit(rows, fmt)
     if moons:
         _emit(mrows, fmt, title="Moons (offsets from planet centre; x/y in equatorial radii)")
+
+
+def _night(p: Planet, when: str, site: Site, step: str, fmt: Format) -> None:
+    from datetime import date
+
+    import astropy.units as u
+
+    from derot.core.ephem.night import night_of, night_plan, plan_dict
+
+    d = night_of(Time.now(), site) if when.lower() == "tonight" else date.fromisoformat(when)
+    plan = plan_dict(night_plan(p, d, site, step_min=parse_step(step).sec / 60.0))
+    s = plan["samples"]
+    rows = [
+        {
+            "utc": t[:16].replace("T", " "),
+            "alt": a,
+            "az": z,
+            "sun alt": sa,
+            **{f"CM {k}": v[i] for k, v in s["cm"].items()},
+            'diam"': s["diameter"][i],
+        }
+        for i, (t, a, z, sa) in enumerate(
+            zip(s["time"], s["alt"], s["az"], s["sun_alt"], strict=True)
+        )
+    ]
+    if fmt is Format.json:
+        typer.echo(json.dumps(plan, indent=1))
+        return
+    if fmt is Format.csv:
+        _emit(rows, fmt)
+        return
+
+    def hm(t: str | None) -> str:  # to the nearest minute
+        if t is None:
+            return "--:--"
+        return str((Time(t.rstrip("Z"), scale="utc") + 30 * u.s).isot)[11:16]
+
+    tw = plan["twilight"]
+    obs = ", ".join(f"{hm(i['start'])}-{hm(i['end'])}" for i in plan["observable"]) or "none"
+    typer.echo(
+        f"# {p.value.title()}, night of {d}, site {site.lat_deg:.2f}, {site.lon_deg:.2f}; UT"
+    )
+    typer.echo(f"Sun:     set {hm(plan['sunset'])}  rise {hm(plan['sunrise'])}")
+    for k in ("civil", "nautical", "astronomical"):
+        typer.echo(f"  {k:<13} dusk {hm(tw[k]['dusk'])}  dawn {hm(tw[k]['dawn'])}")
+    typer.echo(
+        f"{p.value.title()}: rise {hm(plan['planet_rise'])}  transit {hm(plan['planet_transit'])}"
+        f"  set {hm(plan['planet_set'])}  highest {plan['max_alt_deg']:.1f} deg"
+        f" at {hm(plan['max_alt_time'])}"
+    )
+    typer.echo(
+        f"Observable (Sun < {plan['sun_limit_deg']:g} deg,"
+        f" {p.value} > {plan['min_alt_deg']:g} deg): "
+        f"{obs} ({plan['observable_minutes'] / 60:.1f} h)"
+    )
+    shown = [r for r in rows if r["sun alt"] < 0 or r["alt"] > 0]
+    _emit(shown, fmt)

@@ -7,6 +7,11 @@ Example::
     lon = 18.54
     elevation_m = 20
 
+    [observing]                  # night planner and event finder
+    sun_limit_deg = -12          # the Sun below this counts as night
+    sun_limit_venus_deg = 0      # per planet (Venus and Mercury default to 0: imaged in twilight)
+    min_altitude_deg = 20        # the planet above this counts as observable
+
     [gallery]
     link = "https://example.org/astro/#{date}-{planet}"   # photo links in sessions tables
 """
@@ -114,3 +119,45 @@ def save_photo_link(pattern: str) -> Path:
     if pattern and not pattern.startswith(("http://", "https://")):
         raise ValueError("the photo link must start with http:// or https://")
     return _save_table("gallery", [f"link = {json.dumps(pattern)}"] if pattern else None)
+
+
+OBSERVING_DEFAULTS = {"sun_limit_deg": -12.0, "min_altitude_deg": 20.0}
+TWILIGHT_PLANETS = ("venus", "mercury")  # imaged in twilight: Sun limit 0 by default (owner)
+
+
+def observing_limits(planet: str | None = None) -> tuple[float, float]:
+    """(Sun limit, minimum planet altitude) in degrees for a planet, from ``[observing]``."""
+    t = load_config().get("observing", {})
+    sun = float(t.get("sun_limit_deg", OBSERVING_DEFAULTS["sun_limit_deg"]))
+    if planet:
+        key = f"sun_limit_{planet.lower()}_deg"
+        if key in t:
+            sun = float(t[key])
+        elif planet.lower() in TWILIGHT_PLANETS:
+            sun = 0.0
+    return sun, float(t.get("min_altitude_deg", OBSERVING_DEFAULTS["min_altitude_deg"]))
+
+
+def observing_settings() -> dict[str, float]:
+    """Every ``[observing]`` value with the defaults filled in (per-planet Sun limits included)."""
+    t = load_config().get("observing", {})
+    out = {k: float(t.get(k, v)) for k, v in OBSERVING_DEFAULTS.items()}
+    for p in TWILIGHT_PLANETS:
+        out[f"sun_limit_{p}_deg"] = 0.0
+    out.update({k: float(v) for k, v in t.items() if k.startswith("sun_limit_")})
+    return out
+
+
+def save_observing(values: dict[str, float]) -> Path:
+    """Store the ``[observing]`` table (keys as observing_settings gives them)."""
+    lines = []
+    for k, v in values.items():
+        if not (k in OBSERVING_DEFAULTS or (k.startswith("sun_limit_") and k.endswith("_deg"))):
+            raise ValueError(f"unknown observing setting {k!r}")
+        v = float(v)
+        if k.startswith("sun_limit") and not -18.0 <= v <= 0.0:
+            raise ValueError(f"{k} must be -18..0 degrees (got {v:g})")
+        if k == "min_altitude_deg" and not 0.0 <= v <= 80.0:
+            raise ValueError(f"min_altitude_deg must be 0..80 degrees (got {v:g})")
+        lines.append(f"{k} = {v:g}")
+    return _save_table("observing", lines)

@@ -133,6 +133,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - `uv run derot kernels download` — DE440s + 1990–2040 moon kernels (~110 MB, outside the repo)
   - `uv run derot ephem saturn --time 2026-11-08T20:45:50 [--moons] [--site lat,lon] [-f csv]`
   - `uv run derot ephem --files <folder>` — geometry at each file's capture time
+  - `uv run derot ephem jupiter --night 2027-01-18|tonight [--site lat,lon] [--step 10m] [-f json|csv]` — night planner:
+    twilight, rise/transit/set, observable hours (`[observing]` limits in config.toml), timeline
   - `uv run derot measure <folder> [--mirrored] [--review] [--out DIR]` — auto-measure a night,
     writes `measurements/<image>.derot.json` sidecars (use `--out` for testdata/, which is read-only)
   - `uv run derot import-winjupos <folder>` — WinJUPOS .ims → sidecars
@@ -347,6 +349,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     at download and before use, conversion to the map convention), `derot refmaps`, auto after the night's own maps;
     Hubble OPAL Jupiter/Saturn/Uranus/Neptune pinned 2026-12-11 (conventions from their READMEs; Jupiter checked on
     2026-01-03: GRS where it is, offset +6.5 deg vs +6.2 predicted; Saturn's ~1 deg is one belt edge, not geometry)
+- [ ] Visual Ephemeris + event finder (design docs/design/ephemeris-visual.md; owner's answers in §9)
+  - [x] E1 (2026-12-12): night planner (`core/ephem/sky.py`, `night.py`), `/api/ephem/night|moment`, `/api/observing`,
+    `derot ephem --night`, Ephemeris → Planner (timeline, facts at a moment); altitudes within 0.0012 deg, twilight and
+    rise/transit/set within Horizons' minute (docs/validation/ephemeris-visual.md)
 - [x] UX simplification (2026-12-12, docs/design/ux-audit.md): areas Observe / Night / Explore, one session
   with a step bar and hand-offs, guided Night Overview ("Process night"), Maps view, Simple/Advanced inspectors
   (Process macro sliders), job centre + notifications, undo in Measure/Process, Help menu, WinJUPOS import /
@@ -783,3 +789,12 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   Explore with a short description; the toolbar keeps only the area switcher. One sidebar and inspector width on every
   view (`Columns`, `.sidebarColumn()`, `.inspectorColumn()`). Process has no Simple/Advanced: tabs Auto / Clean /
   Sharpen / Tone / Colour, with a line between tools that are off. Develop's first view is "Session" (was Overview); every step shows a subtitle (its state, else what it does).
+- 2026-12-12: Visual Ephemeris + event finder (owner): observation planning comes into scope for one planet's night and
+  its events (CLAUDE.md "out of scope" otherwise unchanged). Night = local mean noon to noon at the site; altitudes airless;
+  Sun/planet rise and set at -0.8333 / -0.5667 deg (sea level), twilight = the Sun's centre at -6/-12/-18. Limits in
+  config.toml `[observing]` (Sun < -12, planet > 20; Venus and Mercury Sun < 0, imaged in twilight). Shadows = umbra;
+  event times = centre on the limb (IMCCE's convention), 1 min is enough; disc axis up by default; double shadow transits
+  notified; ring occultations and mutual events in scope; notifications instead of .ics; local time beside UT. GRS
+  longitude: Settings value seeded from Sky & Telescope's published L2 + drift, "Set from a map" on the owner's own
+  maps, never downloaded (no source states reuse terms). The satellite-kernel segment wrapper takes time arrays spanning
+  several segments (event scans need it).

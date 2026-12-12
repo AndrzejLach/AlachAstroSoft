@@ -192,14 +192,40 @@ class _MultiSegment:
                 # data for part of it, so try them in turn.
                 from skyfield.errors import EphemerisRangeError
 
-                err: Exception | None = None
+                if np.ndim(t.tt) == 0:
+                    err: Exception | None = None
+                    for s in segs:
+                        try:
+                            return s._at(t)
+                        except EphemerisRangeError as e:
+                            err = e
+                    assert err is not None
+                    raise err
+                # An array of times may span several segments: each takes the times it holds.
+                n = len(t.tt)
+                pos = np.full((3, n), np.nan)
+                vel = np.full((3, n), np.nan)
+                pending = np.arange(n)
+                last: Exception | None = None
                 for s in segs:
+                    if not pending.size:
+                        break
                     try:
-                        return s._at(t)
+                        p, v, _, _ = s._at(t[pending])
+                        pos[:, pending], vel[:, pending] = p, v
+                        pending = pending[:0]
                     except EphemerisRangeError as e:
-                        err = e
-                assert err is not None
-                raise err
+                        last = e
+                        out = np.asarray(e.time_mask, dtype=bool).reshape(-1)
+                        inside = pending[~out]
+                        if inside.size:
+                            p, v, _, _ = s._at(t[inside])
+                            pos[:, inside], vel[:, inside] = p, v
+                        pending = pending[out]
+                if pending.size:
+                    assert last is not None
+                    raise last
+                return pos, vel, None, None
 
         return Multi()
 
