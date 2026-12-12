@@ -384,7 +384,7 @@ extension TabTests {
         let cm0 = d.globe.cm
         d.globe.drag(dx: 40, dy: 0)
         check(abs(d.globe.cm - cm0) > 5, "derotate: dragging turns the globe (\(String(format: "%.1f", cm0)) -> \(String(format: "%.1f", d.globe.cm)))")
-        // globe zoom: preview only, at the pointer, 0.8x..8x of the fitted view, kept while it turns, ⌘0 resets
+        // globe zoom: preview only, at the pointer, 0.5x..8x of the fitted view, kept while it turns, ⌘0 resets
         let g = d.globe, fitted = g.fittedScale
         g.zoom(by: 2, at: CGPoint(x: 500, y: 300), in: CGSize(width: 800, height: 600))
         check(abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted / 2) < 1e-9 && g.pan != .zero,
@@ -398,8 +398,8 @@ extension TabTests {
               "derotate: globe zoom stops at 8x (zoom-in button off) and stays while turning")
         g.zoom(by: 1e-3)
         check(g.zoom == GlobeModel.minZoom && !g.canZoomOut && g.pan == .zero
-              && abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted / 0.8) < 1e-9,
-              "derotate: globe zoom out stops at 0.8x of the fitted view")
+              && abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted / 0.5) < 1e-9,
+              "derotate: globe zoom out stops at 0.5x of the fitted view")
         g.zoom(by: 3)
         g.resetZoom()   // ⌘0
         check(g.zoom == 1 && g.pan == .zero && abs((g.cameraNode.camera?.orthographicScale ?? 0) - fitted) < 1e-9,
@@ -668,7 +668,19 @@ extension TabTests {
     /// Stack tab: the session's two synthetic AVI captures -> analyse -> stack -> Measure picks it up.
     static func stack(_ app: AppModel, _ folder: String) async {
         let s = app.stack
-        await s.open(folder + "/captures")
+        // the session drives the view: opening a night (or one capture file) must load Stack's list
+        // (it never did after the session replaced Stack's own Open: "SER files are not opened")
+        let caps = folder + "/captures"
+        await app.session.open(caps)
+        await SelfTest.waitFor(20) { s.folder == caps && s.captures.count == 2 }
+        check(s.folder == caps && s.captures.count == 2, "stack: the session's captures load in the view (\(s.folder ?? "none"))")
+        if let one = s.captures.last?.path {
+            await app.session.open(one)
+            await SelfTest.waitFor(20) { s.selection == one }
+            check(app.session.root == caps && s.folder == caps && s.selection == one,
+                  "stack: a single capture file opens its folder's session, selected (\(s.selection ?? "none"))")
+        }
+        await s.open(caps)
         check(s.captures.count == 2 && s.image != nil, "stack: two captures listed, best frame shown (\(s.captures.count))")
         await s.run(s.captures.map(\.path), analyseOnly: true)
         check(s.captures.allSatisfy { $0.graded && ($0.curve?.first ?? 0) == 100 }, "stack: analyse grades every capture (\(s.status))")

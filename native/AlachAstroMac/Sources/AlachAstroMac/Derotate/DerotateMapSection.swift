@@ -63,13 +63,7 @@ struct MapSection: View {
                 .hint("The colour map (R = IR, G = ½ IR + ½ UV, B = UV, brightness = UV) or one filter's own map")
             }
             if !store.mapPreviews.isEmpty {
-                if let c = store.mapCoverage, let img = NSImage(contentsOfFile: c) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Longitudes each stack added").font(.caption).foregroundStyle(.secondary)
-                        Image(nsImage: img).resizable().interpolation(.none).frame(height: 60)
-                            .clipShape(.rect(cornerRadius: 4))
-                    }
-                }
+                // the coverage strip is in the maps list on the left (it was shown twice)
                 Button { store.processMap(app: app) } label: {
                     Label("Process map…", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity)
                 }

@@ -37,7 +37,7 @@ final class GlobeModel {
     private(set) var zoom: Double = 1
     /// Where the view is centred, in scene units across / up the screen (pan after zooming in).
     private(set) var pan: CGPoint = .zero
-    static let minZoom = 0.8
+    static let minZoom = 0.5
     static let maxZoom = 8.0
     var canZoomIn: Bool { zoom < Self.maxZoom * (1 - 1e-9) }
     var canZoomOut: Bool { zoom > Self.minZoom * (1 + 1e-9) }

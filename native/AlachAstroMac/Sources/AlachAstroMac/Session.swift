@@ -15,6 +15,7 @@ struct SessionStatus: Decodable, Sendable {
     let root: String
     let name: String
     let stacks: String?
+    let capture: String?       // the SER/AVI file the session was opened with (Stack selects it)
     let kind: String           // captures | stacks | empty
     let steps: [String: SessionStep]
     let next: String?
@@ -88,7 +89,7 @@ final class SessionStore {
     func folder(for tab: AppTab) -> String? {
         guard let s = status else { return root }
         switch tab {
-        case .stack: return s.kind == "captures" ? s.root : nil
+        case .stack: return s.kind == "captures" ? (s.capture ?? s.root) : nil
         case .measure, .derotate, .maps, .simulation: return s.stacks
         case .process: return (s.steps["derotate"]?.count ?? 0) > 0 ? s.steps["derotate"]?.folder : nil
         default: return s.root

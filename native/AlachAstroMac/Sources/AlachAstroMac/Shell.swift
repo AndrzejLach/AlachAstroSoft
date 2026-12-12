@@ -185,7 +185,7 @@ final class AppModel {
 
     /// File → Open Session… (⌘O): the night every step works on.
     func openSession() {
-        guard let f = chooseFolder(prompt: "Open Session") else { return }
+        guard let f = chooseSession() else { return }
         Task { await openSession(f) }
     }
 
@@ -323,6 +323,20 @@ func chooseFolder(prompt: String = "Open") -> String? {
     panel.prompt = prompt
     return panel.runModal() == .OK ? panel.url?.path : nil
 }
+
+/// A night's folder, or one SER/AVI capture (its folder becomes the session, Stack selects it).
+func chooseSession() -> String? {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = true
+    panel.allowedContentTypes = [.folder] + captureExtensions.compactMap { .init(filenameExtension: $0) }
+    panel.prompt = "Open Session"
+    return panel.runModal() == .OK ? panel.url?.path : nil
+}
+
+let captureExtensions = ["ser", "avi"]
+
+func isCapture(_ url: URL) -> Bool { captureExtensions.contains(url.pathExtension.lowercased()) }
 
 func chooseFile(prompt: String = "Open", types: [String]) -> String? {
     let panel = NSOpenPanel()

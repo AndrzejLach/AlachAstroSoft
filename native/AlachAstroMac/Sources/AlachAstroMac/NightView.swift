@@ -210,7 +210,7 @@ struct NightView: View {
         .overlay(alignment: .top) { if let e = store.error { ErrorBanner(text: e) { store.error = nil } } }
         .overlay { if dropping { RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.astro, lineWidth: 3).padding(8).allowsHitTesting(false) } }
         .dropDestination(for: URL.self) { urls, _ in
-            guard let d = urls.first(where: { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }) else { return false }
+            guard let d = urls.first(where: { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true || isCapture($0) }) else { return false }
             Task { await app.session.open(d.path) }
             return true
         } isTargeted: { dropping = $0 }
