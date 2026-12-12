@@ -181,7 +181,7 @@ private struct StepButton: View {
 
     private var tint: Color {
         switch step?.state {
-        case "done": Theme.astro
+        case "done": Theme.ink
         case "review", "stale": Theme.run
         default: .secondary
         }
@@ -206,7 +206,7 @@ struct HandoffBanner: View {
                     .buttonStyle(.borderless).accessibilityLabel("Dismiss")
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
-            .glassEffect(.regular.tint(Theme.astro.opacity(0.2)), in: .capsule)
+            .glassEffect(.regular, in: .capsule)
             .padding(.top, 12)
             .task(id: h) {
                 try? await Task.sleep(for: .seconds(12))

@@ -231,11 +231,11 @@ struct FocusPanel: View {
                         .font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
                     Image(systemName: f.trend > 0 ? "arrow.up.circle.fill" : f.trend < 0 ? "arrow.down.circle.fill" : "equal.circle")
                         .font(.title2)
-                        .foregroundStyle(f.trend > 0 ? Theme.astro : f.trend < 0 ? Theme.run : .secondary)
+                        .foregroundStyle(f.trend > 0 ? Theme.ink : f.trend < 0 ? Theme.run : .secondary)
                         .help(f.trend > 0 ? "Getting sharper" : f.trend < 0 ? "Getting softer" : "Steady")
                 }
                 if let q = f.quality {
-                    ProgressView(value: min(q, 1)).tint(q > 0.97 ? Theme.astro : .secondary).frame(width: 170)
+                    ProgressView(value: min(q, 1)).tint(q > 0.97 ? Theme.ink : .secondary).frame(width: 170)
                     Text(String(format: "%.0f %% of the best (%@)", min(q, 1) * 100,
                                 String(format: f.mode == "planet" ? "%.1f" : "%.2f px", f.best ?? 0)))
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -250,7 +250,7 @@ struct FocusPanel: View {
             }
             .frame(width: 220, alignment: .leading)
             Chart(f.history, id: \.t) { s in
-                LineMark(x: .value("t", s.t), y: .value(f.unit, s.v)).foregroundStyle(Theme.astro)
+                LineMark(x: .value("t", s.t), y: .value(f.unit, s.v)).foregroundStyle(Theme.ink.opacity(0.85))
                 if let b = f.best { RuleMark(y: .value("best", b)).foregroundStyle(.secondary.opacity(0.5)).lineStyle(.init(dash: [3, 3])) }
             }
             .chartXAxis(.hidden)
@@ -269,7 +269,7 @@ struct FocusPanel: View {
                 }
                 if f.steps.count >= 2 {
                     Chart {
-                        ForEach(f.steps) { s in PointMark(x: .value("step", s.position), y: .value(f.unit, s.value)).foregroundStyle(Theme.astro) }
+                        ForEach(f.steps) { s in PointMark(x: .value("step", s.position), y: .value(f.unit, s.value)).foregroundStyle(Theme.ink) }
                         if let fit = f.fit, fit.fitted { RuleMark(x: .value("best", fit.best)).foregroundStyle(Theme.astro.opacity(0.6)) }
                     }
                     .chartYScale(domain: .automatic(includesZero: false))

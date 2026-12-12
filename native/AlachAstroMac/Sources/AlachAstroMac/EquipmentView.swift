@@ -347,7 +347,7 @@ private struct SitePane: View {
                 Text(state.map { $0.source == "none" ? "No site yet" : $0.path } ?? "")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(Theme.astro).font(.callout) }
+                if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(.secondary).font(.callout) }
                 Button("Clear") { Task { await save(clear: true) } }.disabled(state?.source != "config")
                 Button("Save") { Task { await save(clear: false) } }
                     .keyboardShortcut("s").buttonStyle(.borderedProminent).alachTint()

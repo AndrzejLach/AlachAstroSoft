@@ -16,7 +16,7 @@ struct SeeingTrace: View {
                 if let n = now, n.best > 0 {
                     let pct = n.value / n.best * 100
                     Text(String(format: "%.0f %% of the last minute's best", pct)).font(.caption.monospacedDigit())
-                        .foregroundStyle(pct >= 90 ? Theme.astro : .secondary)
+                        .foregroundStyle(pct >= 90 ? Theme.ink : .secondary)
                 }
             }
             Canvas { ctx, size in
@@ -30,11 +30,11 @@ struct SeeingTrace: View {
                     let y = yOf(pt.v)
                     if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
                 }
-                ctx.stroke(p, with: .color(Theme.astro.opacity(0.85)), lineWidth: 1.2)
+                ctx.stroke(p, with: .color(Theme.ink.opacity(0.85)), lineWidth: 1.2)
                 if let n = now {
                     let y = yOf(n.best)
                     var m = Path(); m.move(to: CGPoint(x: 0, y: y)); m.addLine(to: CGPoint(x: size.width, y: y))
-                    ctx.stroke(m, with: .color(Theme.astro.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    ctx.stroke(m, with: .color(Theme.ink.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 }
             }
         }

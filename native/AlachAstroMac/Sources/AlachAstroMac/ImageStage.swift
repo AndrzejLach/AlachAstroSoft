@@ -343,7 +343,7 @@ struct ZoomControls: View {
                 }
                 .help("Zoom \(camera.percent) %. Click for actual size, 100 % (⌘0)")
             }
-            .buttonStyle(.glass)   // neutral glass (no tint: never the accent)
+            .buttonStyle(.glass).tint(nil)   // neutral glass (no tint: never the accent)
         }
     }
 

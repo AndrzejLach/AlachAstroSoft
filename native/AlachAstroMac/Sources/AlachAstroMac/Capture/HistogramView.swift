@@ -13,14 +13,14 @@ struct HistogramView: View {
                 Text("Histogram").font(.caption.weight(.semibold))
                 Spacer()
                 Text(String(format: "peak %.0f %%", peakPct)).font(.caption.monospacedDigit())
-                    .foregroundStyle(peakPct > 85 ? Theme.run : peakPct >= 50 && peakPct <= 70 ? Theme.astro : .secondary)
+                    .foregroundStyle(peakPct > 85 ? Theme.run : peakPct >= 50 && peakPct <= 70 ? Theme.ink : .secondary)
                 if saturatedPct > 0.001 {
                     Text(String(format: "· %.2f %% clipped", saturatedPct)).font(.caption.monospacedDigit()).foregroundStyle(Theme.run)
                 }
             }
             Canvas { ctx, size in
                 let band = CGRect(x: size.width * 0.5, y: 0, width: size.width * 0.2, height: size.height)
-                ctx.fill(Path(band), with: .color(Theme.astro.opacity(0.10)))
+                ctx.fill(Path(band), with: .color(Theme.ink.opacity(0.07)))
                 let colours: [Color] = hist.count == 3 ? [.red, .green, Color(hex: 0x4F8BFF)] : [Theme.ink]
                 let top = log(Double((hist.flatMap { $0.dropFirst(2) }.max() ?? 1) + 1))
                 for (k, h) in hist.enumerated() {

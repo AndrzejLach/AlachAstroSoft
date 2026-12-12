@@ -242,8 +242,7 @@ struct NightView: View {
                     Button(role: .cancel) { store.cancel() } label: { Label("Cancel", systemImage: "stop.fill") }
                 } else {
                     Button { Task { await store.run() } } label: { Label("Process night", systemImage: "play.fill") }
-                        .labelStyle(.titleAndIcon)
-                        .buttonStyle(.glassProminent).tint(Theme.astro)
+                        .labelStyle(.titleAndIcon)   // plain: the card's button is the one accent (ux-audit-2)
                         .disabled(store.groups.isEmpty)
                         .keyboardShortcut(.return, modifiers: .command)
                         .help("Run the whole night as described (⌘↩)")
@@ -266,7 +265,7 @@ struct NightView: View {
 
     private var dropZone: some View {
         VStack(spacing: 16) {
-            Image(systemName: "moon.stars").font(.system(size: 44)).foregroundStyle(Theme.astro)
+            Image(systemName: "moon.stars").font(.system(size: 44)).foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text("Drop a night's folder here").font(Theme.brand(24, .semibold))
             Text("Captures (SER / AVI) or stacks (TIFF / PNG). AlachAstroSoft finds what is there, says what it will do, and runs the whole night with one click.")
@@ -310,7 +309,7 @@ struct NightView: View {
                 } else {
                     ForEach(store.groups) { g in
                         HStack(spacing: 10) {
-                            Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(Theme.astro).accessibilityHidden(true)
+                            Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(.secondary).accessibilityHidden(true)
                             Text("\(g.planet) · \(g.frames) stacks over \(String(format: "%.0f", g.spanMin)) min · \(g.size) px")
                             Spacer()
                             Text(g.folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -467,7 +466,7 @@ struct NightView: View {
                         ForEach(store.log) { l in
                             Text(l.text)
                                 .font(.callout.monospaced())
-                                .foregroundStyle(l.kind == "error" ? Theme.err : l.kind == "group-done" ? Theme.astro : l.kind == "note" ? .secondary : .primary)
+                                .foregroundStyle(l.kind == "error" ? Theme.err : l.kind == "group-done" ? Theme.ink : l.kind == "note" ? .secondary : .primary)
                                 .textSelection(.enabled)
                         }
                     }

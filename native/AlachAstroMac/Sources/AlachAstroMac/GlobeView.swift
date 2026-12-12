@@ -335,7 +335,7 @@ struct GlobeZoomControls: View {
                 }
                 .help("Zoom \(model.zoom.formatted(.number.precision(.fractionLength(1))))×. Click for the whole planet (⌘0)")
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.glass).tint(nil)
         }
     }
 }

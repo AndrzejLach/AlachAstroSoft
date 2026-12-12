@@ -21,7 +21,7 @@ struct PsfPreview: View {
                          + (i.snr > 0 ? String(format: " · S/N %.0f", i.snr) : ""))
                         .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     if i.perChannel { Text("one PSF per colour channel").font(.caption).foregroundStyle(.secondary) }
-                    if !i.note.isEmpty { Text(i.note).font(.caption).foregroundStyle(.orange) }
+                    if !i.note.isEmpty { Text(i.note).font(.caption).foregroundStyle(Theme.run) }
                 }
                 Spacer(minLength: 0)
             }

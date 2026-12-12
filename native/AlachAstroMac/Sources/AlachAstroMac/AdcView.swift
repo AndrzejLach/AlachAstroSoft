@@ -239,7 +239,7 @@ struct AdcPanel: View {
                 if let t = a?.text {
                     Label(t, systemImage: icon(a?.phase))
                         .font(.callout)
-                        .foregroundStyle(a?.phase == "done" ? Theme.astro : a?.phase == "no-planet" ? Theme.run : .primary)
+                        .foregroundStyle(a?.phase == "done" ? Theme.ink : a?.phase == "no-planet" ? Theme.run : .primary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 AdcButtons()
@@ -294,7 +294,7 @@ struct AdcButtons: View {
                     .buttonStyle(a?.rotate == "ccw" ? AnyPrimitiveButtonStyle(.glassProminent) : AnyPrimitiveButtonStyle(.glass))
                     .help("You turned the ADC body counter-clockwise (seen from behind the camera)")
             }
-            Button("Start over") { Task { await adc.reset() } }.buttonStyle(.glass)
+            Button("Start over") { Task { await adc.reset() } }.buttonStyle(.glass).tint(nil)
         }
         .controlSize(.small)
     }
@@ -323,7 +323,7 @@ struct AdcSection: View {
             if adc.isOpen {
                 if let s = adc.state?.suggestedLever {
                     Text(String(format: "Your lever for this altitude: about %.1f (%@)", s.lever, s.from))
-                        .font(.caption).foregroundStyle(Theme.astro)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 LabeledContent("Lever") {
                     HStack {

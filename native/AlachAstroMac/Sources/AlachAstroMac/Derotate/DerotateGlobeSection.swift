@@ -55,7 +55,7 @@ struct GlobeSection: View {
             Button { Task { await store.exportGlobe() } } label: {
                 Label("Export turn animation", systemImage: "film").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.glass).tint(nil)
             .disabled(store.running || store.globeFormats.isEmpty)
             .help("Starts from the view on the stage (turn it with the Globe view), saved beside the map")
             if !store.globeFiles.isEmpty {

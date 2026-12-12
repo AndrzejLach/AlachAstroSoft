@@ -196,7 +196,7 @@ struct CoverageBar: View {
                 var j = i
                 while j < bits.count && bits[j] { j += 1 }
                 ctx.fill(Path(CGRect(x: CGFloat(i) * w, y: 0, width: CGFloat(j - i) * w, height: size.height)),
-                         with: .color(Theme.astro))
+                         with: .color(Theme.ink.opacity(0.7)))
                 i = j
             }
         }
@@ -256,7 +256,7 @@ struct CombineSheet: View {
                     TableColumn("Night") { n in
                         HStack(spacing: 4) {
                             Text(n.date).monospacedDigit()
-                            if n.suggested { Image(systemName: "star.fill").font(.caption2).foregroundStyle(Theme.astro).help("Suggested") }
+                            if n.suggested { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.secondary).help("Suggested") }
                         }
                     }
                     .width(110)
@@ -343,7 +343,7 @@ struct PhotoLinkSection: View {
             HStack {
                 if let e = error { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.err).font(.caption) }
                 Spacer()
-                if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(Theme.astro).font(.callout) }
+                if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(.secondary).font(.callout) }
                 Button("Save link") { Task { await save() } }
             }
         } header: {

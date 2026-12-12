@@ -40,13 +40,13 @@ struct JobProgressView: View {
         HStack(spacing: 12) {
             if job.finished == nil {
                 if let f = job.fraction {
-                    ProgressView(value: f).frame(width: 140).tint(Theme.astro)
+                    ProgressView(value: f).frame(width: 140)
                 } else {
                     ProgressView().controlSize(.small)
                 }
             } else {
                 Image(systemName: job.finished == "done" ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                    .foregroundStyle(job.finished == "done" ? Theme.astro : job.finished == "cancelled" ? Color.secondary : Theme.err)
+                    .foregroundStyle(job.finished == "done" ? Theme.ink : job.finished == "cancelled" ? Color.secondary : Theme.err)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(job.title).font(Theme.brand(13, .semibold))
@@ -59,7 +59,7 @@ struct JobProgressView: View {
             if job.finished == nil {
                 Button("Cancel", systemImage: "xmark", action: cancel)
                     .labelStyle(.iconOnly)
-                    .buttonStyle(.glass)
+                    .buttonStyle(.glass).tint(nil)
                     .help("Cancel")
             }
         }

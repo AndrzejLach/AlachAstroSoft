@@ -127,7 +127,7 @@ struct EphemerisView: View {
                 Section("Observer") {
                     TextField("Site", text: $store.site, prompt: Text("geo"))
                         .help("lat,lon[,elevation_m] (east longitude +), or 'geo' for geocentre")
-                    Toggle("Moons", isOn: $store.moons).tint(Theme.astro)
+                    Toggle("Moons", isOn: $store.moons)
                 }
                 Section {
                     Button { Task { await store.compute() } } label: {

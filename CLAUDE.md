@@ -767,3 +767,12 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   are Simple by default (`advanced.<tab>` in UserDefaults). Process Simple = Auto + five macro sliders applied by
   the service to Auto's recipe (identity at the defaults). Every service job registers with `JobCenter` (toolbar
   activity, Dock badge, notification after 20 s in the background; none in automated runs).
+- 2026-12-12: Colour (owner: "red color is overused and is very distracting"; docs/design/ux-audit-2.md). The accent in
+  use is Mars rust (#FF7A59 / #B83E1E); the Arctic 2026-12-06 entry above is the older one. The accent is now only for
+  a view's primary action (`alachTint()` on a prominent button), the current selection (current step, selected
+  camera/setup, keep band, reference window) and drop targets; focus stays `Theme.sel` teal. Ordinary controls are
+  neutral graphite `Theme.control` (#8C979F / #5F6A72): `installAccent()` swaps that into controlAccentColor and each
+  tab root has `.controlTint()`; plain `.glass` buttons get `.tint(nil)` (clear glass). Warnings: calmer amber
+  `Theme.run` #E2B65C / #8A5A00; red `Theme.err` only for errors and destructive actions (Record is no longer red; the
+  recording HUD keeps its pulsing red dot). Status "good/done" is ink, data marks in app charts are ink. Image outputs
+  (maps, chart, coverage strip) keep the rust accent.

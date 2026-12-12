@@ -133,7 +133,7 @@ struct StepSection: View {
         } header: {
             HStack {
                 Toggle(step.title, isOn: Binding(get: { on }, set: { store.setEnabled(step.key, $0) }))
-                    .toggleStyle(.switch).controlSize(.mini).tint(Theme.astro)
+                    .toggleStyle(.switch).controlSize(.mini)
                     .font(Theme.brand(13, .semibold))
                 Spacer()
                 Toggle("Auto", isOn: Binding(get: { store.recipe[step.key]?["auto"]?.bool ?? false },

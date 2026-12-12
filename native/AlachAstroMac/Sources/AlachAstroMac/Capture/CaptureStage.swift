@@ -92,7 +92,7 @@ struct RecordingHUD: View {
             if let p = r.progress { ProgressView(value: p).frame(width: 140) }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
-        .glassEffect(.regular.tint(.red.opacity(0.15)), in: .capsule)
+        .glassEffect(.regular, in: .capsule)
     }
 }
 

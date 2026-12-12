@@ -15,7 +15,7 @@ struct ConvergenceChart: View {
             Chart {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, p in
                     PointMark(x: .value("s", p.t - t0), y: .value("Offset %", p.m * 100))
-                        .symbolSize(10).foregroundStyle(Theme.astro.opacity(0.7))
+                        .symbolSize(10).foregroundStyle(Theme.ink.opacity(0.7))
                 }
                 ForEach(marks.filter { $0 >= t0 }, id: \.self) { m in
                     RuleMark(x: .value("turn", m - t0)).foregroundStyle(Theme.run.opacity(0.6))

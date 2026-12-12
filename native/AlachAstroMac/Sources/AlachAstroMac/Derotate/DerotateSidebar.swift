@@ -19,7 +19,7 @@ struct DerotateSidebar: View {
                 Button { app.select(.maps) } label: {
                     Label("Maps and globe…", systemImage: AppTab.maps.symbol).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.glass).tint(nil)
                 .help("Explore → Maps: a map of the whole night from the stacks in use, polar views, the 3D globe")
             }
         }
@@ -47,7 +47,6 @@ struct DerotateReferenceSection: View {
                     if !editing { store.referenceReleased() }
                 }
                 .labelsHidden()
-                .tint(Theme.astro)
                 .disabled(store.frames.isEmpty)
                 HStack {
                     Text(store.frames.first?.time ?? "first frame")
@@ -96,7 +95,7 @@ struct DerotateReferenceSection: View {
                 Button("Save image") { Task { await store.run("save") } }.buttonStyle(.glassProminent).alachTint()
                 if advanced { Button("Save series") { Task { await store.run("series") } } }
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.glass).tint(nil)
             .disabled(store.frames.isEmpty || store.running)
             Text(store.status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
         }
@@ -117,7 +116,7 @@ struct DerotateRollingSection: View {
             Button { Task { await store.run("rolling") } } label: {
                 Label("Save rolling", systemImage: "film.stack").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.glass).tint(nil)
             .disabled(store.frames.isEmpty || store.running)
             .help("Derotate every batch of consecutive selected frames, for an animation")
             Text("Derotated images only, no processing: raw stacks → rolling-N\(store.batchSize)\(store.batchStep > 1 ? "-s\(store.batchStep)" : "")/raw, _conv stacks → …/conv. Process one folder, then make the animation in the Process tab.")

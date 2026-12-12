@@ -31,7 +31,7 @@ struct RecommendationCard: View {
                 Button("Derotate now") { Task { await store.derotateRecommended() } }
                     .buttonStyle(.glassProminent).tint(Theme.astro)
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.glass).tint(nil)
             .disabled(store.analysis?.card == nil || store.frames.isEmpty || store.running)
             Picker("Rate result", selection: Binding(get: { store.rating }, set: { n in store.rating = n; if n > 0 { Task { await store.rate(n) } } })) {
                 Text("Rate result…").tag(0)

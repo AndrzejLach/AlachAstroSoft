@@ -144,7 +144,7 @@ struct AlachAstroMacApp: App {
 struct TabHost: View {
     let tab: AppTab
     let app: AppModel
-    var body: some View { TabRoot(tab: tab).environment(app).alachTint().frame(minWidth: 900, minHeight: 600) }
+    var body: some View { TabRoot(tab: tab).environment(app).controlTint().frame(minWidth: 900, minHeight: 600) }
 }
 
 /// The app window. For screenshots it can draw as active (key) while another app is in front, so

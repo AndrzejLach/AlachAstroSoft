@@ -42,13 +42,13 @@ struct MapSection: View {
             Button { Task { await store.makeMap() } } label: {
                 Label("Make map", systemImage: "globe.americas").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.glass).tint(nil)
             .disabled(store.frames.isEmpty || store.running || store.mapProj.isEmpty)
             .help("Every stack in use (the Derotate step's selection) into <folder>/maps: 16-bit TIFF + PNG per projection, a coverage strip and a log")
             Button { store.showCombine = true } label: {
                 Label("Combine nights…", systemImage: "square.stack.3d.down.right").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.glass).tint(nil)
             .disabled(store.running)
             .help("One map from several nights: finds your nights, suggests the shortest run that sees every longitude, builds a session folder of links and maps it")
             if store.uvirRoot != nil {

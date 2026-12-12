@@ -83,7 +83,7 @@ struct WelcomeSheet: View {
                               @ViewBuilder button: () -> B) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: done ? "checkmark.circle.fill" : icon)
-                .font(.title2).foregroundStyle(done ? Theme.astro : .secondary).frame(width: 28)
+                .font(.title2).foregroundStyle(done ? Theme.ink : .secondary).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
                 Text(detail).lineLimit(1).truncationMode(.middle)

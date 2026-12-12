@@ -16,7 +16,12 @@ enum Theme {
     static let sel = color(.init(dark: 0x3EE0D0, light: 0x008C8C))
     static let astro = color(astroPair)   // "Mars rust" (2026-12-06; was Arctic, before that teal)
     static let onAstro = color(.init(dark: 0x3D1206, light: 0xFFFFFF))
-    static let run = color(.init(dark: 0xFFA62B, light: 0xA35F00))   // "needs a look": review, unsaved, warnings (light >= 4.5:1)
+    /// "Needs a look": review, unsaved, warnings. A calm amber (ux-audit-2), well apart from the
+    /// accent's rust and from the error red; light >= 4.5:1 on the panel.
+    static let run = color(.init(dark: 0xE2B65C, light: 0x8A5A00))
+    /// Ordinary controls (switches, checkboxes, sliders, segments, progress, toolbar toggles):
+    /// neutral graphite, so the accent is left for the primary action, the selection and focus.
+    static let control = color(controlPair)
     /// Errors and failures: red, never the accent's orange (rust vs amber were 1.31:1 apart).
     static let err = color(.init(dark: 0xFF6B6B, light: 0xC62828))
     /// The photo's own black and the label ink used on it (same in both themes).
@@ -24,7 +29,7 @@ enum Theme {
     static let skyInk = Color(hex: 0xC9D1E6)
     /// On the black image plate the dark-theme accents read best in both appearances.
     static let astroOnPlate = Color(hex: 0xFF7A59)
-    static let runOnPlate = Color(hex: 0xFFA62B)
+    static let runOnPlate = Color(hex: 0xE2B65C)
 
     static func color(_ p: Pair) -> Color {
         Color(nsColor: NSColor(name: nil) { app in
@@ -34,11 +39,14 @@ enum Theme {
     }
 
     static let astroPair = Pair(dark: 0xFF7A59, light: 0xB83E1E)
+    static let controlPair = Pair(dark: 0x8C979F, light: 0x5F6A72)
 
-    /// The app's accent for AppKit-drawn controls (switches, checkboxes, segmented controls,
-    /// prominent buttons): they read `NSColor.controlAccentColor`, which SwiftUI's `.tint` does not
-    /// reach and which an app sets with an asset-catalog AccentColor (needs Xcode's actool, not
-    /// available to the build). So the class getter is exchanged for one returning Theme.astro.
+    /// The colour of AppKit-drawn controls (switches, checkboxes, segmented controls, sliders):
+    /// they read `NSColor.controlAccentColor`, which SwiftUI's `.tint` does not reach and which an
+    /// app sets with an asset-catalog AccentColor (needs Xcode's actool, not available to the
+    /// build). So the class getter is exchanged for one returning Theme.control: neutral graphite,
+    /// not the accent (ux-audit-2: the rust accent on every control was "very distracting"), and
+    /// not the system blue the first audit removed.
     static func installAccent() {
         guard let a = class_getClassMethod(NSColor.self, #selector(getter: NSColor.controlAccentColor)),
               let b = class_getClassMethod(NSColor.self, #selector(getter: NSColor.derotAccent)) else { return }
@@ -71,10 +79,13 @@ enum Theme {
     }
 }
 
-/// The app's accent on toolbar toggles and prominent buttons: without it SwiftUI draws them in
-/// system blue (the controlAccentColor swap does not reach toolbar items).
+/// The accent, for the one primary action of a view (prominent buttons) only. Everything else
+/// takes `controlTint()`, set at each tab's root.
 extension View {
     func alachTint() -> some View { tint(Theme.astro) }
+    /// Neutral tint for ordinary controls and toolbar toggles: without a tint SwiftUI draws
+    /// toolbar items in system blue (the controlAccentColor swap does not reach them).
+    func controlTint() -> some View { tint(Theme.control) }
 }
 
 extension NSColor {
@@ -89,10 +100,10 @@ extension Color {
 }
 
 extension NSColor {
-    /// Theme.astro as an NSColor (dynamic: dark / light); swapped in for controlAccentColor.
+    /// Theme.control as an NSColor (dynamic: dark / light); swapped in for controlAccentColor.
     @objc class var derotAccent: NSColor {
         NSColor(name: "derotAccent") { app in
-            NSColor(hex: app.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? Theme.astroPair.dark : Theme.astroPair.light)
+            NSColor(hex: app.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? Theme.controlPair.dark : Theme.controlPair.light)
         }
     }
 }

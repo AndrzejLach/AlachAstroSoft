@@ -39,10 +39,10 @@ struct CollimateStage: View {
                             .buttonStyle(.glassProminent).alachTint()
                             .help("Read the camera directly (close ASICap first)")
                         Button("Live window…") { Task { await store.chooseWindow() } }
-                            .buttonStyle(.glass)
+                            .buttonStyle(.glass).tint(nil)
                         Button("Watch folder…") { if let d = chooseFolder(prompt: "Watch") { Task { await store.openFolder(d) } } }
-                            .buttonStyle(.glass)
-                        Button("Simulator") { Task { await store.openSimulator() } }.buttonStyle(.glass)
+                            .buttonStyle(.glass).tint(nil)
+                        Button("Simulator") { Task { await store.openSimulator() } }.buttonStyle(.glass).tint(nil)
                     }
                 }
             }
@@ -68,7 +68,7 @@ struct CollimateStage: View {
                 if let n = store.notice {
                     Label(n, systemImage: "scope").font(.callout).lineLimit(2)
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .glassEffect(.regular.tint(Theme.astro.opacity(0.25)), in: .capsule)
+                        .glassEffect(.regular, in: .capsule)
                         .onTapGesture { store.notice = nil }
                         .task(id: n) { try? await Task.sleep(for: .seconds(8)); if store.notice == n { store.notice = nil } }
                 }

@@ -59,11 +59,9 @@ struct CaptureView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 if store.isRecording {
                     Button { store.stopRecording() } label: { Label("Stop recording", systemImage: "stop.fill") }
-                        .tint(.red)
                         .help("Stop and finish the SER file now")
                 } else {
                     Button { Task { await store.record() } } label: { Label("Record", systemImage: "record.circle") }
-                        .tint(.red)
                         .help("Record every frame to a SER file in \(store.root)/\(store.target)")
                         .disabled(store.selectedID == nil || store.opening)
                 }

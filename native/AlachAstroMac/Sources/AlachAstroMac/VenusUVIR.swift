@@ -386,11 +386,11 @@ struct ColourSection: View {
                 Button { Task { await store.openTable(for: derot.folder) } } label: {
                     Label("Filters…", systemImage: "camera.filters").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.glass).tint(nil)
             } else {
                 LabeledContent("IR in green") {
                     HStack {
-                        SteppedSlider(value: $s.gIR, range: 0...1, step: 0.05).frame(width: 120).tint(Theme.astro)
+                        SteppedSlider(value: $s.gIR, range: 0...1, step: 0.05).frame(width: 120)
                         Text("\(Int((s.gIR * 100).rounded())) %").font(.body.monospacedDigit()).frame(width: 40, alignment: .trailing)
                     }
                 }
@@ -406,7 +406,7 @@ struct ColourSection: View {
                 Button { Task { await run() } } label: {
                     Label("Make colour image", systemImage: "paintpalette").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.glass).tint(nil)
                 .disabled(store.running || derot.running)
                 .help("Derotate UV and IR to the same moment and frame (kept in compose/UV and compose/IR), then mix them into compose/")
                 HStack {

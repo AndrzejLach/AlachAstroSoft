@@ -29,7 +29,7 @@ struct WindowPickerSheet: View {
                     .font(.callout).foregroundStyle(.secondary)
                 List(store.windows.filter { !$0.isSimulator }, selection: $pick) { w in
                     HStack {
-                        Image(systemName: w.preferred ? "camera.aperture" : "macwindow").foregroundStyle(w.preferred ? Theme.astro : .secondary)
+                        Image(systemName: w.preferred ? "camera.aperture" : "macwindow").foregroundStyle(w.preferred ? Theme.ink : .secondary)
                         VStack(alignment: .leading) {
                             Text(w.app).font(.callout.weight(.medium))
                             if !w.title.isEmpty { Text(w.title).font(.caption).foregroundStyle(.secondary).lineLimit(1) }

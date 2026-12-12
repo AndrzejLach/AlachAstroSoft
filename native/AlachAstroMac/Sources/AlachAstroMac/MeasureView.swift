@@ -202,7 +202,7 @@ struct FrameRowView: View {
         case "review": Theme.run
         case "unmeasured": .secondary
         case "manual": Theme.ink
-        default: Theme.astro
+        default: .secondary
         }
     }
 }
@@ -342,7 +342,6 @@ struct MeasureInspector: View {
                         Toggle("Mirrored (E-W)", isOn: Binding(
                             get: { store.outline?.mirrored ?? false },
                             set: { v in store.edit { $0.mirrored = v } }))
-                            .tint(Theme.astro)
                         Button("Reset outline", systemImage: "arrow.counterclockwise") { store.resetOutline() }
                             .disabled(store.outline == store.fitted)
                             .help("Back to the measurement this frame had when you opened it")
@@ -353,7 +352,7 @@ struct MeasureInspector: View {
                         Label(store.busy ? "Fitting…" : "Auto-fit this frame", systemImage: "scope")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.glass).tint(nil)
                     .disabled(store.busy)
                     Button { Task { await store.acceptAndNext() } } label: {
                         Label(store.reviewCount > 0 ? "Accept & next to review" : "Accept & next", systemImage: "checkmark")
@@ -451,7 +450,6 @@ struct OutlineSlider: View {
                     .help(fitted.map { "Reset to \(String(format: "%.\(decimals)f", $0))" } ?? "Reset")
             }
             Slider(value: value, in: range.lowerBound...max(range.upperBound, range.lowerBound + step))
-                .tint(Theme.astro)
         }
     }
 }

@@ -76,7 +76,7 @@ struct ValueSlider: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.12))
                     .frame(width: w, height: 4).offset(x: knob / 2)
-                Capsule().fill(enabled ? Theme.astro : Color.secondary)
+                Capsule().fill(enabled ? Theme.control : Color.secondary.opacity(0.6))
                     .frame(width: max(b - a, 0), height: 4).offset(x: a)
                 if let m = mark {
                     Capsule().fill(Color.primary.opacity(0.45))

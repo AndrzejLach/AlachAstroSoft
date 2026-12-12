@@ -11,7 +11,7 @@ struct AnimationPanel: View {
             Section {
                 LabeledContent("Processed images") {
                     Text("\(store.animFrames)").monospacedDigit()
-                        .foregroundStyle(store.animFrames < 2 ? .orange : .primary)
+                        .foregroundStyle(store.animFrames < 2 ? Theme.run : .primary)
                 }
                 if store.animFrames < 2 {
                     Text("Process the folder first (Apply to folder): animations are made from processed images only.")

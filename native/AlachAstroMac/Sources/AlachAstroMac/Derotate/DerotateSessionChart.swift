@@ -26,7 +26,7 @@ struct SessionChartView: View {
                 if let ref = store.refMinutes {
                     let half = store.windowMin / 2
                     RectangleMark(xStart: .value("from", ref - half), xEnd: .value("to", ref + half), yStart: .value("lo", 0), yEnd: .value("hi", 105))
-                        .foregroundStyle(Theme.astro.opacity(0.12))
+                        .foregroundStyle(Theme.astro.opacity(0.08))
                     RuleMark(x: .value("Reference", ref))
                         .foregroundStyle(Theme.astro)
                         .lineStyle(StrokeStyle(lineWidth: 1.5))
@@ -48,7 +48,7 @@ struct SessionChartView: View {
                     PointMark(x: .value("min", p.min), y: .value("Score", p.score))
                         .symbol(p.in ? .circle : .circle)
                         .symbolSize(p.in ? 60 : 40)
-                        .foregroundStyle(p.in ? Theme.astro : Color.secondary.opacity(0.5))
+                        .foregroundStyle(p.in ? Theme.ink : Color.secondary.opacity(0.5))
                         .opacity(p.measured ? 1 : 0.4)
                 }
             }

@@ -266,7 +266,7 @@ struct CaptureRow: View {
                 Text(c.name).lineLimit(1).font(.callout.weight(.medium))
                 Spacer()
                 Image(systemName: c.stack != nil ? "checkmark.circle.fill" : c.graded ? "chart.line.downtrend.xyaxis" : "circle.dashed")
-                    .foregroundStyle(c.stack != nil ? Theme.astro : .secondary)
+                    .foregroundStyle(c.stack != nil ? Theme.ink : .secondary)
                     .help(c.stack != nil ? "Stacked" : c.graded ? "Analysed" : "Not analysed yet")
             }
             HStack(spacing: 8) {
@@ -322,11 +322,11 @@ struct QualityCurve: View {
             Chart {
                 ForEach(Array(curve.enumerated()), id: \.offset) { i, v in
                     AreaMark(x: .value("Frames %", 100.0 * Double(i) / Double(max(curve.count - 1, 1))), y: .value("Quality", v))
-                        .foregroundStyle(Theme.astro.opacity(0.18))
+                        .foregroundStyle(Theme.astro.opacity(0.1))
                     LineMark(x: .value("Frames %", 100.0 * Double(i) / Double(max(curve.count - 1, 1))), y: .value("Quality", v))
                         .foregroundStyle(Theme.astro)
                 }
-                RuleMark(x: .value("Keep", keepPct)).foregroundStyle(.orange).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                RuleMark(x: .value("Keep", keepPct)).foregroundStyle(Theme.astro).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
             }
             .chartXAxisLabel("frames, best first (%)")
             .chartYScale(domain: 0...100)
