@@ -58,6 +58,16 @@ final class EphemerisStore {
     var plannerError: String?
     var loadedNightKey = ""
     var momentTask: Task<Void, Never>?
+    // the disc at the moment (E2): simulated with no image, cached by the service
+    var orientation = UserDefaults.standard.string(forKey: "ephemeris.orientation") ?? "axis" {
+        didSet { UserDefaults.standard.set(orientation, forKey: "ephemeris.orientation"); scheduleMoment() }
+    }
+    var disc: SimMomentReply?
+    var discImage: NSImage?
+    var discError: String?
+    var discBusy = false
+    @ObservationIgnored var discKey = ""
+    @ObservationIgnored var sessionRoot: () -> String? = { nil }
 
     init(service: DerotService) { self.service = service }
 
@@ -170,6 +180,15 @@ struct EphemerisView: View {
                         .hint("Export the shown table as CSV")
                 }
             } else {
+                ToolbarItem(placement: .primaryAction) {
+                    Picker("Orientation", selection: $store.orientation) {
+                        Text("Axis up").tag("axis")
+                        Text("Sky").tag("sky")
+                        Text("Camera").tag("camera")
+                    }
+                    .pickerStyle(.segmented)
+                    .hint("Disc orientation. Axis up: the planet's north up, as maps. Sky: north up, east left. Camera: as the open session's measured images")
+                }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button { store.moveCursor(minutes: -15) } label: { Label("Earlier", systemImage: "backward") }
                         .keyboardShortcut(.leftArrow, modifiers: .command)

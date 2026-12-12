@@ -8,6 +8,9 @@ POST /api/simulate        {image, ...SimOptions}   -> image + simulation PNGs (s
 POST /api/simulate/save   {image, ...SimOptions, compare?, out_dir?, outlines_on?, layers?}
                           -> the CLI's files (at the image's size)
 POST /api/simulate/fit-offset {image, ...SimOptions} -> {offset, score, score_at_zero, flat}
+POST /api/simulate/moment {planet, time, size?, orientation? (axis|sky|camera), session?, ...}
+                          -> the planet at a moment with no image (Ephemeris, Simulation "Moment"):
+                          sim PNG (cached like the rest), outlines, facts, the maps it could take
 job  simulate             {paths | folder, source?, compare?, out_dir?, options?}  (like the CLI)
 
 Renders go to Application Support/AlachAstroSoft/cache/simulate/, never beside the image, so opening
@@ -33,7 +36,7 @@ CACHE_LIMIT_BYTES = 500 * 1024 * 1024
 # body keys that are not SimOptions
 _NOT_OPTIONS = {
     "image", "compare", "out_dir", "options", "paths", "folder", "source", "outlines_on",
-    "layers",
+    "layers", "planet", "time", "size", "orientation", "session",
 }  # fmt: skip
 
 
@@ -174,6 +177,127 @@ def simulate_one(body: dict[str, Any]) -> dict[str, Any]:
     _write_atomic(meta_path, json.dumps(out).encode())
     _prune(folder, key)
     return {**out, "cached": False}
+
+
+def _map_entries(cands: list[Any]) -> list[dict[str, Any]]:
+    from derot.core.maps.ringmap import has_rings
+
+    return [
+        {
+            "path": str(c.path),
+            "kind": c.kind,
+            "gap_days": c.gap_days,
+            "system": c.system,
+            "processed": str(c.processed) if c.processed else None,
+            "ring_map": has_rings(c.path),
+        }
+        for c in cands
+    ]
+
+
+def simulate_moment_api(body: dict[str, Any]) -> dict[str, Any]:
+    """The planet at a moment (no image): the Ephemeris disc and the Simulation tab's Moment."""
+    import cv2
+    import numpy as np
+    from astropy.time import Time
+
+    from derot.core.maps.ringmap import has_rings
+    from derot.core.simulate.moment import (
+        MomentSpec,
+        camera_measurement,
+        moment_candidates,
+        moment_measurement,
+        moment_texture,
+        simulate_moment,
+    )
+    from derot.core.simulate.sheet import _json_safe, display_levels, to8
+
+    try:
+        planet = Planet.parse(str(body.get("planet") or ""))
+        time_ = Time(str(body.get("time") or ""), scale="utc")
+        size = int(body.get("size") or 600)
+    except (ValueError, TypeError) as exc:
+        raise ApiError(400, f"planet, time (ISO UTC), size: {exc}") from exc
+    orientation = str(body.get("orientation") or "axis")
+    session = Path(str(body["session"])) if body.get("session") else None
+    if session is not None and not session.is_dir():
+        session = None
+    opts = _options(body)
+    try:
+        like = camera_measurement(planet, session) if orientation == "camera" and session else None
+        spec = MomentSpec(planet, time_, size, orientation, like)
+        meas = moment_measurement(spec)
+        choice = moment_texture(meas, opts, session)
+    except ValueError as exc:
+        raise ApiError(409 if orientation == "camera" else 400, str(exc)) from exc
+    except Exception as exc:  # outside the kernels' span
+        raise ApiError(400, str(exc)) from exc
+    from derot import __version__
+
+    tex: list[Any] = []
+    if choice.path is not None:
+        stem = choice.path.name.removesuffix(".tif")
+        tex = [_stamp(f) for f in sorted(choice.path.parent.glob(stem + "*"))]
+    blob = json.dumps(
+        [CACHE_VERSION, __version__, "moment", meas.to_json(), tex, asdict(opts)],
+        sort_keys=True,
+        default=str,
+    )
+    key = "m" + hashlib.sha256(blob.encode()).hexdigest()[:31]
+    cands = moment_candidates(meas, session)
+    extra = {
+        "maps": _map_entries(cands),
+        "auto": {
+            "path": str(choice.path) if choice.path else None,
+            "kind": choice.kind,
+            "reason": choice.reason,
+        },
+        "ring_map": bool(choice.path is not None and has_rings(choice.path)),
+        "refmaps": refmaps_list(planet.value)["maps"],
+    }
+    folder = cache_dir()
+    meta_path = folder / f"{key}.json"
+    if meta_path.exists():
+        try:
+            out: dict[str, Any] = json.loads(meta_path.read_text())
+            if Path(out["sim_png"]).exists():
+                now = time.time()
+                for f in (meta_path, Path(out["sim_png"])):
+                    os.utime(f, (now, now))
+                return {**out, **_json_safe(extra), "cached": True}
+        except (OSError, ValueError, KeyError):
+            pass
+    try:
+        _m, _c, res = simulate_moment(spec, opts, session)
+    except ValueError as exc:
+        raise ApiError(409, str(exc)) from exc
+    folder.mkdir(parents=True, exist_ok=True)
+    sim = np.asarray(res.image)
+    hi = display_levels(sim)[1]  # black stays the sky's 0
+    ok, buf = cv2.imencode(".png", to8(sim, 0.0, max(hi, 1e-6))[..., ::-1])
+    if not ok:
+        raise ApiError(500, "could not encode the PNG")
+    png = folder / f"{key}_sim.png"
+    _write_atomic(png, buf.tobytes())
+    out = _json_safe(
+        {
+            "cache_key": key,
+            "planet": planet.value,
+            "time": str(meas.time.utc.isot),
+            "orientation": orientation,
+            "sim_png": str(png),
+            "width": size,
+            "height": size,
+            "outlines": res.outlines,
+            "facts": res.facts,
+            "warnings": res.facts.get("warnings", []),
+            "measurement": meas.to_json(),
+            "options": asdict(opts),
+        }
+    )
+    _write_atomic(meta_path, json.dumps(out).encode())
+    _prune(folder, key)
+    return {**out, **_json_safe(extra), "cached": False}
 
 
 def sources(q: dict[str, str]) -> dict[str, Any]:
@@ -446,4 +570,6 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return save(body)
     if method == "POST" and path == "/api/simulate/fit-offset":
         return fit_offset(body)
+    if method == "POST" and path == "/api/simulate/moment":
+        return simulate_moment_api(body)
     return None

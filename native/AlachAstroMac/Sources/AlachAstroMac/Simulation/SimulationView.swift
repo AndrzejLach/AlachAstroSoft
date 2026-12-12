@@ -14,13 +14,17 @@ struct SimulationView: View {
             .sidebarColumn()
         } detail: {
             SimStage()
-                .viewBar(.simulation)
+                .viewBar(.simulation) { prev in
+                    // Undo a hand-off from Ephemeris: back to the image shown before
+                    Task { await store.openFolder(URL(fileURLWithPath: prev).deletingLastPathComponent().path, select: prev) }
+                }
                 .inspector(isPresented: $showInspector) {
                     SimInspector().inspectorColumn()
                 }
         }
         .sheet(isPresented: Binding(get: { store.showSaveSheet }, set: { store.showSaveSheet = $0 })) { SavePicturesSheet() }
-        .navigationTitle(store.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Simulation")
+        .navigationTitle(store.moment.map { "\($0.planet.capitalized) at a moment" }
+                         ?? store.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Simulation")
         .navigationSubtitle(store.sources?.time.map { String($0.prefix(19)).replacingOccurrences(of: "T", with: " ") + " UT" } ?? "")
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -37,15 +41,16 @@ struct SimulationView: View {
                     Label("Overlay", systemImage: "circle.dashed.rectangle").tag("overlay")
                 }
                 .pickerStyle(.segmented)
-                .hint("Side by side · Blink (hold Space for the simulation) · Swipe (drag the divider, ← →) · Overlay (outlines on the image)")
-                if store.mode == "side" {
+                .disabled(store.moment != nil)
+                .hint(store.moment != nil ? "A moment has no image to compare with: open a measured image to compare" : "Side by side · Blink (hold Space for the simulation) · Swipe (drag the divider, ← →) · Overlay (outlines on the image)")
+                if store.mode == "side" && store.moment == nil {
                     Button { store.swapped.toggle() } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }
                         .hint("Put the simulation on the left")
                 }
                 Toggle(isOn: $store.showOutlines) { Label("Outlines", systemImage: "circle.dashed") }
                     .hint("Draw the simulated limb, terminator, grid, longitude 0, rings and moons (Options → Compare: which pictures and lines)")
                 Button { store.showSaveSheet = true } label: { Label("Save pictures…", systemImage: "square.and.arrow.down") }
-                    .disabled(store.shown == nil || store.saving)
+                    .disabled(store.shown == nil || store.saving || store.moment != nil)
                     .hint("Write the simulation and the comparison pictures into the folder's simulated/ (like derot simulate)")
             }
             ToolbarSpacer(.fixed)

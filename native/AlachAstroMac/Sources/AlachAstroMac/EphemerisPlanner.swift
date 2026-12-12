@@ -166,6 +166,40 @@ extension EphemerisStore {
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
             await self?.loadMoment()
+            guard !Task.isCancelled else { return }
+            await self?.loadDisc()
+        }
+    }
+
+    /// The planet at the cursor, as Simulation gets it from "Open in Simulation".
+    var simMoment: SimMoment { SimMoment(planet: planet, time: PlannerTime.string(cursor), orientation: orientation) }
+
+    /// The disc at the moment (POST /api/simulate/moment; the service caches every picture).
+    func loadDisc() async {
+        guard plan?.needsSite == false else { disc = nil; discImage = nil; return }
+        let m = simMoment
+        let key = "\(m.planet)|\(m.time)|\(m.orientation)|\(sessionRoot() ?? "")"
+        guard key != discKey else { return }
+        discKey = key
+        discBusy = true
+        defer { if discKey == key { discBusy = false } }
+        var body: [String: JSONValue] = [
+            "planet": .string(m.planet), "time": .string(m.time), "orientation": .string(m.orientation),
+            "size": .number(520), "texture": .string("auto"), "rings": .string("auto"), "moons": .bool(true),
+        ]
+        if let r = sessionRoot() { body["session"] = .string(r) }
+        do {
+            let r: SimMomentReply = try await service.postJSON("api/simulate/moment", body, snake: false)
+            guard discKey == key else { return }
+            disc = r
+            discImage = NSImage(contentsOfFile: r.simPng)
+            discError = nil
+        } catch {
+            guard discKey == key else { return }
+            discKey = ""   // try again next time
+            disc = nil
+            discImage = nil
+            discError = error.localizedDescription
         }
     }
 
@@ -466,9 +500,12 @@ struct PlannerStage: View {
             if store.plan?.needsSite == false {
                 NightSummary()
                 Divider()
+                MomentDisc()
+                    .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
+                Divider()
                 NightTimeline()
                     .padding(.horizontal, 16).padding(.vertical, 12)
-                    .frame(minHeight: 260)
+                    .frame(height: 250)
                 HStack(spacing: 14) {
                     legend(Theme.ink.opacity(0.55), "observable")
                     legend(Theme.run, "altitude limit")
@@ -493,5 +530,80 @@ struct PlannerStage: View {
 
     private func legend(_ c: Color, _ t: String) -> some View {
         HStack(spacing: 4) { RoundedRectangle(cornerRadius: 2).fill(c).frame(width: 12, height: 8); Text(t) }
+    }
+}
+
+
+// MARK: - the disc at the moment (E2)
+
+/// The simulated planet at the cursor: map, phase, rings, moons and their shadows (no image).
+struct MomentDisc: View {
+    @Environment(EphemerisStore.self) private var store
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let img = store.discImage, let d = store.disc {
+                GeometryReader { geo in
+                    let side = min(geo.size.width, geo.size.height)
+                    let k = side / CGFloat(max(d.width, 1))
+                    let ox = (geo.size.width - side) / 2, oy = (geo.size.height - side) / 2
+                    Image(nsImage: img).resizable().interpolation(.high)
+                        .frame(width: side, height: side).position(x: geo.size.width / 2, y: geo.size.height / 2)
+                    ForEach(d.outlines.moons, id: \.name) { m in
+                        let x = ox + CGFloat(m.x + 0.5) * k, y = oy + CGFloat(m.y + 0.5) * k
+                        if x > 8, x < geo.size.width - 8, y > 8, y < geo.size.height - 8 {
+                            Text(m.name).font(.caption2).foregroundStyle(Theme.skyInk).shadow(color: .black, radius: 2)
+                                .position(x: x, y: y - max(CGFloat(m.r) * k, 3) - 9)
+                        }
+                    }
+                }
+            } else if let e = store.discError {
+                Text(e).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
+            }
+            if store.discBusy && store.discImage == nil { ProgressView().controlSize(.small) }
+        }
+        .overlay(alignment: .topLeading) {
+            Text(caption).font(.caption).foregroundStyle(Theme.skyInk.opacity(0.8)).padding(10)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            Button("Open in Simulation", systemImage: "circle.lefthalf.filled") { openInSimulation() }
+                .buttonStyle(.glassProminent).alachTint()
+                .disabled(store.plan?.needsSite != false)
+                .hint("Show this moment in the Simulation tab (zoom, outlines, map options)")
+                .padding(12)
+        }
+        .overlay(alignment: .bottomLeading) {
+            if let w = store.disc?.facts["texture"]?.string {
+                Text(URL(fileURLWithPath: w).deletingPathExtension().lastPathComponent)
+                    .font(.caption2).foregroundStyle(Theme.skyInk.opacity(0.6)).lineLimit(1).padding(10)
+            } else if store.disc != nil {
+                Text("No map: plain disc (download a reference map in Simulation)")
+                    .font(.caption2).foregroundStyle(Theme.skyInk.opacity(0.6)).padding(10)
+            }
+        }
+    }
+
+    private var caption: String {
+        switch store.orientation {
+        case "sky": return "North up, east left"
+        case "camera": return "As the camera sees it (the session's measured images)"
+        default: return "Planet's north up"
+        }
+    }
+
+    /// Hand the moment to Simulation like the Develop steps hand over results (banner + Undo).
+    private func openInSimulation() {
+        let sim = app.simulation
+        let m = store.simMoment
+        let previous = sim.moment == nil ? sim.path : nil
+        // the tab's own hand-offs (Measure/Derotate/Process) count as seen, so they do not replace the moment
+        sim.processGen = app.process.savedGen
+        sim.derotateGen = app.derotate.outcomeGen
+        sim.measureGen = app.measure.outcomeGen
+        app.session.notes[.simulation] = Handoff(text: "From Ephemeris: \(m.title)", previous: previous)
+        app.tab = .simulation
+        Task { await sim.openMoment(m) }
     }
 }

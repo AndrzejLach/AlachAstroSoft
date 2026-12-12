@@ -60,3 +60,49 @@ segment take the times it covers. The E3 month-long event scans depend on this f
 Snapshot: `DEROT_SNAPSHOT_TAB=ephemeris DEROT_SNAPSHOT_EPHEM=planner DEROT_SNAPSHOT_SITE=50,10,0
 DEROT_SNAPSHOT_NIGHT=2027-01-18 DEROT_SNAPSHOT_MOMENT=2027-01-18T22:00:00` →
 `out/compare/ephem-planner-e1.png`.
+
+## E2 — the disc at a moment and "Open in Simulation" (2026-12-12)
+
+What was built:
+- `core/simulate/moment.py` makes a measurement from the ephemeris, with no image. The planet sits
+  in the centre of a square picture, with its equatorial radius at 42 % of the side (Saturn's ring
+  edge at 42 %). There are three orientations:
+  - *axis*: the planet's north up (the default);
+  - *sky*: north up, east left;
+  - *camera*: the rotation and mirror of the newest measured image of the planet in the open session.
+- The picture is drawn by the image simulation's own renderer (`simulate`). There is no image, so
+  nothing is matched: limb darkening k is 0.75 and the map keeps its own colour.
+- Map: the session's own maps, nearest in time, else the downloaded reference maps.
+- `POST /api/simulate/moment` serves it and caches it like `/api/simulate`. It writes nothing into
+  the session.
+- In the app:
+  - Ephemeris → Planner shows the disc above the timeline, with moon names and the Axis up / Sky /
+    Camera picker.
+  - "Open in Simulation" hands the moment to the Simulation tab, with a hand-off banner and Undo.
+  - In Simulation, a moment shows only the simulation, with the same zoom, outlines and map options.
+    The compare modes, Save and "Fit to image" are off, since there is no image.
+
+| Check | Required | Result |
+|---|---|---|
+| Disc pixels vs `/api/simulate`'s rendering of a measured image at the same moment and orientation | identical | identical (`np.array_equal`, Jupiter 240 px) |
+| Moons on the disc vs `moon_positions` (axis and sky) | < 0.1 R | < 1e-14 R (the outline uses the same projection, so this checks the orientation and scale, not the ephemeris) |
+| Europa's shadow on Jupiter, 2026-01-18 20:47 UT (IMCCE: shadow transit) | on the disc | on the disc |
+| Render time (cold / cached) | — | Jupiter 480 px 0.4–0.75 s, Saturn 0.46 s / ~0.01 s |
+
+Tests: `tests/test_simulate_moment.py` (orientations, same pixels, moons, camera measurement) and
+`tests/test_simulate_service.py::test_moment_renders_caches_and_takes_the_camera` (cache, camera
+from the session, 400/409 errors, nothing written in the session).
+
+Self-test (`TabTests.planner`): the disc at 22:00 has the four Galilean moons; Sky sets rotation 0;
+opening the moment in Simulation shows it; opening an image replaces it.
+
+Snapshots:
+- `DEROT_SNAPSHOT_TAB=ephemeris DEROT_SNAPSHOT_EPHEM=planner DEROT_SNAPSHOT_SITE=50,10,0
+  DEROT_SNAPSHOT_NIGHT=2026-01-18 DEROT_SNAPSHOT_MOMENT=2026-01-18T20:47:00
+  [DEROT_SNAPSHOT_ORIENT=sky]` → `out/compare/ephem-e2-planner.png`
+- `DEROT_SNAPSHOT_TAB=simulation DEROT_SNAPSHOT_SIM_MOMENT=saturn,2026-11-08T20:45:50
+  DEROT_SNAPSHOT_SIM_OUTLINES=1` → `out/compare/ephem-e2-sim.png`
+
+Not done yet:
+- The disc frame shows ±1.2 R, so outer moons are off the picture. The moon strip (E4) shows them.
+- "Compare with <image>" when a measured image lies within ±30 min of the moment (design §7).

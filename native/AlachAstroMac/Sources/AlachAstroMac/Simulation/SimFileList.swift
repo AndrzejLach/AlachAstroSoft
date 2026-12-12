@@ -6,7 +6,15 @@ struct SimFileList: View {
     @Environment(SimulationStore.self) private var store
 
     var body: some View {
-        List(selection: Binding(get: { store.path }, set: { p in if let p, p != store.path { Task { await store.open(p) } } })) {
+        List(selection: Binding(get: { store.moment != nil ? "moment" : store.path },
+                                set: { p in if let p, p != "moment", p != store.path || store.moment != nil { Task { await store.open(p) } } })) {
+            if let m = store.moment {
+                Section("Moment") {
+                    Label(m.title, systemImage: "clock").lineLimit(2)
+                        .hint("The planet at a moment from Ephemeris (no image). Click an image below to compare one.")
+                        .tag("moment")
+                }
+            }
             Section(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Images") {
                 ForEach(store.files) { f in
                     HStack {
@@ -22,7 +30,7 @@ struct SimFileList: View {
             }
         }
         .overlay {
-            if store.files.isEmpty {
+            if store.files.isEmpty && store.moment == nil {
                 ContentUnavailableView {
                     Label("No images", systemImage: "square.split.2x1")
                 } description: {

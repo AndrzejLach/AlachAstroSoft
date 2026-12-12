@@ -133,6 +133,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - `uv run derot kernels download` — DE440s + 1990–2040 moon kernels (~110 MB, outside the repo)
   - `uv run derot ephem saturn --time 2026-11-08T20:45:50 [--moons] [--site lat,lon] [-f csv]`
   - `uv run derot ephem --files <folder>` — geometry at each file's capture time
+  - disc at a moment (no image): service `POST /api/simulate/moment {planet, time, size, orientation axis|sky|camera, session}`;
+    snapshots `DEROT_SNAPSHOT_ORIENT=sky` (ephemeris), `DEROT_SNAPSHOT_SIM_MOMENT=jupiter,2026-01-18T20:47:00[,axis]` (simulation)
   - `uv run derot ephem jupiter --night 2027-01-18|tonight [--site lat,lon] [--step 10m] [-f json|csv]` — night planner:
     twilight, rise/transit/set, observable hours (`[observing]` limits in config.toml), timeline
   - `uv run derot measure <folder> [--mirrored] [--review] [--out DIR]` — auto-measure a night,
@@ -353,6 +355,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - [x] E1 (2026-12-12): night planner (`core/ephem/sky.py`, `night.py`), `/api/ephem/night|moment`, `/api/observing`,
     `derot ephem --night`, Ephemeris → Planner (timeline, facts at a moment); altitudes within 0.0012 deg, twilight and
     rise/transit/set within Horizons' minute (docs/validation/ephemeris-visual.md)
+  - [x] E2 (2026-12-12): disc at the moment (`core/simulate/moment.py`, `POST /api/simulate/moment`; axis up / sky / camera),
+    Simulation "Moment" source + "Open in Simulation"; pixels identical to an image's simulation at that moment
 - [x] UX simplification (2026-12-12, docs/design/ux-audit.md): areas Observe / Night / Explore, one session
   with a step bar and hand-offs, guided Night Overview ("Process night"), Maps view, Simple/Advanced inspectors
   (Process macro sliders), job centre + notifications, undo in Measure/Process, Help menu, WinJUPOS import /

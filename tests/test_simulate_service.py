@@ -190,3 +190,29 @@ def test_refmaps_routes_list_and_refuse(server: Any, night: Path) -> None:
         while job.state == "running" and time.time() < end:
             time.sleep(0.05)
         assert job.state == "error" and "not pinned" in job.events[-1]["text"]
+
+
+def test_moment_renders_caches_and_takes_the_camera(server: Any, night: Path) -> None:
+    """Ephemeris E2: the planet at a moment, no image; nothing written in the session."""
+    before = _listing(night)
+    body = {"planet": "jupiter", "time": "2026-03-08T20:17:00", "size": 200, "texture": "none"}
+    first = _req(server, "/api/simulate/moment", body)
+    assert not first["cached"] and Path(first["sim_png"]).exists()
+    assert (first["width"], first["height"]) == (200, 200)
+    assert first["orientation"] == "axis" and first["planet"] == "jupiter"
+    assert {m["name"] for m in first["outlines"]["moons"]} >= {"Io", "Europa"}
+    again = _req(server, "/api/simulate/moment", body)
+    assert again["cached"] and again["cache_key"] == first["cache_key"]
+    sky = _req(server, "/api/simulate/moment", {**body, "orientation": "sky"})
+    assert sky["cache_key"] != first["cache_key"]
+    # camera: the session's measured Jupiter (rotation 10 deg)
+    cam_body = {**body, "orientation": "camera", "session": str(night)}
+    cam = _req(server, "/api/simulate/moment", cam_body)
+    assert cam["measurement"]["rotation_deg"] == 10.0
+    assert _listing(night) == before
+    sat = {**body, "planet": "saturn", "orientation": "camera", "session": str(night)}
+    assert _code(server, "/api/simulate/moment", sat) == 409  # no measured Saturn
+    assert _code(server, "/api/simulate/moment", {**body, "planet": "pluto"}) == 400
+    assert _code(server, "/api/simulate/moment", {**body, "time": "soon"}) == 400
+    assert _code(server, "/api/simulate/moment", {**body, "orientation": "up"}) == 400
+    assert _code(server, "/api/simulate/moment", {**body, "time": "2050-01-01T00:00:00"}) == 400

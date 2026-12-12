@@ -11,6 +11,10 @@ final class SimulationStore {
     var folder: String?
     var files: [SimFile] = []
     var path: String?
+    /// The "Moment" source (planet + time, no image), handed over from Ephemeris; nil: an image.
+    var moment: SimMoment?
+    /// The open session's folder (its maps, and its camera orientation for a moment).
+    @ObservationIgnored var sessionRoot: () -> String? = { nil }
     var sources: SimSources?
     var shown: SimShown?
     var matches: [String: Double] = [:]
@@ -130,7 +134,8 @@ final class SimulationStore {
     }
 
     func open(_ p: String) async {
-        guard p != path || shown == nil else { return }
+        guard p != path || shown == nil || moment != nil else { return }
+        moment = nil
         path = p
         shown = nil
         do {
@@ -153,7 +158,7 @@ final class SimulationStore {
     /// Download a catalogue reference map (a service job), then look at the image's maps again.
     var fetching: String?
     func fetchRefMap(_ id: String) async {
-        guard fetching == nil, let p = path else { return }
+        guard fetching == nil, moment != nil || path != nil else { return }
         fetching = "Starting…"
         defer { fetching = nil }
         let job = JobState(title: "Reference map")
@@ -165,12 +170,12 @@ final class SimulationStore {
             if job.finished != "done" { self.error = job.text; return }
             cache.removeAll()
             shown = nil
-            await open(p)
+            if moment != nil { await render() } else if let p = path { await open(p) }
         } catch { self.error = error.localizedDescription }
     }
 
     private func changed() {
-        guard !restoring, path != nil else { return }
+        guard !restoring, path != nil || moment != nil else { return }
         debounce?.cancel()
         debounce = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
@@ -181,6 +186,7 @@ final class SimulationStore {
 
     /// One request in flight; a change meanwhile renders again afterwards (the newest wins).
     func render() async {
+        if let m = moment { await renderMoment(m); return }
         guard let p = path, sources?.measured == true else { return }
         let key = cacheKey(p)
         if let c = cache[key] { show(c, for: p); return }
@@ -211,6 +217,68 @@ final class SimulationStore {
             if path == p { self.error = error.localizedDescription }
         }
         if again { again = false; await render() }
+    }
+
+    // MARK: moment (no image)
+
+    /// Show the planet at a moment (Ephemeris "Open in Simulation"): only the simulation, no compare.
+    func openMoment(_ m: SimMoment) async {
+        moment = m
+        path = nil
+        shown = nil
+        sources = nil
+        error = nil
+        restoring = true
+        if texture != "auto" && texture != "none" { texture = "auto" }
+        if m.planet != "saturn" { rings = "auto" }
+        lonOffset = 0
+        restoring = false
+        status = m.title
+        await render()
+    }
+
+    private func momentKey(_ m: SimMoment) -> String {
+        cacheKey("moment|\(m.planet)|\(m.time)|\(m.orientation)|\(sessionRoot() ?? "")")
+    }
+
+    private func renderMoment(_ m: SimMoment) async {
+        let key = momentKey(m)
+        if let c = cache[key] { showMoment(c, m); return }
+        if inFlight { again = true; return }
+        inFlight = true
+        rendering = true
+        defer { inFlight = false; rendering = false }
+        do {
+            var body = options
+            body["planet"] = .string(m.planet)
+            body["time"] = .string(m.time)
+            body["orientation"] = .string(m.orientation)
+            body["size"] = .number(800)
+            if let r = sessionRoot() { body["session"] = .string(r) }
+            requests += 1
+            let r: SimMomentReply = try await service.postJSON("api/simulate/moment", body, snake: false)
+            guard let sim = NSImage(contentsOfFile: r.simPng) else {
+                error = "The simulation picture could not be read (\(r.simPng))."
+                return
+            }
+            let s = SimShown(reply: r.asReply, image: sim, sim: sim)
+            sources = r.asSources
+            cache[key] = s
+            if cache.count > 64 { cache.removeAll() }
+            if moment == m && momentKey(m) == key { showMoment(s, m) }
+            error = nil
+        } catch {
+            if moment == m { self.error = error.localizedDescription }
+        }
+        if again { again = false; await render() }
+    }
+
+    private func showMoment(_ s: SimShown, _ m: SimMoment) {
+        let first = shown == nil || camera.imageSize != CGSize(width: s.reply.width, height: s.reply.height)
+        shown = s
+        camera.imageSize = CGSize(width: s.reply.width, height: s.reply.height)
+        if first { camera.show(fitRect) }
+        status = m.title + " · " + texName(s.reply.facts["texture"]?.string) + (s.reply.cached ? " · cached" : "")
     }
 
     private func show(_ s: SimShown, for p: String) {

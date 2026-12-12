@@ -156,6 +156,8 @@ final class AppModel {
         adc = AdcStore(service: service)
         uvir = UvirStore(service: service)
         session = SessionStore(service: service)
+        ephemeris.sessionRoot = { [weak session] in session?.root }
+        simulation.sessionRoot = { [weak session] in session?.root }
         JobCenter.shared.service = service
         JobCenter.shared.onFinish = { [weak session] _ in Task { await session?.refresh() } }
         adc.capture = capture

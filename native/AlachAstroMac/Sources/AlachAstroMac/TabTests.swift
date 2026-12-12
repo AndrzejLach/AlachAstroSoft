@@ -80,8 +80,8 @@ import AppKit
     /// (tests/test_ephem_night.py checks the same night against JPL Horizons).
     static func planner(_ app: AppModel) async {
         let e = app.ephemeris
-        let mode = e.mode, site = e.plannerSite, planet = e.planet
-        defer { e.mode = mode; e.plannerSite = site; e.planet = planet }
+        let mode = e.mode, site = e.plannerSite, planet = e.planet, orient = e.orientation
+        defer { e.mode = mode; e.plannerSite = site; e.planet = planet; e.orientation = orient }
         e.mode = "planner"
         e.planet = "jupiter"
         e.plannerSite = "geo"
@@ -99,6 +99,27 @@ import AppKit
         await e.loadMoment()
         let alt = e.moment?.sky?.altDeg ?? 0
         check(abs(alt - 36.34) < 0.05 && e.moment?.moons.count == 4, "planner: facts at 22:00 UT (alt \(alt))")
+        // E2: the disc at the moment, in each orientation, and the hand-over to Simulation
+        e.orientation = "axis"
+        e.momentTask?.cancel()
+        e.discKey = ""
+        await e.loadDisc()
+        let moons = Set(e.disc?.outlines.moons.map(\.name) ?? [])
+        check(e.disc?.width == 520 && e.discImage != nil && moons == ["Io", "Europa", "Ganymede", "Callisto"],
+              "planner: disc at the moment (\(e.discError ?? "\(e.disc?.width ?? 0) px, \(moons.sorted())"))")
+        e.orientation = "sky"
+        e.momentTask?.cancel()
+        await e.loadDisc()
+        var rot: Double?
+        if case .object(let o)? = e.disc?.measurement, case .number(let r)? = o["rotation_deg"] { rot = r }
+        check(e.disc?.orientation == "sky" && rot == 0, "planner: disc north up (rotation \(rot ?? -1))")
+        let sim = app.simulation
+        let before = sim.path
+        await sim.openMoment(e.simMoment)
+        check(sim.moment != nil && sim.shown != nil && sim.sources?.planet == "jupiter" && sim.error == nil,
+              "planner: moment opened in Simulation (\(sim.error ?? sim.status))")
+        if let p = before { await sim.open(p) } else { sim.moment = nil; sim.shown = nil; sim.sources = nil }
+        check(sim.moment == nil, "planner: an image replaces the moment in Simulation")
         e.moveCursor(minutes: 24 * 60)
         check(e.cursor == e.nightRange?.upperBound, "planner: the moment stays inside the night")
         await e.shiftNight(1)
@@ -1069,7 +1090,11 @@ extension TabTests {
                 if let s = env["DEROT_SNAPSHOT_SITE"] { e.plannerSite = s }
                 if let n = env["DEROT_SNAPSHOT_NIGHT"] { e.night = TabTests.utc(n + "T00:00:00") }
                 await e.loadNight(force: true)
-                if let t = env["DEROT_SNAPSHOT_MOMENT"] { e.cursor = TabTests.utc(t); await e.loadMoment() }
+                if let o = env["DEROT_SNAPSHOT_ORIENT"] { e.orientation = o }   // axis | sky | camera
+                if let t = env["DEROT_SNAPSHOT_MOMENT"] { e.cursor = TabTests.utc(t) }
+                e.momentTask?.cancel()
+                await e.loadMoment()
+                await e.loadDisc()
             } else {
             e.planet = "saturn"; e.step = "10m"
             e.start = TabTests.utc("2026-11-08T20:30:00"); e.end = TabTests.utc("2026-11-08T22:30:00")
@@ -1125,6 +1150,10 @@ extension TabTests {
             }
         case .simulation:
             let s = app.simulation
+            if let m = env["DEROT_SNAPSHOT_SIM_MOMENT"] {   // planet,ISO time[,axis|sky|camera]
+                let p = m.split(separator: ",").map(String.init)
+                await s.openMoment(SimMoment(planet: p[0], time: p[1], orientation: p.count > 2 ? p[2] : "axis"))
+            }
             await SelfTest.waitFor(10) { s.shown != nil }
             if s.shown == nil, let f = app.measure.folder ?? CommandLine.arguments.dropFirst().first(where: { !$0.hasPrefix("-") }) {
                 await s.openFolder(f)

@@ -53,7 +53,7 @@ struct SimInspector: View {
                 }
                 .hint("Spacing of the outlines' latitude and longitude lines")
             } }
-            SimCompareSection()
+            if store.moment == nil { SimCompareSection() }
             if let r = store.shown?.reply { SimFacts(reply: r) }
         }
         .formStyle(.grouped)
@@ -122,7 +122,7 @@ struct SimSurfaceSection: View {
                 } label: {
                     if store.fittingOffset { ProgressView().controlSize(.mini) } else { Text("Fit to image") }
                 }
-                .disabled(store.fittingOffset || store.shown == nil || store.texture == "none")
+                .disabled(store.fittingOffset || store.shown == nil || store.texture == "none" || store.moment != nil)
                 .hint("Turn the map until the simulation matches the image best (searched round the whole planet)")
             }
             if let n = store.offsetNote { Text(n).font(.caption).foregroundStyle(.secondary) }

@@ -109,3 +109,52 @@ struct SimShown {
     let image: NSImage
     let sim: NSImage
 }
+
+// MARK: - a moment with no image (Ephemeris E2, POST /api/simulate/moment)
+
+/// The planet at a moment: Ephemeris' disc and the Simulation tab's "Moment" source.
+struct SimMoment: Equatable {
+    let planet: String
+    let time: String          // ISO UTC
+    let orientation: String   // axis | sky | camera
+
+    /// "Jupiter · 2026-01-18 20:47 UT · axis up"
+    var title: String {
+        let t = String(time.prefix(16)).replacingOccurrences(of: "T", with: " ")
+        let o = orientation == "axis" ? "axis up" : orientation == "sky" ? "north up" : "as the camera"
+        return "\(planet.capitalized) · \(t) UT · \(o)"
+    }
+}
+
+struct SimMomentReply: Decodable {
+    let cacheKey: String
+    let planet: String
+    let time: String
+    let orientation: String
+    let simPng: String
+    let width: Int
+    let height: Int
+    let outlines: SimOutlines
+    let facts: [String: JSONValue]
+    let warnings: [String]
+    let measurement: JSONValue?
+    let maps: [SimMap]
+    let auto: SimAuto?
+    let ringMap: Bool
+    let refmaps: [SimRefMap]?
+    let cached: Bool
+    enum CodingKeys: String, CodingKey {
+        case planet, time, orientation, width, height, outlines, facts, warnings, measurement, maps, auto, refmaps, cached
+        case cacheKey = "cache_key", simPng = "sim_png", ringMap = "ring_map"
+    }
+
+    /// The image tab's reply and sources, so the stage, outlines and inspector need no second path.
+    var asReply: SimReply {
+        SimReply(cacheKey: cacheKey, image: "", imagePng: simPng, simPng: simPng, width: width, height: height,
+                 outlines: outlines, facts: facts, match: nil, warnings: warnings, cached: cached)
+    }
+    var asSources: SimSources {
+        SimSources(image: "", measured: true, error: nil, planet: planet, time: time, maps: maps, auto: auto,
+                   ringMap: ringMap, measurement: measurement, refmaps: refmaps)
+    }
+}

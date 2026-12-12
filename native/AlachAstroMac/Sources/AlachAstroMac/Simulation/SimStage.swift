@@ -32,6 +32,9 @@ struct SimStage: View {
 
     @ViewBuilder private var content: some View {
         let img = store.shown?.image, sim = store.shown?.sim
+        if let m = store.moment {   // no image: only the simulation (compare modes need one)
+            stage(sim, title: m.title, drives: true, isSim: true, alone: true)
+        } else {
         switch store.mode {
         case "blink":
             let up = store.blinkSim || store.holdSim
@@ -48,6 +51,7 @@ struct SimStage: View {
                 stage(store.swapped ? img : sim, title: store.swapped ? "Image" : "Simulation", drives: false,
                       isSim: !store.swapped)
             }
+        }
         }
     }
 
@@ -84,9 +88,10 @@ struct SimStage: View {
     }
 
     private func stage(_ image: NSImage?, title: String, drives: Bool, handlers: StageHandlers = StageHandlers(),
-                       swipe: Bool = false, overlayMode: Bool = false, isSim: Bool = false) -> some View {
-        // the outlines go on the pictures chosen (overlay: always; swipe: across both halves)
-        let lined = overlayMode || (store.showOutlines
+                       swipe: Bool = false, overlayMode: Bool = false, isSim: Bool = false,
+                       alone: Bool = false) -> some View {
+        // the outlines go on the pictures chosen (overlay: always; swipe: across both halves; a moment: its one)
+        let lined = overlayMode || (store.showOutlines && alone) || (store.showOutlines
             && (swipe || store.outlinesOn == "both" || (store.outlinesOn == "simulation") == isSim))
         return ImageStage(image: image, pixelSize: store.camera.imageSize, camera: store.camera, fitRect: store.fitRect,
                    handlers: handlers, drivesCamera: drives, smooth: isSim) { cam in
