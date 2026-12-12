@@ -175,3 +175,60 @@ Not done in E3:
 - The staleness warning (GRS epoch older than 90 days).
 - A disk cache for events. The memory cache is enough at these speeds.
 - Grazing events shorter than the 2-minute grid are not looked for separately.
+
+## E4: Saturn events, the rings, the moon strip (2026-12-12)
+
+What was built:
+- **Saturn's moons in the event finder.** Transits, shadow transits, occultations and eclipses for
+  Mimas through Iapetus, plus double shadows, from the same vectorised model as Jupiter's.
+  Nothing new was needed for the globe events.
+- **Two ring kinds.** `ring-occultation` is a moon behind the rings: the line of sight from the
+  moon to Earth crosses the ring plane between the C ring's inner edge and the A ring's outer
+  edge. Behind the C ring or the Cassini Division it is noted "seen through"; elsewhere,
+  "behind". `ring-shadow` is a moon's shadow on the rings: the ray from the moon directly away
+  from the Sun meets the rings before the globe, at a spot that Earth can see and that the Sun
+  lights. Both are skipped while the rings are within 1° of edge-on, from Earth or from the Sun.
+  Which ring is named at the event's middle.
+- **Moon strip.** `moon_offsets` gives every moon's offset over an array of times (along the
+  equator and on the sky). `GET /api/ephem/strip` serves a night of it. In the Planner inspector,
+  "Moons tonight" draws it with time running down, east on the left, and the planet (and the
+  rings) as a band. A moon is dotted while it is behind the disc or in the shadow. Dragging the
+  strip moves the cursor.
+- **CLI and app.** `derot events saturn` names the ring events ("Tethys behind the A ring"). In the
+  app, the kinds menu offers the ring kinds for Saturn, and each moon has its own lane and colour.
+
+**Against IMCCE** (opale.imcce.fr satellite phenomena; UTC; IMCCE's own theories: INPOP19A for the
+planet, NOE/SAI for the moons). We compare our contact times with IMCCE's "greatest" time, which is
+the moon's or the shadow's centre on the limb. The seven 2-day windows are 2025-01-07 and 01-23
+(Titan shadow transits), 2025-09-20 and 10-06 (Titan transits and shadows), 2026-06-10, 2026-10-15
+and 2027-03-01:
+
+| Check | Result |
+|---|---|
+| IMCCE contacts found | 250 of 250; no visible contact of ours is missing from IMCCE |
+| Mimas … Rhea | median −2 … +1 s; extremes −17 s (Dione shadow ingress) and +7 s |
+| Titan transits | −14 … +4 s |
+| Titan shadows | −39 … +20 s; the extremes are the grazing transit of 2025-10-06, where the shadow takes 40 min to cross the limb |
+
+The design asked for 2 minutes. All 250 contacts are within 39 s.
+
+**Ring events** (our own checks; no published list exists):
+- The two edges are checked against an independent geometry: the moon's offset from
+  `moon_positions`, inside the ring annulus as `rings.py` projects it, and farther away than the
+  ring plane there.
+- Over January 2026 (23 passages) both edges agree within 20 s, and within 37 s on grazing passes
+  past the outer edge of the A ring. One 4-minute graze of Mimas is uncertain.
+- Ring events come in seasons around the ring-plane crossings, as they should: March–July 2024,
+  December 2024 – March 2025, July 2025 – January 2026. There are none from mid-2026 on: once the
+  rings open, a moon just outside them and close to their plane can no longer line up with them.
+
+**Moon strip**: along-equator offsets agree with `moon_positions` within 4e-6 radii, and sky
+offsets within 1e-6″ (north of date, as P).
+
+**Speed**: a year of Saturn takes 8–9 s with the ring tests (required: under 30 s). Sixty days
+take 1.5 s. A night's strip takes about 0.1 s.
+
+Not done in E4:
+- Moons in the rings' shadow (a moon dimmed by the rings) are not modelled.
+- The strip uses "axis up" offsets for the Camera orientation too.
+- Hyperion and Iapetus are drawn at the strip's edge when they are beyond Titan.

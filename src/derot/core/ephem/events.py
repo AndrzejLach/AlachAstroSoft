@@ -30,7 +30,7 @@ from astropy.time import Time
 from numpy.typing import NDArray
 
 from derot.core.ephem import kernels
-from derot.core.ephem.bodies import MOONS, PLANETS, Planet
+from derot.core.ephem.bodies import MOONS, PLANETS, SATURN_RINGS, Planet
 from derot.core.ephem.geometry import (
     C_KM_S,
     J2000_TDB_JD,
@@ -57,6 +57,8 @@ class EventKind(StrEnum):
     ECLIPSE = "eclipse"
     DOUBLE_SHADOW = "double-shadow"
     GRS = "grs"
+    RING_OCCULTATION = "ring-occultation"  # Saturn: the moon behind (or seen through) the rings
+    RING_SHADOW = "ring-shadow"  # Saturn: the moon's shadow on the rings
 
 
 # IMCCE's codes (start, end) for the moon events
@@ -67,6 +69,8 @@ IMCCE_CODES = {
     EventKind.ECLIPSE: ("EC D", "EC R"),
 }
 MOON_KINDS = (EventKind.TRANSIT, EventKind.SHADOW, EventKind.OCCULTATION, EventKind.ECLIPSE)
+RING_KINDS = (EventKind.RING_OCCULTATION, EventKind.RING_SHADOW)
+RING_MIN_OPENING_DEG = 1.0  # rings closer to edge-on (from Earth / the Sun) hide and catch nothing
 
 
 @dataclass
@@ -179,8 +183,52 @@ def _ray_hits(origin: Arr, direction: Arr, pole: Arr, a: float, c: float) -> tup
     return hit, origin + lam * direction
 
 
-def _moon_states(planet: Planet, f: _Frame) -> dict[str, dict[EventKind, Mask]]:
-    """In transit / occulted / shadow on the visible disc / eclipsed, per moon, at f's times."""
+def _plane_hit(origin: Arr, direction: Arr, pole: Arr) -> tuple[Arr, Arr]:
+    """Rays (3, N) against the equatorial (ring) plane: distance along the ray, hit point (km)."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        lam = -(pole @ origin) / (pole @ direction)
+    return lam, origin + lam * direction
+
+
+def _ring_states(
+    rel: Arr, away: Arr, inside: Mask, f: _Frame, a: float, c: float
+) -> tuple[dict[EventKind, Mask], dict[EventKind, Arr]]:
+    """The moon behind the rings / its shadow on the rings, and the ring radius (km) where."""
+    lo, hi = SATURN_RINGS[0].inner_km, SATURN_RINGS[-1].outer_km
+    min_sin = math.sin(math.radians(RING_MIN_OPENING_DEG))
+    open_earth = np.abs(f.pole @ f.u_geo) > min_sin
+    open_sun = np.abs(f.pole @ _unit(f.sun_rel)) > min_sin
+    # behind: the line of sight from the moon to Earth crosses the ring plane within the rings
+    lam, p = _plane_hit(rel, -f.u_geo, f.pole)
+    r_occ = np.linalg.norm(p, axis=0)
+    occ = open_earth & (lam > 0) & (r_occ > lo) & (r_occ < hi) & ~inside
+    # shadow: the anti-Sun ray from the moon reaches the rings before the globe, where the rings are
+    # seen (not behind the globe) and sunlit (not in the globe's shadow)
+    lam_s, q = _plane_hit(rel, away, f.pole)
+    r_sh = np.linalg.norm(q, axis=0)
+    globe_hit, gpt = _ray_hits(rel, away, f.pole, a, c)
+    first = ~globe_hit | (lam_s < np.linalg.norm(gpt - rel, axis=0))
+    hidden, _ = _ray_hits(q, -f.u_geo, f.pole, a, c)
+    dark, _ = _ray_hits(q, _unit(f.sun_rel), f.pole, a, c)
+    sh = open_earth & open_sun & (lam_s > 0) & (r_sh > lo) & (r_sh < hi) & first & ~hidden & ~dark
+    return (
+        {EventKind.RING_OCCULTATION: occ, EventKind.RING_SHADOW: sh},
+        {EventKind.RING_OCCULTATION: r_occ, EventKind.RING_SHADOW: r_sh},
+    )
+
+
+def ring_name(radius_km: float) -> str:
+    for ring in SATURN_RINGS:
+        if ring.inner_km <= radius_km < ring.outer_km:
+            return ring.name
+    return ""
+
+
+def _moon_states(
+    planet: Planet, f: _Frame, radii: dict[str, dict[EventKind, Arr]] | None = None
+) -> dict[str, dict[EventKind, Mask]]:
+    """In transit / occulted / shadow on the visible disc / eclipsed, per moon, at f's times;
+    for Saturn also behind the rings and shadow on the rings (ring radii into ``radii``)."""
     eph = kernels.load_planetary()
     data = PLANETS[planet]
     a, c = data.equatorial_radius_km, data.polar_radius_km
@@ -218,7 +266,80 @@ def _moon_states(planet: Planet, f: _Frame) -> dict[str, dict[EventKind, Mask]]:
             EventKind.SHADOW: shadow_hit & facing,
             EventKind.ECLIPSE: eclipsed,
         }
+        if planet is Planet.SATURN:
+            states, r = _ring_states(rel, away, inside, f, a, c)
+            out[moon.name].update(states)
+            if radii is not None:
+                radii[moon.name] = r
     return out
+
+
+def moon_offsets(planet: Planet, jd_utc: Arr) -> dict[str, dict[str, Arr]]:
+    """Every moon's offset from the planet over an array of times (the moon strip, E4), in
+    equatorial radii: ``x`` along the planet's equator (+ = east), ``y`` along its projected pole
+    (+ = north), ``east`` / ``north`` on the sky; ``behind`` (farther than the planet) and
+    ``hidden`` (behind the disc, or eclipsed by the planet)."""
+    jd_tt = np.array([_utc_to_tt(float(t)) for t in jd_utc[:1]]) + (jd_utc - jd_utc[0])
+    f = _frame(planet, jd_tt)
+    eph = kernels.load_planetary()
+    data = PLANETS[planet]
+    a, c = data.equatorial_radius_km, data.polar_radius_km
+    e2 = 1.0 - (c / a) ** 2
+    npole = _unit(f.pole[:, None] - (f.pole @ f.u_app) * f.u_app)
+    eq = np.cross(npole.T, f.u_app.T).T
+    # sky north (true of date, as P is measured) and east at the planet
+    z = np.asarray(f.t.M, dtype=float)[2]  # the date's pole in ICRF, (3, N)
+    north = _unit(z - np.einsum("ij,ij->j", z, f.u_app) * f.u_app)
+    east = np.cross(north.T, f.u_app.T).T
+    sin_de = f.pole @ (-f.u_geo)
+    ratio = np.sqrt(1.0 - e2 * (1.0 - sin_de**2))
+    tan_r = np.tan(np.arcsin(a / f.dist))
+    out: dict[str, dict[str, Arr]] = {}
+    for moon in MOONS.get(planet, []):
+        seg = satellite_segment(planet, moon.naif_id)
+        if seg is None:
+            continue
+        mvf = eph[data.barycenter_id] + seg
+        m_astro = eph["earth"].at(f.t).observe(mvf)
+        um = _unit(np.asarray(m_astro.apparent().position.km, dtype=float))
+        off = um / np.einsum("ij,ij->j", um, f.u_app) - f.u_app
+        x = np.einsum("ij,ij->j", off, eq) / tan_r
+        y = np.einsum("ij,ij->j", off, npole) / tan_r
+        behind = np.asarray(m_astro.distance().km, dtype=float) > f.dist
+        rel = np.asarray(mvf.at(f.t_emit).position.km, dtype=float) - f.planet_emit
+        eclipsed, _ = _ray_hits(rel, -_unit(rel - f.sun_rel), f.pole, a, c)
+        out[moon.name] = {
+            "x": x,
+            "y": y,
+            "east": np.einsum("ij,ij->j", off, east) / tan_r,
+            "north": np.einsum("ij,ij->j", off, north) / tan_r,
+            "behind": behind.astype(float),
+            "hidden": ((x**2 + (y / ratio) ** 2 < 1.0) & behind | eclipsed).astype(float),
+        }
+    return out
+
+
+def strip_report(
+    planet: Planet, start_utc: float, end_utc: float, step_min: float = 5.0
+) -> dict[str, Any]:
+    """The moon strip of a night, JSON-ready (offsets rounded to 0.001 radii)."""
+    jd = np.arange(start_utc, end_utc + 1e-9, step_min / 1440.0)
+    offs = moon_offsets(planet, jd)
+    data = PLANETS[planet]
+    ring = (
+        SATURN_RINGS[-1].outer_km / data.equatorial_radius_km if planet is Planet.SATURN else None
+    )
+    return {
+        "planet": planet.value,
+        "times": [Time(t, format="jd", scale="utc").isot[:19] + "Z" for t in jd],
+        "step_min": step_min,
+        "ring_outer_radii": ring,
+        "polar_ratio": data.polar_radius_km / data.equatorial_radius_km,
+        "moons": [
+            {"name": name, **{k: [round(float(v), 3) for v in arr] for k, arr in o.items()}}
+            for name, o in offs.items()
+        ],
+    }
 
 
 def _states_at(planet: Planet, jd_tt: Arr) -> dict[str, dict[EventKind, Mask]]:
@@ -309,9 +430,29 @@ def moon_events(planet: Planet, start_utc: float, end_utc: float) -> list[Event]
                 )
                 open_at = None
     events = [e for e in events if e.end.jd_utc >= start_utc and e.start.jd_utc <= end_utc]
+    _ring_notes(planet, events)
     _mark_hidden(planet, events)
     events.sort(key=lambda e: e.start.jd_utc)
     return events
+
+
+def _ring_notes(planet: Planet, events: list[Event]) -> None:
+    """Which ring a moon is behind (or its shadow falls on) at the event's middle."""
+    ring = [e for e in events if e.kind in RING_KINDS]
+    if not ring:
+        return
+    mid = np.array([_utc_to_tt((e.start.jd_utc + e.end.jd_utc) / 2) for e in ring])
+    radii: dict[str, dict[EventKind, Arr]] = {}
+    _moon_states(planet, _frame(planet, mid), radii)
+    for i, e in enumerate(ring):
+        name = ring_name(float(radii[e.moons[0]][e.kind][i]))
+        if e.kind is EventKind.RING_OCCULTATION:
+            # C ring and Cassini Division are thin: the moon shows through them
+            seen = name in ("C", "Cassini Division")
+            where = name + (" ring" if len(name) == 1 else "")
+            e.note = f"{'seen through' if seen else 'behind'} the {where}"
+        else:
+            e.note = "on the " + name + (" ring" if len(name) == 1 else "")
 
 
 def _mark_hidden(planet: Planet, events: list[Event]) -> None:
@@ -513,6 +654,7 @@ def event_dict(e: Event) -> dict[str, Any]:
 __all__ = [
     "IMCCE_CODES",
     "MOON_KINDS",
+    "RING_KINDS",
     "Event",
     "EventEnd",
     "EventKind",
@@ -527,7 +669,9 @@ __all__ = [
     "grs_transits",
     "mid_cm",
     "moon_events",
+    "moon_offsets",
     "parse_kinds",
+    "strip_report",
 ]
 
 

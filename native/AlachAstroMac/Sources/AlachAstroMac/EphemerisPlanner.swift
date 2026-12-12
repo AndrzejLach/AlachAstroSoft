@@ -133,8 +133,9 @@ extension EphemerisStore {
             loadedNightKey = "\(planet)|\(nightString)|\(plannerSite)"
             placeCursor()
             await loadMoment()
-            await loadDisc()   // the disc at the cursor (E2), then the events around this night (E3)
+            await loadDisc()   // the disc at the cursor (E2), the events around this night (E3), the moon strip (E4)
             await loadEvents()
+            await loadStrip()
         } catch {
             plannerError = error.localizedDescription
         }
@@ -353,13 +354,14 @@ struct NightTimeline: View {
             // the night's events (E3), in lanes above the sky: GRS, Io, Europa, Ganymede, Callisto, double shadows
             ForEach(events) { e in
                 if let a = e.startDate, let b = e.endDate {
-                    let row = 106 - EventTint.lane(e) * 2.4
+                    let h = 14.4 / Double(EventTint.lanes(store.planet))
+                    let row = 106 - EventTint.lane(e, planet: store.planet) * h
                     if e.kind == "grs" {
-                        PointMark(x: .value("GRS", a), y: .value("Lane", row - 0.9))
+                        PointMark(x: .value("GRS", a), y: .value("Lane", row - h * 0.375))
                             .foregroundStyle(EventTint.color(e)).symbolSize(20)
                     } else {
                         RectangleMark(xStart: .value("From", a), xEnd: .value("To", b),
-                                      yStart: .value("Low", row - 1.8), yEnd: .value("High", row))
+                                      yStart: .value("Low", row - h * 0.75), yEnd: .value("High", row))
                             .foregroundStyle(EventTint.color(e).opacity(e.kind == "shadow" || e.kind == "double-shadow" ? 1 : 0.5))
                             .cornerRadius(1.5)
                     }
@@ -520,6 +522,9 @@ struct MomentInspector: View {
                     ForEach(Self.keys.filter { m.geometry[$0.0] != nil }, id: \.0) { k, label in
                         row(label, m.geometry[k]?.display ?? "—")
                     }
+                }
+                if let st = store.strip, st.planet == store.planet, !st.moons.isEmpty {
+                    Section("Moons tonight") { MoonStrip(data: st) }
                 }
                 if !m.moons.isEmpty {
                     Section("Moons") {

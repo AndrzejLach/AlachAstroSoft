@@ -35,6 +35,8 @@ struct EventDTO: Decodable, Sendable, Identifiable, Hashable {
         switch kind {
         case "grs": return "GRS on the central meridian"
         case "double-shadow": return (note == "triple" ? "Triple" : "Double") + " shadow transit: " + moons.joined(separator: ", ")
+        case "ring-occultation": return "\(moons.first ?? "") \(note.isEmpty ? "behind the rings" : note)"
+        case "ring-shadow": return "\(moons.first ?? "") shadow \(note.isEmpty ? "on the rings" : note)"
         default:
             let k = ["transit": "transit", "shadow": "shadow transit", "occultation": "occultation", "eclipse": "eclipse"][kind] ?? kind
             return "\(moons.first ?? "") \(k)"
@@ -48,6 +50,8 @@ struct EventDTO: Decodable, Sendable, Identifiable, Hashable {
         case "occultation": return "circle.lefthalf.filled"
         case "eclipse": return "moon.fill"
         case "double-shadow": return "circle.grid.2x1.fill"
+        case "ring-occultation": return "circle.dashed"
+        case "ring-shadow": return "circle.bottomhalf.filled"
         default: return "smallcircle.filled.circle"
         }
     }
@@ -77,22 +81,35 @@ struct EventsDTO: Decodable, Sendable {
     let note: String
 }
 
-/// Event colours on the timeline: the photo-overlay palette, one per moon (never the accent).
+/// Moon colours (event list, timeline lanes, moon strip): the photo-overlay palette, never the accent.
 enum EventTint {
-    static func color(_ e: EventDTO) -> Color {
-        if e.kind == "grs" { return Color(hex: 0xC98B6B) }
-        if e.kind == "double-shadow" { return Theme.ink }
-        switch e.moons.first {
-        case "Io": return Theme.runOnPlate
-        case "Europa": return Theme.skyInk
-        case "Ganymede": return Theme.astroOnPlate
+    static let order: [String: [String]] = [
+        "jupiter": ["Io", "Europa", "Ganymede", "Callisto"],
+        "saturn": ["Mimas", "Enceladus", "Tethys", "Dione", "Rhea", "Titan", "Hyperion", "Iapetus"],
+    ]
+    static func moon(_ name: String) -> Color {
+        switch name {
+        case "Io", "Titan": return Theme.runOnPlate
+        case "Europa", "Dione": return Theme.skyInk
+        case "Ganymede", "Rhea": return Theme.astroOnPlate
+        case "Tethys": return Color(hex: 0xB9A6E0)
+        case "Enceladus": return Color(hex: 0x9FD8B8)
+        case "Mimas": return Color(hex: 0xD9A0A0)
         default: return Theme.muted
         }
     }
-    static func lane(_ e: EventDTO) -> Double {
+    static func color(_ e: EventDTO) -> Color {
+        if e.kind == "grs" { return Color(hex: 0xC98B6B) }
+        if e.kind == "double-shadow" { return Theme.ink }
+        return moon(e.moons.first ?? "")
+    }
+    /// Lanes above the sky: the GRS (Jupiter), one per moon, double shadows last.
+    static func lanes(_ planet: String) -> Int { (order[planet]?.count ?? 4) + 2 }
+    static func lane(_ e: EventDTO, planet: String) -> Double {
+        let names = order[planet] ?? []
         if e.kind == "grs" { return 0 }
-        if e.kind == "double-shadow" { return 5 }
-        return Double(["Io": 1, "Europa": 2, "Ganymede": 3, "Callisto": 4][e.moons.first ?? ""] ?? 4)
+        if e.kind == "double-shadow" { return Double(names.count + 1) }
+        return Double((names.firstIndex(of: e.moons.first ?? "") ?? names.count) + 1)
     }
 }
 
@@ -216,8 +233,7 @@ struct EventsSection: View {
                 .labelsHidden()
                 .hint("How many nights from the shown one")
                 Menu {
-                    ForEach([("transit", "Transits"), ("shadow", "Shadow transits"), ("double-shadow", "Double shadows"),
-                             ("occultation", "Occultations"), ("eclipse", "Eclipses"), ("grs", "GRS on the CM")], id: \.0) { k, label in
+                    ForEach(Self.kinds(store.planet), id: \.0) { k, label in
                         Toggle(label, isOn: Binding(get: { store.eventKinds.contains(k) },
                                                     set: { on in if on { store.eventKinds.insert(k) } else { store.eventKinds.remove(k) } }))
                     }
@@ -252,6 +268,14 @@ struct EventsSection: View {
         if store.events != nil && store.shownEvents.isEmpty {
             Section { Text("No events to show.").foregroundStyle(.secondary) }
         }
+    }
+
+    static func kinds(_ planet: String) -> [(String, String)] {
+        var out = [("transit", "Transits"), ("shadow", "Shadow transits"), ("double-shadow", "Double shadows"),
+                   ("occultation", "Occultations"), ("eclipse", "Eclipses")]
+        if planet == "jupiter" { out.append(("grs", "GRS on the CM")) }
+        if planet == "saturn" { out += [("ring-occultation", "Behind the rings"), ("ring-shadow", "Shadows on the rings")] }
+        return out
     }
 
     private func nightTitle(_ n: String) -> String {

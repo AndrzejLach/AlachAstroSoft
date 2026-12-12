@@ -300,7 +300,9 @@ def _event_name(r: dict[str, Any]) -> str:
         "occultation": "occultation",
         "eclipse": "eclipse",
     }
-    return f"{r['moons'][0]} {names[k]}"
+    if k in ("ring-occultation", "ring-shadow"):  # Saturn: "Mimas behind the B ring"
+        return f"{r['moons'][0]}{' shadow' if k == 'ring-shadow' else ''} {r['note']}"
+    return f"{r['moons'][0]} {names.get(k, k)}"
 
 
 def _site(text: str | None) -> Site | None:

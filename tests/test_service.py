@@ -418,6 +418,21 @@ def test_ephem_night_and_moment(
         rest = "&".join(p for p in q.split("&") if not p.startswith(k + "="))
         assert _code(lambda b=f"{rest}&{bad}": _req(server, f"/api/ephem/events?{b}")) == 400, bad
     assert _code(lambda: _req(server, "/api/observing", "POST", {"grs": {"grs_epoch": "x"}})) == 400
+    # E4: Saturn's events (ring passages too) and the moon strip
+    sat = json.load(
+        _req(server, "/api/ephem/events?planet=saturn&from=2026-01-03&nights=2&site=50,10,0")
+    )
+    sk = {e["kind"] for e in sat["events"]}
+    assert {"transit", "shadow", "ring-occultation"} <= sk and sat["grs"] is None
+    st = json.load(_req(server, "/api/ephem/strip?planet=jupiter&date=2026-03-09&site=50,10,0"))
+    assert st["night"] == "2026-03-09" and len(st["times"]) == 289
+    io = next(m for m in st["moons"] if m["name"] == "Io")
+    assert len(io["x"]) == 289 and 1.0 in io["hidden"] and max(map(abs, io["x"])) < 6.5
+    ss = json.load(_req(server, "/api/ephem/strip?planet=saturn&date=2026-03-09&step=10m"))
+    assert ss["ring_outer_radii"] > 2.2 and len(ss["times"]) == 145
+    assert json.load(_req(server, "/api/ephem/strip?planet=mercury"))["moons"] == []
+    for bad in ("planet=saturn&step=0m", "planet=saturn&date=x", "planet=pluto"):
+        assert _code(lambda b=bad: _req(server, f"/api/ephem/strip?{b}")) == 400, bad
 
 
 # --- night ------------------------------------------------------------------------------------

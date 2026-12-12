@@ -13,6 +13,7 @@ from derot.core.ephem import kernels
 from derot.core.ephem.bodies import Planet
 from derot.core.ephem.events import (
     IMCCE_CODES,
+    RING_KINDS,
     Event,
     EventEnd,
     EventKind,
@@ -202,7 +203,7 @@ def test_visibility_and_speed() -> None:
     took = time.perf_counter() - t0
     assert took < 5.0, took  # 90 days of Jupiter, cold (kernels loaded)
     kinds = {e.kind for e in ev}
-    assert kinds == set(EventKind)
+    assert kinds == set(EventKind) - set(RING_KINDS)  # Jupiter has no rings to speak of
     assert {e.observable for e in ev} == {"all", "part", "none"}
     for e in ev:
         assert e.start.planet_alt_deg is not None and e.start.sun_alt_deg is not None
@@ -227,3 +228,98 @@ def test_config_grs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         config.save_grs({"grs_drift_deg_per_month": 50})
     with pytest.raises(ValueError):
         config.save_grs({"colour": 1})
+
+
+# -- Saturn (E4) -------------------------------------------------------------------------------
+
+# IMCCE's Saturn phenomena (opale.imcce.fr satellite phenomena, UTC, their default theories: TASS /
+# NOE / SAI). "greatest" = the moon's (or shadow's) centre on the limb, our convention. A handful
+# typed in by hand; the full comparison (250 contacts over 7 windows) is in
+# docs/validation/ephemeris-visual.md.
+SATURN_IMCCE = [
+    ("Titan", "shadow", "start", "2025-01-07T16:36:18"),
+    ("Titan", "shadow", "end", "2025-01-07T21:24:34"),
+    ("Titan", "shadow", "start", "2025-01-23T15:38:38"),
+    ("Titan", "transit", "start", "2025-09-20T04:48:08"),
+    ("Titan", "shadow", "start", "2025-09-20T04:54:51"),
+    ("Titan", "shadow", "end", "2025-09-20T07:47:18"),
+    ("Titan", "transit", "end", "2025-09-20T08:24:03"),
+    ("Rhea", "transit", "start", "2025-01-08T05:08:24"),
+    ("Rhea", "shadow", "end", "2025-01-08T09:41:33"),
+    ("Rhea", "occultation", "start", "2025-01-24T00:48:22"),
+    ("Rhea", "eclipse", "end", "2025-01-24T05:20:54"),
+    ("Dione", "shadow", "start", "2025-01-07T00:23:06"),
+    ("Dione", "occultation", "end", "2025-09-20T02:34:16"),
+    ("Tethys", "eclipse", "start", "2025-09-20T09:25:56"),
+    ("Tethys", "occultation", "end", "2025-09-20T12:24:03"),
+    ("Enceladus", "eclipse", "start", "2025-09-20T21:12:12"),
+    ("Enceladus", "occultation", "end", "2025-09-20T23:52:30"),
+    ("Mimas", "eclipse", "start", "2025-09-20T20:21:40"),
+    ("Mimas", "occultation", "end", "2025-09-20T00:06:07"),
+]
+
+
+def test_saturn_contacts_match_imcce() -> None:
+    ev = moon_events(Planet.SATURN, Time("2025-01-06").jd, Time("2025-01-25").jd)
+    ev += moon_events(Planet.SATURN, Time("2025-09-19").jd, Time("2025-09-22").jd)
+    for moon, kind, which, iso in SATURN_IMCCE:
+        t = Time(iso, scale="utc").jd
+        ends = [getattr(e, which) for e in ev if e.moons == (moon,) and e.kind.value == kind]
+        d = min(((x.jd_utc - t) * 86400 for x in ends), key=abs)
+        # Titan's shadow crosses the limb obliquely and slowly; the rest agree within seconds
+        assert abs(d) < (30 if moon == "Titan" else 15), (moon, kind, which, iso, d)
+
+
+def _behind_rings(jd: float, name: str) -> bool:
+    """Independent of events.py: the moon's sky offset inside the projected ring annulus and
+    farther than the ring plane there (rings.py's projection, moon_positions' offsets)."""
+    import math
+
+    from derot.core.ephem.bodies import PLANETS, SATURN_RINGS
+    from derot.core.ephem.moons import to_planet_frame
+
+    a = PLANETS[Planet.SATURN].equatorial_radius_km
+    g, ms = moon_positions(Planet.SATURN, Time(jd, format="jd", scale="utc"))
+    m = next(m for m in ms if m.name == name)
+    x, y = to_planet_frame(m.offset.east_arcsec, m.offset.north_arcsec, g)
+    b = math.radians(g.de_centric_deg)
+    r = math.hypot(x, y / math.sin(b))
+    ring_depth = y * math.cos(b) / math.sin(b)
+    inside = SATURN_RINGS[0].inner_km / a < r < SATURN_RINGS[-1].outer_km / a
+    return inside and m.distance_diff_km / a > ring_depth and not m.occulted
+
+
+def test_saturn_moons_behind_the_rings() -> None:
+    a = Time("2026-01-01").jd
+    ev = [e for e in moon_events(Planet.SATURN, a, a + 12) if e.kind is EventKind.RING_OCCULTATION]
+    assert len(ev) >= 8 and {e.moons[0] for e in ev} == {"Mimas", "Tethys"}
+    for e in ev:
+        mid = (e.start.jd_utc + e.end.jd_utc) / 2
+        assert _behind_rings(mid, e.moons[0]), e.id
+        # both edges within 40 s of the independent geometry
+        for t, inside in (
+            (e.start.jd_utc + 40 / 86400, True),
+            (e.start.jd_utc - 40 / 86400, False),
+            (e.end.jd_utc - 40 / 86400, True),
+            (e.end.jd_utc + 40 / 86400, False),
+        ):
+            assert _behind_rings(t, e.moons[0]) is inside, (e.id, t)
+        assert e.note.startswith(("behind the", "seen through the"))
+    # with the rings open (2027-06) no moon can pass behind them
+    b = Time("2027-06-01").jd
+    assert not [e for e in moon_events(Planet.SATURN, b, b + 20) if e.kind in RING_KINDS]
+
+
+def test_saturn_shadows_on_the_rings_and_a_year_in_time() -> None:
+    a = Time("2025-08-01").jd
+    t0 = time.perf_counter()
+    ev = moon_events(Planet.SATURN, a, a + 365)
+    took = time.perf_counter() - t0
+    assert took < 30, took
+    sh = [e for e in ev if e.kind is EventKind.RING_SHADOW]
+    assert sh and all(e.note.startswith("on the") for e in sh)
+    # every ring shadow happens with the Sun more than 1 deg off the ring plane
+    for e in sh[:: max(1, len(sh) // 10)]:
+        g = planet_geometry(Planet.SATURN, Time((e.start.jd_utc + e.end.jd_utc) / 2, format="jd"))
+        assert abs(g.ds_centric_deg) > 1.0 and abs(g.de_centric_deg) > 1.0
+    assert {e.moons[0] for e in ev if e.kind is EventKind.SHADOW} >= {"Titan", "Rhea", "Mimas"}

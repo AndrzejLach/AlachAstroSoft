@@ -198,6 +198,54 @@ def events(q: dict[str, str]) -> dict[str, Any]:
         raise ApiError(400, str(e)) from e
 
 
+@lru_cache(maxsize=16)
+def _strip_cached(planet: str, start: float, end: float, step: float) -> dict[str, Any]:
+    from derot.core.ephem.bodies import Planet
+    from derot.core.ephem.events import strip_report
+
+    return strip_report(Planet.parse(planet), start, end, step)
+
+
+def strip(q: dict[str, str]) -> dict[str, Any]:
+    """The moon strip of a night (E4): every moon's offset every ``step`` minutes, from the night's
+    local noon to noon at the site (noon to noon UTC without one)."""
+    from astropy.time import Time
+
+    from derot.core.ephem.bodies import MOONS, Planet
+    from derot.core.ephem.night import night_bounds, night_of
+    from derot.core.ephem.table import parse_step
+
+    try:
+        pl = Planet.parse(q.get("planet", "jupiter"))
+        step = parse_step(q.get("step", "5m")).sec / 60.0
+    except ValueError as e:
+        raise ApiError(400, str(e)) from e
+    if not 1.0 <= step <= 30.0:
+        raise ApiError(400, "step must be 1-30 minutes")
+    if pl not in MOONS:
+        return {"planet": pl.value, "times": [], "moons": [], "step_min": step,
+                "ring_outer_radii": None, "polar_ratio": 1.0}  # fmt: skip
+    site = _site(q.get("site"))
+    text = q.get("date", "").strip()
+    try:
+        if text:
+            d = date.fromisoformat(text)
+        else:
+            d = night_of(Time.now(), site) if site else Time.now().to_datetime().date()
+    except ValueError as e:
+        raise ApiError(400, f"bad date {text!r}; use YYYY-MM-DD") from e
+    if site is not None:
+        start, end = night_bounds(d, site)
+    else:
+        start = float(Time(f"{d.isoformat()}T12:00:00", scale="utc").jd)
+        end = start + 1.0
+    try:
+        out = _strip_cached(pl.value, round(start, 6), round(end, 6), step)
+    except ValueError as e:  # outside the kernels' span
+        raise ApiError(400, str(e)) from e
+    return {**out, "night": d.isoformat()}
+
+
 def moment(q: dict[str, str]) -> dict[str, Any]:
     from derot.core.ephem.bodies import Planet
     from derot.core.ephem.night import moment as facts
@@ -248,6 +296,8 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return night(q)
     if method == "GET" and path == "/api/ephem/events":
         return events(q)
+    if method == "GET" and path == "/api/ephem/strip":
+        return strip(q)
     if method == "GET" and path == "/api/ephem/moment":
         return moment(q)
     if method == "GET" and path == "/api/observing":

@@ -149,6 +149,11 @@ import AppKit
             check(false, "planner: an event on 2026-03-11")
         }
         check(e.nextGRS != nil, "planner: the next GRS transit for the facts panel")
+        // E4: the moon strip of the shown night
+        await e.loadStrip()
+        let io = e.strip?.moons.first { $0.name == "Io" }
+        check(e.strip?.moons.count == 4 && e.strip?.night == e.nightString && (io?.hidden.contains(1) ?? false),
+              "planner: moon strip — 4 moons over the night, Io hidden for a while (\(e.strip?.moons.count ?? -1))")
     }
 }
 

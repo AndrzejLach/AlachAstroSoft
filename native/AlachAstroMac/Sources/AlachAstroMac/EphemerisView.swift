@@ -76,8 +76,15 @@ final class EphemerisStore {
     var eventNights = UserDefaults.standard.object(forKey: "ephemeris.eventNights") as? Int ?? 30 {
         didSet { UserDefaults.standard.set(eventNights, forKey: "ephemeris.eventNights") }
     }
-    var eventKinds: Set<String> = Set((UserDefaults.standard.string(forKey: "ephemeris.eventKinds")
-        ?? "transit,shadow,occultation,eclipse,double-shadow,grs").split(separator: ",").map(String.init)) {
+    var eventKinds: Set<String> = {
+        var k = Set((UserDefaults.standard.string(forKey: "ephemeris.eventKinds")
+            ?? "transit,shadow,occultation,eclipse,double-shadow,grs").split(separator: ",").map(String.init))
+        if !UserDefaults.standard.bool(forKey: "ephemeris.eventKinds.rings") {  // E4 added the ring kinds
+            k.formUnion(["ring-occultation", "ring-shadow"])
+            UserDefaults.standard.set(true, forKey: "ephemeris.eventKinds.rings")
+        }
+        return k
+    }() {
         didSet { UserDefaults.standard.set(eventKinds.sorted().joined(separator: ","), forKey: "ephemeris.eventKinds") }
     }
     var observableOnly = UserDefaults.standard.object(forKey: "ephemeris.observableOnly") as? Bool ?? true {
@@ -93,6 +100,9 @@ final class EphemerisStore {
         didSet { UserDefaults.standard.set(notifyLeadMin, forKey: "ephemeris.notifyLead") }
     }
     var selectedEvent: String?
+    // the moon strip of the shown night (E4)
+    var strip: StripDTO?
+    @ObservationIgnored var stripKey = ""
 
     init(service: DerotService) { self.service = service }
 
