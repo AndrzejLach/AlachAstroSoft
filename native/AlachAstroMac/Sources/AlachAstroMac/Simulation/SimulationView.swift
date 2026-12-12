@@ -1,0 +1,76 @@
+import AppKit
+import SwiftUI
+
+// MARK: - view
+
+struct SimulationView: View {
+    @Environment(SimulationStore.self) private var store
+    @Environment(AppModel.self) private var app
+    @State private var showInspector = true
+
+    var body: some View {
+        NavigationSplitView {
+            SimFileList()
+            .navigationSplitViewColumnWidth(min: 220, ideal: 270)
+        } detail: {
+            SimStage()
+                .inspector(isPresented: $showInspector) {
+                    SimInspector().inspectorColumnWidth(min: 300, ideal: 340, max: 460)
+                }
+        }
+        .navigationTitle(store.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Simulation")
+        .navigationSubtitle(store.sources?.time.map { String($0.prefix(19)).replacingOccurrences(of: "T", with: " ") + " UT" } ?? "")
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { if let d = chooseFolder() { Task { await store.openFolder(d) } } } label: { Label("Open folder", systemImage: "folder") }
+            }
+            ToolbarItem(placement: .principal) { TabPicker() }
+            ToolbarItemGroup(placement: .primaryAction) {
+                @Bindable var store = store
+                Picker("Compare", selection: $store.mode) {
+                    Label("Side by side", systemImage: "square.split.2x1").tag("side")
+                    Label("Blink", systemImage: "eye").tag("blink")
+                    Label("Swipe", systemImage: "rectangle.split.2x1.slash").tag("swipe")
+                    Label("Overlay", systemImage: "circle.dashed.rectangle").tag("overlay")
+                }
+                .pickerStyle(.segmented)
+                .help("Side by side · Blink (hold Space for the simulation) · Swipe (drag the divider, ← →) · Overlay (outlines on the image)")
+                if store.mode == "side" {
+                    Button { store.swapped.toggle() } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }
+                        .help("Put the simulation on the left")
+                }
+                Toggle(isOn: $store.showOutlines) { Label("Outlines", systemImage: "circle.dashed") }
+                    .help("Draw the simulated limb, terminator, grid, longitude 0, rings and moons (Options → Compare: which pictures and lines)")
+                Button { Task { await store.save() } } label: { Label("Save pictures", systemImage: "square.and.arrow.down") }
+                    .disabled(store.shown == nil || store.saving)
+                    .help("Write the simulation and the comparison pictures into the folder's simulated/ (like derot simulate)")
+            }
+            ToolbarSpacer(.fixed)
+            ToolbarItem(placement: .primaryAction) {
+                Button { showInspector.toggle() } label: { Label("Options", systemImage: "sidebar.trailing") }
+            }
+        }
+        // runs when the tab is shown and again when an earlier step's outcome changes meanwhile
+        .task(id: "\(app.process.savedGen)/\(app.derotate.outcomeGen)/\(app.measure.outcomeGen)") {
+            // the newest outcome of the steps before this tab, once per change (a revisit sends nothing)
+            let p = app.process, d = app.derotate, m = app.measure
+            // every source's generation is recorded on each run, so a revisit finds nothing new; of
+            // those that changed, the latest step wins (Process, then Derotate, then Measure)
+            let newP = p.savedGen > 0 && p.savedGen != store.processGen
+            let newD = d.outcomeFolder != nil && d.outcomeGen != store.derotateGen
+            let newM = m.folder != nil && m.outcomeGen != store.measureGen
+            store.processGen = p.savedGen
+            store.derotateGen = d.outcomeGen
+            store.measureGen = m.outcomeGen
+            if newP, let s = p.lastSaved {
+                await store.openFolder(URL(fileURLWithPath: s).deletingLastPathComponent().path, select: s)
+            } else if newP, let f = p.animFolder {
+                await store.openFolder(f)
+            } else if newD, let f = d.outcomeFolder {
+                await store.openFolder(f, select: d.outcomeImage)
+            } else if newM, let f = m.folder {
+                await store.openFolder(f, select: m.selection)
+            }
+        }
+    }
+}
