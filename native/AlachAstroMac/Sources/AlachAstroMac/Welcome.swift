@@ -21,7 +21,18 @@ struct WelcomeSheet: View {
                     app.openSettings(eq.state?.configured == true ? "setups" : "scopes")
                 }
             }
-            row(done: true, icon: "folder", title: "Capture folder", detail: app.capture.root,
+            VStack(alignment: .leading, spacing: 6) {
+                Text("What do you want to do first?").font(.headline)
+                Picker("Start with", selection: Binding(get: { app.startTab }, set: { app.startTab = $0 })) {
+                    Text("Capture with my camera").tag(AppTab.capture)
+                    Text("Process captures (SER / AVI)").tag(AppTab.night)
+                    Text("Process stacks (TIFF / PNG)").tag(AppTab.measure)
+                }
+                .pickerStyle(.radioGroup).labelsHidden()
+                Text("The app opens there each time; every step stays one click away.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            row(done: captureFolderChosen, icon: "folder", title: "Capture folder", detail: app.capture.root,
                 why: "Where the Capture tab records (one folder per planet and night).") {
                 Button("Choose…") { if let p = chooseFolder(prompt: "Use") { app.capture.root = p } }
             }
@@ -33,8 +44,8 @@ struct WelcomeSheet: View {
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("Get Started") { app.finishWelcome() }
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                Button("Get Started") { app.finishWelcome(); app.select(app.startTab) }
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).alachTint()
             }
         }
         .padding(24)
@@ -47,6 +58,11 @@ struct WelcomeSheet: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             Task { await eq.load(); await loadSite() }   // back from Settings: refresh the ticks
         }
+    }
+
+    /// Ticked once the user chose a folder, or when the default one exists (it was always ticked).
+    private var captureFolderChosen: Bool {
+        UserDefaults.standard.string(forKey: "captureRoot") != nil || FileManager.default.fileExists(atPath: app.capture.root)
     }
 
     private func loadSite() async { site = try? await app.service.getJSON("api/site") }

@@ -28,7 +28,7 @@ import AppKit
             try? await Task.sleep(for: .seconds(2))
             var times: [AppTab: [Double]] = [:]
             // never the tab already shown first, so every switch is a real one
-            let order: [AppTab] = [.measure, .derotate, .capture, .stack, .process, .simulation, .night, .ephemeris, .collimate]
+            let order: [AppTab] = [.measure, .derotate, .capture, .stack, .process, .simulation, .night, .ephemeris, .collimate, .maps]
             for r in 0..<rounds {
                 for tab in order {
                     if tab == app.tab { app.select(.ephemeris == tab ? .night : .ephemeris); try? await Task.sleep(for: .seconds(1)) }

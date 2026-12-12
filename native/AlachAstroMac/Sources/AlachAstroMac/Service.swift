@@ -153,7 +153,8 @@ actor DerotService {
     func runJob(_ kind: String, params: [String: JSONValue], into state: JobState,
                 onEvent: (@MainActor (JobEvent) -> Void)? = nil) async throws {
         let info = try await startJob(kind, params: params)
-        await MainActor.run { state.id = info.id }
+        await MainActor.run { state.id = info.id; JobCenter.shared.started(state) }
+        defer { Task { @MainActor in if state.finished == nil { state.finished = "error" }; JobCenter.shared.finished(state) } }
         for try await ev in try await events(info.id) {
             await MainActor.run {
                 if let t = ev.text { state.text = t }

@@ -36,7 +36,7 @@ struct ProcSlider: View {
                 .labelsHidden().textFieldStyle(.plain)
                 .frame(width: 46).multilineTextAlignment(.trailing).monospacedDigit()
                 .font(.callout)
-            Button { store.reset(key) } label: { Image(systemName: "arrow.counterclockwise").font(.caption) }
+            Button { store.reset(key) } label: { Image(systemName: "arrow.counterclockwise").font(.caption).accessibilityLabel("Reset") }
                 .buttonStyle(.borderless)
                 .opacity(d == nil || d == v ? 0.25 : 1)
                 .disabled(d == nil || d == v)

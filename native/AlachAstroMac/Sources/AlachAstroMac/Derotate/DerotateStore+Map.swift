@@ -170,14 +170,10 @@ extension DerotateStore {
         let rep = img.representations.first
         let size = CGSize(width: rep?.pixelsWide ?? Int(img.size.width), height: rep?.pixelsHigh ?? Int(img.size.height))
         mapOnStage = proj
-        colourOnStage = nil
-        shownFrame = nil
-        limb = nil
-        image = img
-        imageSize = size
-        camera.imageSize = size
-        fitRect = CGRect(origin: .zero, size: size)
-        camera.show(fitRect)
+        mapImage = img
+        mapImageSize = size
+        mapCamera.imageSize = size
+        mapCamera.show(CGRect(origin: .zero, size: size))
     }
 
     /// Venus: show the colour, UV or IR map (stage and globe).
@@ -202,7 +198,6 @@ extension DerotateStore {
         globe.spinning = false
         let rep = img.representations.first
         let size = CGSize(width: rep?.pixelsWide ?? Int(img.size.width), height: rep?.pixelsHigh ?? Int(img.size.height))
-        mapOnStage = nil
         colourOnStage = path
         resultKinds = []
         shownFrame = nil

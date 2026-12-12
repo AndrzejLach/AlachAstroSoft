@@ -69,7 +69,7 @@ enum ToupTekSDK {
                 }
             }
             if libs.isEmpty {
-                loadError = found.isEmpty ? "ToupTek-family SDK not installed (run: uv run python scripts/camera_sdks.py fetch touptek)"
+                loadError = found.isEmpty ? BuildInfo.missingDriver("ToupTek-family", fetch: "touptek")
                                           : "Cannot load the ToupTek-family SDK: " + errors.joined(separator: "; ")
             }
             return loadError

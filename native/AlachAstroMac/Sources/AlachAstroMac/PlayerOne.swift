@@ -45,7 +45,7 @@ enum PlayerOneSDK {
                 }
             }
             if libs.isEmpty {
-                loadError = found.isEmpty ? "Player One SDK not installed (run: uv run python scripts/camera_sdks.py fetch playerone)"
+                loadError = found.isEmpty ? BuildInfo.missingDriver("Player One", fetch: "playerone")
                                           : "Cannot load the Player One SDK: " + errors.joined(separator: "; ")
             }
             return loadError

@@ -14,6 +14,13 @@ Status (2026-11-30): **SwiftUI is the only UI.** The app is `AlachAstroSoft.app`
   spawns `uv run derot serve` in the repo, the release build the embedded service.
 - Self-test: `DEROT_SELFTEST=1 <app>/Contents/MacOS/AlachAstroSoft <session>`; run by the build script in a
   clean environment (empty HOME, no uv).
+- Navigation (2026-12-12, docs/design/ux-audit.md): three areas in the toolbar, Observe (Camera,
+  Collimate) · Night (Overview, Stack, Measure, Derotate, Process, moved through with the step bar) ·
+  Explore (Maps, Simulation, Ephemeris). `AppTab` raw values give ⌘1–⌘9 and are stored (Getting
+  Started's start view), so new views are appended. One night is the session (`SessionStore`,
+  `GET /api/session/status`); each step opens its part of it once when shown (`take`). Every view keeps
+  its own hosting controller as before; the step bar is a leaf view refreshed only when a job ends or a
+  session opens (never polled).
 - The rounds below record how the app got here, newest last.
 
 ## History

@@ -1,16 +1,32 @@
 import AppKit
 import SwiftUI
 
+/// Order as at the telescope (ux-audit F14): exposure first, then the frame, recording and the
+/// view; the ADC helper, USB and white balance only in Advanced.
 struct CaptureInspector: View {
     @Environment(CaptureStore.self) private var store
+    @AppStorage("advanced.capture") private var advanced = false
 
     var body: some View {
         @Bindable var store = store
         Form {
-            CaptureRecordSection()
-            AdcSection()
+            InspectorMode(advanced: $advanced)
             CaptureExposureSection()
             CaptureFrameSection()
+            CaptureRecordSection()
+            Section("Display") {
+                Toggle("Stretch preview", isOn: $store.stretch)
+                    .help("Brighten the preview only; recorded data are never stretched")
+            }
+            if advanced { advancedSections }
+        }
+        .formStyle(.grouped)
+
+    }
+
+    @ViewBuilder private var advancedSections: some View {
+        @Bindable var store = store
+        AdcSection()
             Section("USB") {
                 LabeledContent("USB limit") {
                     HStack {
@@ -34,12 +50,6 @@ struct CaptureInspector: View {
                     }
                 }
             }
-            Section("Display") {
-                Toggle("Stretch preview", isOn: $store.stretch)
-                    .help("Brighten the preview only; recorded data are never stretched")
-            }
-        }
-        .formStyle(.grouped)
     }
 }
 

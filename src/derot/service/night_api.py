@@ -19,7 +19,8 @@ def presets() -> dict[str, Any]:
 
     return {
         "presets": [
-            {"name": n, "description": p.description} for n, p in presets_mod.available().items()
+            {"name": n, "title": p.title or n, "description": p.description, "stack": p.stack}
+            for n, p in presets_mod.available().items()
         ],
         "default": "series-20m",
         "outputs": ["raw", "preview"],
@@ -32,7 +33,10 @@ def _stack_count(g: Any) -> str:
 
 
 def build_plan(
-    folders: list[str], preset: str | None, outputs: list[str] | None = None
+    folders: list[str],
+    preset: str | None,
+    outputs: list[str] | None = None,
+    postprocess: str | None = None,
 ) -> tuple[list[tuple[Path, Any, list[Any]]], dict[str, Any]]:
     """Resolve the preset per folder and discover its stack groups."""
     from derot.core.batch import presets as presets_mod
@@ -50,6 +54,8 @@ def build_plan(
             p = presets_mod.resolve(preset or None, folder)
             if outputs:
                 p = dataclasses.replace(p, outputs=parse_outputs(",".join(outputs)))
+            if postprocess:  # the app's guided night: also process each derotated picture
+                p = dataclasses.replace(p, postprocess=postprocess)
         except ValueError as e:
             notes.append(f"{folder.name}: {e}")
             continue
@@ -82,7 +88,10 @@ def run_job(job: Any) -> dict[str, Any]:
 
     prm = job.params
     plan, info = build_plan(
-        [str(x) for x in prm.get("folders", [])], prm.get("preset"), prm.get("outputs")
+        [str(x) for x in prm.get("folders", [])],
+        prm.get("preset"),
+        prm.get("outputs"),
+        prm.get("postprocess"),
     )
     for n in info["notes"]:
         job.emit("progress", text=f"note: {n}", event={"kind": "note", "text": n})
@@ -94,6 +103,7 @@ def run_job(job: Any) -> dict[str, Any]:
     done = 0
     nights: list[str] = []
     summary: str | None = None
+    results: list[dict[str, Any]] = []  # per group: outputs, processed pictures, to review
 
     def emit(ev: dict[str, Any]) -> None:
         nonlocal done, summary
@@ -106,6 +116,7 @@ def run_job(job: Any) -> dict[str, Any]:
         elif k == "group-done":
             done += 1
             e = ev["entry"]
+            results.append(_jsonable(e))
             text = (
                 f"✓ {e['group']}: {e['measured']} measured ({e['flagged']} to review), "
                 f"{len(e['outputs'])} derotated"
@@ -124,7 +135,14 @@ def run_job(job: Any) -> dict[str, Any]:
 
     run_plan(plan, job.cancel, emit)
     job.check()
-    return {"dry_run": False, **info, "nights": nights, "summary": summary, "groups_done": done}
+    return {
+        "dry_run": False,
+        **info,
+        "nights": nights,
+        "summary": summary,
+        "groups_done": done,
+        "results": results,
+    }
 
 
 def _jsonable(x: Any) -> Any:

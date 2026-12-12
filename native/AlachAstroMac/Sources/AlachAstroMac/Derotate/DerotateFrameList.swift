@@ -6,6 +6,7 @@ import SwiftUI
 /// Click a row to preview that frame; the tick decides whether it is stacked.
 struct DerotateFrameList: View {
     @Environment(DerotateStore.self) private var store
+    @Environment(AppModel.self) private var app
     @State private var selectedRow: String?
 
     var body: some View {
@@ -31,10 +32,10 @@ struct DerotateFrameList: View {
                 ContentUnavailableView {
                     Label("No frames", systemImage: "rotate.3d")
                 } description: {
-                    Text("Open a measured folder to derotate it.")
+                    Text("Open a night with measured stacks (⌘O).")
                 } actions: {
-                    Button("Open folder…") { if let f = chooseFolder(prompt: "Open") { Task { await store.open(f) } } }
-                        .buttonStyle(.glassProminent)
+                    Button("Open Session…") { app.openSession() }
+                        .buttonStyle(.glassProminent).alachTint()
                 }
             }
         }
@@ -51,6 +52,7 @@ struct DerotateFrameList: View {
                     .labelsHidden()
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(.bar)   // the rows scrolled under it stay hidden (ux-audit F16)
             .disabled(store.frames.isEmpty)
         }
     }
@@ -66,7 +68,7 @@ struct DerotFrameRow: View {
                 .labelsHidden().toggleStyle(.checkbox)
                 .help(f.why.isEmpty ? "used" : f.why)
             Thumbnail(path: f.conv ?? f.path, service: store.service, size: 34)
-                .opacity(f.selected ? 1 : 0.45)
+                .opacity(f.selected ? 1 : 0.6)
             Text(f.time).font(Theme.brand(13, .medium).monospacedDigit())
                 .foregroundStyle(f.selected ? .primary : .secondary)
                 .lineLimit(1).fixedSize()

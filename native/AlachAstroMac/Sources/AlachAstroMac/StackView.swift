@@ -172,8 +172,8 @@ struct StackView: View {
                     } description: {
                         Text("Open a night's folder of SER/AVI captures. Stacking replaces PIPP + AutoStakkert!3.")
                     } actions: {
-                        Button("Open folder…") { if let d = chooseFolder() { Task { await store.open(d) } } }
-                            .buttonStyle(.glassProminent)
+                        Button("Open Session…") { app.openSession() }
+                            .buttonStyle(.glassProminent).alachTint()
                     }
                 }
             }
@@ -203,10 +203,14 @@ struct StackView: View {
                 .overlay(alignment: .top) { if let e = store.error { ErrorBanner(text: e) { store.error = nil } } }
                 if let c = store.selected, let curve = c.curve, !curve.isEmpty {
                     QualityCurve(curve: curve, keepPct: c.keepPct ?? 0, reason: c.keepReason ?? "")
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Frame quality, best to worst")
+                        .accessibilityValue("\(curve.count) frames; keeping the best \(Int((c.keepPct ?? 0).rounded())) percent. \(c.keepReason ?? "")")
                         .frame(height: 150)
                         .padding(.horizontal, 16).padding(.vertical, 10)
                 }
             }
+            .nightStep(.stack) { p in Task { await store.open(p) } }
             .inspector(isPresented: $showInspector) {
                 StackInspector().inspectorColumnWidth(min: 280, ideal: 320, max: 420)
             }
@@ -215,7 +219,8 @@ struct StackView: View {
         .navigationSubtitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "")
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button { if let d = chooseFolder() { Task { await store.open(d) } } } label: { Label("Open", systemImage: "folder") }
+                Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
+                    .help("Open a night's folder of captures (⌘O)")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
@@ -447,13 +452,15 @@ struct KeepControls: View {
 
 struct StackInspector: View {
     @Environment(StackStore.self) private var store
+    @AppStorage("advanced.stack") private var advanced = false
 
     var body: some View {
         @Bindable var store = store
         Form {
+            InspectorMode(advanced: $advanced)
             Section("Frames") {
                 KeepControls()
-                if let c = store.selected {
+                if advanced, let c = store.selected {
                     if let r = c.rejected, !r.isEmpty {
                         ForEach(r.sorted { $0.key < $1.key }, id: \.key) { k, v in
                             LabeledContent(k.capitalized(with: nil)) { Text("\(v)").monospacedDigit() }
@@ -462,7 +469,7 @@ struct StackInspector: View {
                     if let t = c.times { Text(t).font(.caption).foregroundStyle(.secondary) }
                 }
             }
-            Section("Alignment") {
+            if advanced { Section("Alignment") {
                 Picker("AP size", selection: $store.apSize) {
                     Text("Auto").tag(0)
                     ForEach([24, 32, 48, 64, 96], id: \.self) { Text("\($0) px").tag($0) }
@@ -474,7 +481,7 @@ struct StackInspector: View {
                 .help("Stack onto a finer grid; worthwhile only on undersampled captures.")
                 Toggle("Sharpened twin (_conv)", isOn: $store.conv)
                     .help("Also write the sharpened _conv stack (for the quick derotation preview).")
-            }
+            } }
             if let s = store.selected?.stack {
                 Section("Stack") {
                     if let r = s.raw { LabeledContent("File") { Text(URL(fileURLWithPath: r).lastPathComponent).lineLimit(1).truncationMode(.middle) } }

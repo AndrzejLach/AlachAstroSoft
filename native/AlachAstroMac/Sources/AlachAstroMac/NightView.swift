@@ -2,7 +2,34 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct NightPreset: Decodable, Hashable, Sendable { let name: String; let description: String }
+struct NightPreset: Decodable, Hashable, Sendable {
+    let name: String; let description: String; let title: String?; let stack: Bool?
+    var label: String { title ?? name }
+}
+
+/// One group's outcome of a night run (night.py's group-done entry).
+struct NightResult: Identifiable, Sendable {
+    let group: String
+    let folder: String
+    let measured: Int
+    let flagged: Int
+    let outputs: [String]
+    let processed: [String]
+    let leftOut: [String]
+    let warnings: [String]
+    var id: String { group + folder }
+
+    init(_ v: JSONValue) {
+        group = v["group"]?.string ?? ""
+        folder = v["folder"]?.string ?? ""
+        measured = v["measured"]?.int ?? 0
+        flagged = v["flagged"]?.int ?? 0
+        outputs = v["outputs"]?.array.compactMap(\.string) ?? []
+        processed = v["processed"]?.array.compactMap(\.string) ?? []
+        leftOut = v["left_out"]?.array.compactMap(\.string) ?? []
+        warnings = v["warnings"]?.array.compactMap(\.string) ?? []
+    }
+}
 struct NightPresets: Decodable, Sendable { let presets: [NightPreset]; let `default`: String }
 struct NightGroup: Decodable, Identifiable, Hashable, Sendable {
     let planet: String; let frames: String; let spanMin: Double; let size: String
@@ -32,10 +59,30 @@ final class NightStore {
     var summary: NSImage?
     var summaryPath: String?
     var error: String?
+    /// Overview: also run Process Auto on each derotated picture.
+    var postprocess = UserDefaults.standard.object(forKey: "nightPostprocess") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(postprocess, forKey: "nightPostprocess") }
+    }
+    var results: [NightResult] = []
+    /// The session the Overview was last set up for (folders + preset follow it once).
+    var sessionRev = -1
 
     init(service: DerotService) { self.service = service }
 
     var presetDescription: String { presets.first { $0.name == preset }?.description ?? "" }
+    var presetTitle: String { presets.first { $0.name == preset }?.label ?? preset }
+
+    /// The session became `root`: plan it with the preset that suits what it holds.
+    func follow(_ root: String, kind: String) async {
+        await loadPresets()
+        folders = [root]
+        results = []
+        log = []
+        summary = nil
+        let want = kind == "captures" ? "stack-and-derotate" : "recommended"
+        if presets.contains(where: { $0.name == want }), preset != want { preset = want }   // didSet rescans
+        else { await rescan() }
+    }
     var running: Bool { job?.running ?? false }
 
     func loadPresets() async {
@@ -79,10 +126,13 @@ final class NightStore {
         let j = JobState(title: dryRun ? "Plan (dry run)" : "Processing \(groups.count) groups · \(preset)")
         job = j
         for n in notes { append("note: \(n)", "note") }
+        results = []
+        var params: [String: JSONValue] = [
+            "folders": .array(folders.map { .string($0) }), "preset": .string(preset),
+            "outputs": .array(outputList), "dry_run": .bool(dryRun)]
+        if postprocess && !dryRun { params["postprocess"] = .string("auto") }
         do {
-            try await service.runJob("night", params: [
-                "folders": .array(folders.map { .string($0) }), "preset": .string(preset),
-                "outputs": .array(outputList), "dry_run": .bool(dryRun)], into: j) { [weak self] ev in
+            try await service.runJob("night", params: params, into: j) { [weak self] ev in
                 guard let self, ev.kind == "progress", let t = ev.text, !t.hasPrefix("note: ") || ev.raw?["event"] != nil else { return }
                 let k = ev.raw?["event"]?["kind"]?.string ?? "progress"
                 // as the Qt log: plan/done are not logged, a step only labels the progress
@@ -92,6 +142,7 @@ final class NightStore {
             }
             let r = j.raw
             nights = r?["nights"]?.array.compactMap(\.string) ?? []
+            results = r?["results"]?.array.map(NightResult.init) ?? []
             if j.finished == "done" {
                 if dryRun {
                     for g in groups { append("would process \(g.folder) · \(g.planet) · \(g.frames) frames · \(String(format: "%.1f", g.spanMin)) min", "plan") }
@@ -123,113 +174,65 @@ final class NightStore {
     }
 }
 
+/// Night → Overview: the guided front door (docs/design/ux-audit.md, phase 3). Drop or open a
+/// night; it says what it found and what it will do; one button runs the whole night; then it
+/// lists what needs a look, each with a link to the step that fixes it. The preset, outputs,
+/// several folders and the log are under Advanced.
 struct NightView: View {
     @Environment(NightStore.self) private var store
+    @Environment(AppModel.self) private var app
     @State private var dropping = false
-    @State private var showInspector = true
+    @State private var showInspector = false
+    @AppStorage("overviewAdvanced") private var advanced = false
+    @State private var savePreset = false
 
     var body: some View {
         @Bindable var store = store
-        NavigationSplitView {
-            List {
-                Section("Night folders") {
-                    ForEach(store.folders, id: \.self) { f in
-                        Label(URL(fileURLWithPath: f).lastPathComponent, systemImage: "folder")
-                            .help(f)
-                            .contextMenu { Button("Remove") { store.folders.removeAll { $0 == f }; Task { await store.rescan() } } }
-                    }
-                    Button { if let f = chooseFolder(prompt: "Add") { store.add(f) } } label: {
-                        Label("Add night folder…", systemImage: "plus")
-                    }
-                    .buttonStyle(.borderless)
-                }
-                Section("Preset") {
-                    Picker("Preset", selection: $store.preset) {
-                        ForEach(store.presets, id: \.name) { p in Text(p.name).tag(p.name).help(p.description) }
-                    }
-                    .labelsHidden()
-                    Text(store.presetDescription).font(.caption).foregroundStyle(.secondary)
-                    Picker("Outputs", selection: $store.outputs) {
-                        Text("Raw + preview").tag("raw,preview")
-                        Text("Raw only (main)").tag("raw")
-                        Text("Preview only (_conv)").tag("preview")
-                    }
-                    .help("Raw: derotated unsharpened stacks. Preview: the same derotation of the sharpened _conv stacks.")
-                }
-                Section {
-                    Text("Drop night folders here. Stacks are found in sub-folders; processed/, animation/, derotated/ and WinJUPOS outputs are skipped.")
-                        .font(.caption).foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if app.session.root == nil && store.folders.isEmpty {
+                    dropZone
+                } else {
+                    foundCard
+                    if !store.results.isEmpty || store.summary != nil { reviewCard }
+                    advancedCard
                 }
             }
-            .navigationSplitViewColumnWidth(min: 250, ideal: 290)
-            .overlay { if dropping { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.astro, lineWidth: 2).padding(6) } }
-            .dropDestination(for: URL.self) { urls, _ in
-                let dirs = urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
-                for u in dirs { store.add(u.path) }
-                return !dirs.isEmpty
-            } isTargeted: { dropping = $0 }
-        } detail: {
-            VStack(spacing: 0) {
-                Table(store.groups) {
-                    TableColumn("Planet", value: \.planet).width(70)
-                    TableColumn("Frames", value: \.frames).width(min: 60, ideal: 120)
-                    TableColumn("Span (min)") { g in Text(String(format: "%.1f", g.spanMin)).monospacedDigit() }.width(80)
-                    TableColumn("Size", value: \.size).width(90)
-                    TableColumn("Folder", value: \.folder)
-                }
-                .frame(minHeight: 140, idealHeight: 220)
-                .overlay {
-                    if store.groups.isEmpty {
-                        ContentUnavailableView("No stack groups", systemImage: "moon.stars",
-                                               description: Text(store.folders.isEmpty ? "Add or drop a night folder." : "Nothing to process with this preset."))
-                    }
-                }
-                Divider()
-                ScrollViewReader { proxy in
-                    List {
-                        ForEach(store.notes.isEmpty || !store.log.isEmpty ? [] : store.notes.indices.map { $0 }, id: \.self) { i in
-                            Text("note: \(store.notes[i])").font(.callout.monospaced()).foregroundStyle(.secondary)
-                        }
-                        ForEach(store.log) { l in
-                            Text(l.text)
-                                .font(.callout.monospaced())
-                                .foregroundStyle(l.kind == "error" ? Theme.run : l.kind == "group-done" ? Theme.astro : l.kind == "note" ? .secondary : .primary)
-                                .id(l.id)
-                        }
-                    }
-                    .onChange(of: store.log.count) { _, n in if n > 0 { proxy.scrollTo(n - 1, anchor: .bottom) } }
-                }
-                .frame(minHeight: 160)
-            }
-            .overlay(alignment: .bottom) {
-                if let j = store.job { JobProgressView(job: j) { store.cancel() }.padding(.bottom, 18) }
-            }
-            .overlay(alignment: .top) { if let e = store.error { ErrorBanner(text: e) { store.error = nil } } }
-            .inspector(isPresented: $showInspector) {
-                Group {
-                    if let img = store.summary {
-                        ScrollView { Image(nsImage: img).resizable().scaledToFit().padding(8) }
-                    } else {
-                        ContentUnavailableView("Night summary", systemImage: "photo.on.rectangle",
-                                               description: Text("The night's derotated images appear here."))
-                    }
-                }
-                .inspectorColumnWidth(min: 260, ideal: 360, max: 700)
-            }
+            .padding(24)
+            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Night")
-        .navigationSubtitle("\(store.folders.count) folders · \(store.groups.count) groups · \(store.preset)")
+        .nightStep(.night)
+        .overlay(alignment: .bottom) {
+            if let j = store.job { JobProgressView(job: j) { store.cancel() }.padding(.bottom, 18) }
+        }
+        .overlay(alignment: .top) { if let e = store.error { ErrorBanner(text: e) { store.error = nil } } }
+        .overlay { if dropping { RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.astro, lineWidth: 3).padding(8).allowsHitTesting(false) } }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let d = urls.first(where: { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }) else { return false }
+            Task { await app.session.open(d.path) }
+            return true
+        } isTargeted: { dropping = $0 }
+        .inspector(isPresented: $showInspector) {
+            Group {
+                if let img = store.summary {
+                    ScrollView { Image(nsImage: img).resizable().scaledToFit().padding(8).accessibilityLabel("Night summary contact sheet") }
+                } else {
+                    ContentUnavailableView("Night summary", systemImage: "photo.on.rectangle",
+                                           description: Text("The night's derotated images appear here."))
+                }
+            }
+            .inspectorColumnWidth(min: 260, ideal: 360, max: 700)
+        }
+        .navigationTitle(app.session.name ?? "Night")
+        .navigationSubtitle(store.groups.isEmpty ? "Overview" : "Overview · \(store.groups.count) group\(store.groups.count == 1 ? "" : "s") · \(store.presetTitle)")
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button { if let f = chooseFolder(prompt: "Add") { store.add(f) } } label: { Label("Add folder", systemImage: "folder.badge.plus") }
+                Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
+                    .help("Open a night's folder (⌘O)")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { store.clear() } label: { Label("Clear", systemImage: "xmark.bin") }
-                    .disabled(store.folders.isEmpty || store.running)
-                Button { Task { await store.run(dryRun: true) } } label: { Label("Dry run", systemImage: "list.bullet.clipboard") }
-                    .disabled(store.groups.isEmpty || store.running)
-                    .help("Show what would be done, write nothing")
+            ToolbarItem(placement: .primaryAction) {
                 Button { store.reveal() } label: { Label("Reveal in Finder", systemImage: "folder") }
                     .disabled(store.nights.isEmpty)
             }
@@ -238,10 +241,12 @@ struct NightView: View {
                 if store.running {
                     Button(role: .cancel) { store.cancel() } label: { Label("Cancel", systemImage: "stop.fill") }
                 } else {
-                    Button { Task { await store.run() } } label: { Label("Process", systemImage: "play.fill") }
+                    Button { Task { await store.run() } } label: { Label("Process night", systemImage: "play.fill") }
+                        .labelStyle(.titleAndIcon)
                         .buttonStyle(.glassProminent).tint(Theme.astro)
                         .disabled(store.groups.isEmpty)
                         .keyboardShortcut(.return, modifiers: .command)
+                        .help("Run the whole night as described (⌘↩)")
                 }
             }
             ToolbarSpacer(.fixed)
@@ -250,5 +255,225 @@ struct NightView: View {
             }
         }
         .task { await store.loadPresets() }
+        .task(id: app.session.rev) {
+            guard store.sessionRev != app.session.rev, let r = app.session.root else { return }
+            store.sessionRev = app.session.rev
+            await store.follow(r, kind: app.session.status?.kind ?? "stacks")
+        }
+    }
+
+    // MARK: no night yet
+
+    private var dropZone: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "moon.stars").font(.system(size: 44)).foregroundStyle(Theme.astro)
+                .accessibilityHidden(true)
+            Text("Drop a night's folder here").font(Theme.brand(24, .semibold))
+            Text("Captures (SER / AVI) or stacks (TIFF / PNG). AlachAstroSoft finds what is there, says what it will do, and runs the whole night with one click.")
+                .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 520)
+            Button("Open Session…") { app.openSession() }
+                .buttonStyle(.glassProminent).alachTint().controlSize(.large)
+            if !app.session.recent.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Recent").font(.headline)
+                    ForEach(app.session.recent.prefix(5), id: \.self) { r in
+                        Button { Task { await app.session.open(r) } } label: {
+                            Label(URL(fileURLWithPath: r).lastPathComponent, systemImage: "clock.arrow.circlepath")
+                        }
+                        .buttonStyle(.link)
+                        .help(r)
+                    }
+                }
+                .padding(.top, 8)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 380)
+        .padding(30)
+        .background(RoundedRectangle(cornerRadius: 18).strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [7, 5])).foregroundStyle(.secondary.opacity(0.5)))
+    }
+
+    // MARK: what was found + what will happen
+
+    private var foundCard: some View {
+        @Bindable var store = store
+        let st = app.session.status
+        return GroupBox {
+            VStack(alignment: .leading, spacing: 12) {
+                if let st {
+                    Text(foundText(st)).font(.body)
+                }
+                if store.groups.isEmpty {
+                    Text(store.folders.isEmpty ? "No folder." : (st?.kind == "captures"
+                        ? "The captures are stacked first; the groups appear once there are stacks."
+                        : "No stack groups to process with “\(store.presetTitle)”."))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(store.groups) { g in
+                        HStack(spacing: 10) {
+                            Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(Theme.astro).accessibilityHidden(true)
+                            Text("\(g.planet) · \(g.frames) stacks over \(String(format: "%.0f", g.spanMin)) min · \(g.size) px")
+                            Spacer()
+                            Text(g.folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Will do: \(store.presetTitle)").font(.headline)
+                    Text(store.presetDescription).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Toggle("Also sharpen and colour each result (Process: Auto)", isOn: $store.postprocess)
+                    .help("Writes a _proc version of every derotated picture with the Auto recipe; the derotated originals stay")
+                HStack {
+                    Button { Task { await store.run() } } label: {
+                        Label("Process night", systemImage: "play.fill").padding(.horizontal, 6)
+                    }
+                    .buttonStyle(.glassProminent).alachTint().controlSize(.large)
+                    .disabled(store.groups.isEmpty || store.running)
+                    Button("Change…") { advanced = true }
+                        .buttonStyle(.link)
+                        .help("Choose another preset, outputs or more folders (Advanced below)")
+                }
+                ForEach(store.notes, id: \.self) { n in
+                    Label(n, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Label(app.session.name ?? "Night", systemImage: "moon.stars").font(Theme.brand(15, .semibold))
+        }
+    }
+
+    private func foundText(_ st: SessionStatus) -> String {
+        switch st.kind {
+        case "captures": "Found \(st.steps["capture"]?.count ?? 0) captures (SER / AVI). " + (st.steps["stack"]?.state == "done" ? "Already stacked: \(st.steps["stack"]?.text ?? "")." : "Not stacked yet.")
+        case "stacks": "Found stacks: \(st.steps["measure"]?.text ?? "")."
+        default: "Nothing to process was found in this folder."
+        }
+    }
+
+    // MARK: review
+
+    private var reviewCard: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(store.results) { r in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(r.group).font(.headline)
+                        Text("\(r.measured) measured · \(r.outputs.count) derotated" + (r.processed.isEmpty ? "" : " · \(r.processed.count) processed"))
+                            .foregroundStyle(.secondary)
+                        if r.flagged > 0 {
+                            fixRow("\(r.flagged) stack\(r.flagged == 1 ? "" : "s") need a look (outline fit)", "Review in Measure", tint: Theme.run) {
+                                app.measure.filter = "review"
+                                app.select(.measure)
+                            }
+                        }
+                        if !r.leftOut.isEmpty {
+                            fixRow("\(r.leftOut.count) left out: \(r.leftOut.prefix(2).joined(separator: "; "))\(r.leftOut.count > 2 ? "…" : "")", "Change in Derotate") {
+                                app.select(.derotate)
+                            }
+                        }
+                        ForEach(r.warnings, id: \.self) { w in
+                            Label(w, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Theme.run)
+                        }
+                        if let out = (r.processed.first ?? r.outputs.first) {
+                            HStack {
+                                Button("Open in Process") {
+                                    Task { await app.process.openFolder(URL(fileURLWithPath: out).deletingLastPathComponent().path, select: out) }
+                                    app.select(.process)
+                                }
+                                Button("Make a map") { app.select(.maps) }
+                                Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: out)]) }
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                    Divider()
+                }
+                if store.results.isEmpty, store.summary != nil {
+                    Text("Done. The night's pictures are in the summary (sidebar).").foregroundStyle(.secondary)
+                }
+                if store.summary != nil {
+                    Button("Show summary") { showInspector = true }.controlSize(.small)
+                }
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Label("Results", systemImage: "checkmark.seal").font(Theme.brand(15, .semibold))
+        }
+    }
+
+    private func fixRow(_ text: String, _ action: String, tint: Color = .secondary, _ go: @escaping () -> Void) -> some View {
+        HStack {
+            Label(text, systemImage: "exclamationmark.circle").foregroundStyle(tint).lineLimit(2)
+            Spacer()
+            Button(action, action: go).controlSize(.small)
+        }
+    }
+
+    // MARK: advanced
+
+    private var advancedCard: some View {
+        @Bindable var store = store
+        return DisclosureGroup("Advanced: preset, outputs, folders, log", isExpanded: $advanced) {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("Preset", selection: $store.preset) {
+                    ForEach(store.presets, id: \.name) { p in Text(p.label).tag(p.name).help(p.description) }
+                }
+                .help("What the run does (command line: derot night --preset \(store.preset))")
+                Picker("Outputs", selection: $store.outputs) {
+                    Text("Raw + preview").tag("raw,preview")
+                    Text("Raw only (main)").tag("raw")
+                    Text("Preview only (_conv)").tag("preview")
+                }
+                .help("Raw: derotated unsharpened stacks. Preview: the same derotation of the sharpened _conv stacks.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Folders").font(.headline)
+                    ForEach(store.folders, id: \.self) { f in
+                        HStack {
+                            Label(URL(fileURLWithPath: f).lastPathComponent, systemImage: "folder").help(f)
+                            Spacer()
+                            if store.folders.count > 1 {
+                                Button("Remove") { store.folders.removeAll { $0 == f }; Task { await store.rescan() } }
+                                    .buttonStyle(.link)
+                            }
+                        }
+                    }
+                    Button { if let f = chooseFolder(prompt: "Add") { store.add(f) } } label: {
+                        Label("Add another night folder…", systemImage: "plus")
+                    }
+                    .buttonStyle(.link)
+                }
+                HStack {
+                    Button { Task { await store.run(dryRun: true) } } label: { Label("Dry run", systemImage: "list.bullet.clipboard") }
+                        .disabled(store.groups.isEmpty || store.running)
+                        .help("Show what would be done, write nothing")
+                    Button { savePreset = true } label: { Label("Save as preset…", systemImage: "square.and.arrow.down") }
+                        .help("This preset with these outputs under a name of your own")
+                        .sheet(isPresented: $savePreset) {
+                            SavePresetSheet(service: store.service, base: store.preset, outputs: store.outputs) { name in
+                                savePreset = false
+                                if let name { Task { store.presets = []; await store.loadPresets(); store.preset = name } }
+                            }
+                        }
+                }
+                if !store.log.isEmpty {
+                    Text("Log").font(.headline)
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(store.log) { l in
+                            Text(l.text)
+                                .font(.callout.monospaced())
+                                .foregroundStyle(l.kind == "error" ? Theme.err : l.kind == "group-done" ? Theme.astro : l.kind == "note" ? .secondary : .primary)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 8)
+        }
     }
 }

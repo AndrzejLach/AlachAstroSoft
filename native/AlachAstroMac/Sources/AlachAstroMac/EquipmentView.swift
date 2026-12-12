@@ -295,7 +295,7 @@ struct EquipmentSettings: View {
     @ViewBuilder private func equipmentBar(_ eq: EquipmentStore) -> some View {
         VStack(spacing: 0) {
             if let e = eq.error {
-                Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.run).font(.callout).padding(.top, 6)
+                Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.err).font(.callout).padding(.top, 6)
             }
             HStack {
                 Text(eq.state.map { $0.saved ? $0.path : "Nothing saved yet: add a scope, a camera, then a setup that combines them" } ?? "")
@@ -303,7 +303,7 @@ struct EquipmentSettings: View {
                 Spacer()
                 Button("Revert") { eq.revert() }.disabled(!eq.dirty)
                 Button("Save") { Task { await eq.save() } }
-                    .keyboardShortcut("s").buttonStyle(.borderedProminent).disabled(!eq.dirty && eq.state?.saved == true)
+                    .keyboardShortcut("s").buttonStyle(.borderedProminent).alachTint().disabled(!eq.dirty && eq.state?.saved == true)
             }
             .padding(.top, 10)
         }
@@ -342,7 +342,7 @@ private struct SitePane: View {
             if state?.source == "env" {
                 Label("DEROT_SITE is set in the environment and overrides this.", systemImage: "info.circle").font(.caption)
             }
-            if let e = error { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.run).font(.callout) }
+            if let e = error { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.err).font(.callout) }
             HStack {
                 Text(state.map { $0.source == "none" ? "No site yet" : $0.path } ?? "")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -350,7 +350,7 @@ private struct SitePane: View {
                 if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(Theme.astro).font(.callout) }
                 Button("Clear") { Task { await save(clear: true) } }.disabled(state?.source != "config")
                 Button("Save") { Task { await save(clear: false) } }
-                    .keyboardShortcut("s").buttonStyle(.borderedProminent)
+                    .keyboardShortcut("s").buttonStyle(.borderedProminent).alachTint()
                     .disabled(Double(lat) == nil || Double(lon) == nil)
             }
         }
@@ -410,7 +410,7 @@ private struct SetupsPane: View {
                         eq.setups.append(EqSetup(name: eq.unique("New setup", in: eq.setups.map(\.name)), scope: sc.name,
                                                  camera: cam.name, barlow: 0, adc: false))
                         sel = eq.setups.count - 1
-                    } label: { Image(systemName: "plus") }
+                    } label: { Image(systemName: "plus").accessibilityLabel("Add") }
                     .disabled(eq.scopes.isEmpty || eq.cameras.isEmpty)
                     .help("Add a setup (needs a scope and a camera)")
                     Button {
@@ -418,7 +418,7 @@ private struct SetupsPane: View {
                         let gone = eq.setups.remove(at: i)
                         if gone.name == eq.active { eq.active = eq.setups[0].name }
                         sel = 0
-                    } label: { Image(systemName: "minus") }
+                    } label: { Image(systemName: "minus").accessibilityLabel("Remove") }
                     .disabled(eq.setups.count < 2)
                     Spacer()
                 }
@@ -515,11 +515,11 @@ private struct ScopesPane: View {
                         eq.scopes.append(EqScope(name: eq.unique("New scope", in: eq.scopes.map(\.name)), apertureMm: 200,
                                                  focalMm: 2000, kind: "other", obstruction: nil))
                         sel = eq.scopes.count - 1
-                    } label: { Image(systemName: "plus") }
+                    } label: { Image(systemName: "plus").accessibilityLabel("Add") }
                     Button {
                         guard let i = sel, eq.scopes.indices.contains(i) else { return }
                         eq.scopes.remove(at: i); sel = 0
-                    } label: { Image(systemName: "minus") }
+                    } label: { Image(systemName: "minus").accessibilityLabel("Remove") }
                     .disabled(sel.map { i in eq.scopes.indices.contains(i) && eq.setups.contains { $0.scope == eq.scopes[i].name } } ?? true)
                     .help("A scope used by a setup cannot be removed")
                     Spacer()
@@ -578,13 +578,13 @@ private struct CamerasPane: View {
                             sel = eq.addCamera(EqCamera(name: "New camera", pixelUm: 2.9, widthPx: 1920, heightPx: 1080,
                                                         colour: "RGGB", bitDepth: 12))
                         }
-                    } label: { Image(systemName: "plus") }
+                    } label: { Image(systemName: "plus").accessibilityLabel("Add") }
                     .menuIndicator(.hidden).fixedSize()
                     .help("Add a camera: pick a model from the catalog, take it from the connected camera, or type it in")
                     Button {
                         guard let i = sel, eq.cameras.indices.contains(i) else { return }
                         eq.cameras.remove(at: i); sel = 0
-                    } label: { Image(systemName: "minus") }
+                    } label: { Image(systemName: "minus").accessibilityLabel("Remove") }
                     .disabled(sel.map { i in eq.cameras.indices.contains(i) && eq.setups.contains { $0.camera == eq.cameras[i].name } } ?? true)
                     .help("A camera used by a setup cannot be removed")
                     Spacer()
@@ -666,7 +666,7 @@ struct CameraCatalogPicker: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { cancel() }.keyboardShortcut(.cancelAction)
                 Button("Add") { if let c = rows.first(where: { $0.id == chosen }) { pick(c) } }
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).disabled(!rows.contains { $0.id == chosen })
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).alachTint().disabled(!rows.contains { $0.id == chosen })
             }
         }
         .padding(20)

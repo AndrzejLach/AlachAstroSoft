@@ -23,6 +23,7 @@ struct DerotateView: View {
                         .frame(height: 250)
                 }
             }
+            .nightStep(.derotate) { p in Task { await store.open(p) } }
             .inspector(isPresented: $showOptions) {
                 DerotateSidebar().inspectorColumnWidth(min: 320, ideal: 340, max: 460)
             }
@@ -31,9 +32,8 @@ struct DerotateView: View {
         .navigationSubtitle(store.folder == nil ? "Derotate" : "\(store.inUse) of \(store.frames.count) frames in use")
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button { if let f = chooseFolder(prompt: "Open") { Task { await store.open(f) } } } label: {
-                    Label("Open measured folder", systemImage: "folder")
-                }
+                Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
+                    .help("Open a night's folder (⌘O)")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
@@ -49,6 +49,8 @@ struct DerotateView: View {
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { Task { await store.run("preview") } } label: { Label("Preview", systemImage: "eye") }
+                    .labelStyle(.titleAndIcon)
+                    .help("Derotate with these options and show the result (⌘↩); Save image in the inspector writes it")
                     .buttonStyle(.glassProminent).tint(Theme.astro)
                     .disabled(store.frames.isEmpty || store.running)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -62,11 +64,18 @@ struct DerotateView: View {
             await app.uvir.refreshIfNeeded(store.folder)
             store.uvirRoot = app.uvir.tagged ? app.uvir.root : nil
         }
+        .task(id: app.session.rev) {
+            if let f = app.session.take(.derotate), f != store.folder { await store.open(f) }
+        }
         .task {
             // load the previous step's outcome: Measure's folder, again whenever it changed there
             if let f = app.measure.folder, app.measure.outcomeGen != store.handedGen {
                 store.handedGen = app.measure.outcomeGen
-                await store.open(f)
+                if f != store.folder {
+                    let before = store.folder
+                    await store.open(f)
+                    if before != nil { app.session.notes[.derotate] = Handoff(text: "Opened Measure's stacks (\(URL(fileURLWithPath: f).lastPathComponent))", previous: before) }
+                } else { await store.open(f) }
             }
         }
     }
