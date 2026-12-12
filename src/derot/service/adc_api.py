@@ -20,6 +20,7 @@ import base64
 import binascii
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -182,7 +183,7 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
             raise ApiError(400, str(e)) from e
     if method != "POST":
         return None
-    handlers = {
+    handlers: dict[str, Callable[[], Any]] = {
         "/api/adc/open": lambda: c.open(body),
         "/api/adc/close": c.close,
         "/api/adc/push": lambda: c.push(body),
