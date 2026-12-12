@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -21,10 +22,11 @@ import numpy as np
 
 from derot import __version__
 from derot.core.ephem.bodies import Planet
-from derot.core.io.images import IMAGE_SUFFIXES, read_image
+from derot.core.io.images import IMAGE_SUFFIXES, image_info, read_image
 from derot.core.io.pairs import StackPair, conv_suffix, pair_stacks
 from derot.core.measure.model import Measurement, load_sidecar, sidecar_path
 from derot.core.measure.review import to_display, to_display_edges, to_display_moons
+from derot.service.cache import LRU, dir_sig, file_sig
 
 EDITABLE = ("center_x", "center_y", "eq_radius_px", "rotation_deg", "mirrored")
 
@@ -53,8 +55,29 @@ def _image(path: str) -> Path:
     return p
 
 
-def folder_pairs(d: Path) -> list[StackPair]:
-    """Stacks of a folder, paired raw + sharpened, as the Measure tab lists them."""
+# folder -> (signature of what the pairing read, raw-twin folders used, pairs)
+PAIRS_CACHE: LRU[tuple[Any, tuple[tuple[Path, Any], ...], list[StackPair]]] = LRU(32)
+
+
+def _pairs_sig(d: Path) -> Any:
+    """What the pairing of ``d`` depends on: its files (stacks, derot.toml, .ims.xml) with their
+    mtimes and sizes, the sibling folders (twin folders are found among them) and an explicit
+    ``[pairing] raw_dir``."""
+    from derot.core.io.pairs import _raw_dir_setting
+
+    parent = d.parent
+    siblings: tuple[tuple[str, int], ...] = ()
+    if parent != d:
+        try:
+            with os.scandir(parent) as it:
+                siblings = tuple(sorted((e.name, e.stat().st_mtime_ns) for e in it if e.is_dir()))
+        except OSError:
+            pass
+    rd = _raw_dir_setting(d)
+    return dir_sig(d), siblings, (str(rd), dir_sig(rd)) if rd is not None else None
+
+
+def _pairs_uncached(d: Path) -> list[StackPair]:
     from derot.core.measure.session import is_winjupos_derotated
 
     found = sorted(
@@ -63,6 +86,21 @@ def folder_pairs(d: Path) -> list[StackPair]:
         if f.suffix.lower() in IMAGE_SUFFIXES and not is_winjupos_derotated(f)
     )
     return pair_stacks(found, conv_suffix(d)).pairs
+
+
+def folder_pairs(d: Path) -> list[StackPair]:
+    """Stacks of a folder, paired raw + sharpened, as the Measure tab lists them. Cached until
+    a file of the folder, a sibling folder or a raw-twin folder it used changes."""
+    sig = _pairs_sig(d)
+    hit = PAIRS_CACHE.get(str(d))
+    if hit is not None:
+        old_sig, twins, pairs = hit
+        if old_sig == sig and all(dir_sig(t) == ts for t, ts in twins):
+            return [copy.copy(p) for p in pairs]
+    pairs = _pairs_uncached(d)
+    twin_dirs = sorted({p.raw.parent for p in pairs if p.raw is not None and p.raw.parent != d})
+    PAIRS_CACHE.put(str(d), (sig, tuple((t, dir_sig(t)) for t in twin_dirs), pairs))
+    return [copy.copy(p) for p in pairs]
 
 
 def pair_of(p: Path) -> StackPair:
@@ -205,14 +243,13 @@ def frame(path: str) -> dict[str, Any]:
     """Measurement + overlay geometry + key ephemeris for one frame (either twin of a pair)."""
     p = _image(path)
     m = pair_measurement(pair_of(p))
-    img = read_image(p)
-    h, w = img.data.shape[:2]
+    w, h, dtype = image_info(p)  # from the header: the pixels are not needed here
     return {
         "path": str(p),
         "name": p.name,
         "width": int(w),
         "height": int(h),
-        "dtype": str(img.data.dtype),
+        "dtype": dtype,
         **measurement_payload(m),
     }
 
@@ -291,13 +328,42 @@ def autofit(path: str, hint: dict[str, Any] | None = None) -> dict[str, Any]:
     return measurement_payload(m)
 
 
+# (path, file sig, max_size, mode, sidecar sigs) -> PNG bytes; 96 MB at most
+PREVIEW_CACHE: LRU[bytes] = LRU(64, max_bytes=96 << 20, sizeof=len)
+
+
 def preview_png(path: str, max_size: int = 0, moons: bool = False, edges: bool = False) -> bytes:
     """8-bit display rendering (same stretch as the Qt UI), optionally downscaled. With
     ``moons`` the faint moons are lifted off the planet (needs the pair's measurement);
-    ``edges`` shows each colour channel's edges (RGB alignment check; wins over moons)."""
+    ``edges`` shows each colour channel's edges (RGB alignment check; wins over moons).
+    Cached by the image's mtime and size (and, with moons, the pair's sidecars')."""
     p = _image(path)
+    mode = "edges" if edges else "moons" if moons else "plain"
+    pr = pair_of(p) if mode == "moons" else None
+    sidecars = (
+        tuple(
+            (str(sp), file_sig(sp))
+            for sp in (sidecar_path(c) for c in (pr.measure_path, pr.raw) if c is not None)
+        )
+        if pr is not None
+        else ()
+    )
+    key = (str(p), file_sig(p), int(max_size), mode, sidecars)
+    hit = PREVIEW_CACHE.get(key)
+    if hit is not None:
+        return hit
+    png = _preview_png(p, max_size, pr, edges)
+    if file_sig(p) == key[1]:  # unchanged while it was read
+        PREVIEW_CACHE.drop_where(
+            lambda k: isinstance(k, tuple) and k[0] == str(p) and k[1] != key[1]
+        )
+        PREVIEW_CACHE.put(key, png)
+    return png
+
+
+def _preview_png(p: Path, max_size: int, pr: StackPair | None, edges: bool) -> bytes:
     data = read_image(p).data
-    m = pair_measurement(pair_of(p)) if moons and not edges else None
+    m = pair_measurement(pr) if pr is not None else None
     if edges:
         disp = to_display_edges(data)
     else:
