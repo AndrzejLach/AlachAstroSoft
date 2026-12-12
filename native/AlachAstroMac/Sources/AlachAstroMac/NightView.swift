@@ -226,7 +226,7 @@ struct NightView: View {
             .inspectorColumn()
         }
         .navigationTitle(app.session.name ?? "Night")
-        .navigationSubtitle(store.groups.isEmpty ? "Overview" : "Overview · \(store.groups.count) group\(store.groups.count == 1 ? "" : "s") · \(store.presetTitle)")
+        .navigationSubtitle(store.groups.isEmpty ? "Session" : "Session · \(store.groups.count) group\(store.groups.count == 1 ? "" : "s") · \(store.presetTitle)")
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }

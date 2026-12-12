@@ -58,7 +58,7 @@ struct CaptureSidebar: View {
                         } label: {
                             Label("Stack tonight's captures…", systemImage: "arrow.right.circle")
                         }
-                        .help("Open this folder as the night session (Night → Overview): stack, measure and derotate it")
+                        .help("Open this folder as the night session (Develop → Session): stack, measure and derotate it")
                     }
                 }
             }

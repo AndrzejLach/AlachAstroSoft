@@ -10,7 +10,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .capture: "Camera"
-        case .night: "Overview"
+        case .night: "Session"
         case .stack: "Stack"
         case .measure: "Measure"
         case .derotate: "Derotate"
@@ -46,7 +46,11 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .maps: "maps and globe"
         case .simulation: "image vs model"
         case .ephemeris: "geometry tables"
-        default: ""
+        case .night: "whole night"
+        case .stack: "captures to stacks"
+        case .measure: "fit the outline"
+        case .derotate: "combine stacks"
+        case .process: "sharpen and colour"
         }
     }
     var area: AppArea {

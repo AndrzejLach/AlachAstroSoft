@@ -152,13 +152,9 @@ private struct StepButton: View {
                 Image(systemName: icon).foregroundStyle(tint).font(.system(size: 12, weight: .semibold))
                 VStack(alignment: .leading, spacing: 0) {
                     Text(tab.title).font(Theme.brand(12, current ? .semibold : .medium))
-                    if let step, tab != .night {
-                        Text(step.text).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                    } else if tab == .night {
-                        Text("whole night").font(.caption2).foregroundStyle(.secondary)
-                    } else if tab.area != .process {
-                        Text(tab.blurb).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                    }
+                    // where the step stands once a night is open, else what it does
+                    Text(tab != .night ? step?.text ?? tab.blurb : tab.blurb)
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .padding(.horizontal, 8).padding(.vertical, 3)
