@@ -66,7 +66,7 @@ final class AppModel {
     var showWelcome = false
 
     static var automated: Bool {
-        ProcessInfo.processInfo.environment.keys.contains { $0 == "DEROT_SELFTEST" || $0.hasPrefix("DEROT_SNAPSHOT") }
+        ProcessInfo.processInfo.environment.keys.contains { $0 == "DEROT_SELFTEST" || $0.hasPrefix("DEROT_SNAPSHOT") || $0.hasPrefix("DEROT_TABBENCH") }
     }
 
     func welcomeIfFirstLaunch() {

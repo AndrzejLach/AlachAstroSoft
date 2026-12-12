@@ -214,7 +214,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   whole night: `uv run derot night <folder> --preset venus-uvir` (stops with the suggestion table until filters are confirmed);
   in the app: Filters (Measure toolbar / Derotate → Colour), Derotate → Colour (UV + IR), Map → Map of Colour/UV/IR;
   screenshots: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_FILTERS=1` or `DEROT_SNAPSHOT_COLOUR=<png>`
-- Tab-switch timing: `DEROT_TABBENCH=3 [DEROT_TABBENCH_TOOLBAR=1] [DEROT_TABBENCH_REBUILD=1]` on the app binary with a
+- Tab-switch timing: `DEROT_TABBENCH=3 [DEROT_TABBENCH_TOOLBAR=1] [DEROT_TABBENCH_REBUILD=1] [DEROT_TABBENCH_BUDGET=250]
+  [DEROT_TABBENCH_FIRST_BUDGET=2000]` (budgets: exit 3 when a tab's best revisit / first visit is slower; the release build
+  runs it after the self-test, once more on failure) on the app binary with a
   session folder → per-switch ms, first visit vs kept (docs/design/performance.md)
 - Simulation (S2): `uv run derot simulate <images|folders> [--map auto|none|PATH] [--processed] [--rings auto|map|nominal|off]
   [--compare side,overlay,swipe,blink] [--source conv|raw|both] [--lon-offset D] [--out DIR]` → `<folder>/simulated/`
