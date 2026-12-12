@@ -25,7 +25,7 @@ def filters_cmd(
 ) -> None:
     """Show (and with --write store) the filter of every stack: given in derot.toml, the file
     or folder name, else suggested from the IR ghost."""
-    from derot.core.filters import FILTERS, classify, resolved, save_config, split_folder
+    from derot.core.venus.filters import FILTERS, classify, resolved, save_config, split_folder
 
     if not folder.is_dir():
         raise typer.BadParameter(f"{folder} is not a folder")
@@ -86,7 +86,7 @@ def deghost_cmd(
     ] = None,
 ) -> None:
     """Remove the IR ghost from UV stacks into <uv folder>/deghost/ (+ deghost.json)."""
-    from derot.core.ghost import deghost_folder
+    from derot.core.venus.ghost import deghost_folder
 
     try:
         res = deghost_folder(
@@ -143,7 +143,7 @@ def compose_cmd(
     """Venus colour from UV + IR: derotate both to shared moments and frame, then mix
     R = IR, G = IR/2 + UV/2, B = UV, brightness = UV -> <night>/compose/."""
     from derot.cli.derotate import parse_step
-    from derot.core.compose import ComposeOptions, run_compose
+    from derot.core.venus.compose import ComposeOptions, run_compose
 
     opts = ComposeOptions(
         g_ir=g_ir,

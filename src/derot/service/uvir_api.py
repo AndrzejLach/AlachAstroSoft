@@ -30,12 +30,12 @@ def status(body: dict[str, Any]) -> dict[str, Any]:
     """What the folder holds for Venus UV + IR: ``layout`` none | untagged | tagged (UV and IR
     known), the UV / IR / root folders, the filter of each stack file, whether the UV stacks are
     cleaned, and the colour images and colour maps made so far."""
-    from derot.core import filters as fl
-    from derot.core.compose import COMPOSE_DIR, filter_dirs
     from derot.core.ephem.bodies import Planet
     from derot.core.ephem.table import guess_planet
-    from derot.core.ghost import DEGHOST_DIR, DEGHOST_LOG
-    from derot.core.mapuvir import UVIR_SUFFIX
+    from derot.core.venus import filters as fl
+    from derot.core.venus.compose import COMPOSE_DIR, filter_dirs
+    from derot.core.venus.ghost import DEGHOST_DIR, DEGHOST_LOG
+    from derot.core.venus.uvir_maps import UVIR_SUFFIX
 
     folder = _folder(body)
     stacks = fl.stacks_in(folder)
@@ -98,7 +98,7 @@ def _maps_in(folder: Path) -> list[str]:
 
 def save_filters(body: dict[str, Any]) -> dict[str, Any]:
     """``assign``: frame tag -> UV | IR | null. Writes derot.toml [filters] and splits."""
-    from derot.core import filters as fl
+    from derot.core.venus import filters as fl
 
     folder = _folder(body)
     raw = body.get("assign") or {}
@@ -123,7 +123,7 @@ def save_filters(body: dict[str, Any]) -> dict[str, Any]:
 
 def filter_table(body: dict[str, Any]) -> dict[str, Any]:
     """The table as it stands (tags from derot.toml and the names, no ghost scoring): quick."""
-    from derot.core.filters import classify
+    from derot.core.venus.filters import classify
 
     folder = _folder(body)
     names = _names(folder)
@@ -155,7 +155,7 @@ def classify_job(job: Any) -> dict[str, Any]:
 
 
 def _names(folder: Path) -> dict[str, list[str]]:
-    from derot.core import filters as fl
+    from derot.core.venus import filters as fl
 
     out: dict[str, list[str]] = {}
     for pr in fl.stacks_in(folder):
@@ -166,7 +166,7 @@ def _names(folder: Path) -> dict[str, list[str]]:
 
 
 def deghost_job(job: Any) -> dict[str, Any]:
-    from derot.core.ghost import deghost_folder
+    from derot.core.venus.ghost import deghost_folder
 
     folder = _folder(job.params)
 
@@ -200,8 +200,8 @@ def deghost_job(job: Any) -> dict[str, Any]:
 
 
 def compose_job(job: Any) -> dict[str, Any]:
-    from derot.core.compose import ComposeOptions, run_compose
     from derot.core.ephem.table import parse_step
+    from derot.core.venus.compose import ComposeOptions, run_compose
 
     p = job.params
     folder = _folder(p)
@@ -238,7 +238,7 @@ def uvir_map_job(job: Any) -> dict[str, Any]:
     from derot.core.ephem.bodies import Planet
     from derot.core.maps.build import MapOptions
     from derot.core.maps.session import parse_projections, system_for
-    from derot.core.mapuvir import run_uvir_maps
+    from derot.core.venus.uvir_maps import run_uvir_maps
 
     p = job.params
     folder = _folder(p)
@@ -291,8 +291,8 @@ def uvir_map_job(job: Any) -> dict[str, Any]:
 def ghost_png(q: dict[str, str]) -> bytes:
     """A UV stack and its cleaned copy side by side (top 1x, bottom 4x stretch). ``path``: the
     stack (original or the deghost/ copy); the fit's numbers come from /api/uvir/ghost/table."""
-    from derot.core.ghost import DEGHOST_DIR
     from derot.core.io.images import read_image
+    from derot.core.venus.ghost import DEGHOST_DIR
 
     path = Path(q.get("path", ""))
     if not path.exists():
@@ -337,8 +337,8 @@ def ghost_png(q: dict[str, str]) -> bytes:
 
 def ghost_table(body: dict[str, Any]) -> dict[str, Any]:
     """The cleaned UV stacks of a folder with their fitted ghost (deghost.json)."""
-    from derot.core.compose import filter_dirs
-    from derot.core.ghost import DEGHOST_DIR, DEGHOST_LOG
+    from derot.core.venus.compose import filter_dirs
+    from derot.core.venus.ghost import DEGHOST_DIR, DEGHOST_LOG
 
     folder = _folder(body)
     try:

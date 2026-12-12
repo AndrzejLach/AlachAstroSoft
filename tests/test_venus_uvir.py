@@ -11,10 +11,11 @@ import numpy as np
 import pytest
 import tifffile
 
-from derot.core import filters as fl
 from derot.core.batch.night import discover
 from derot.core.batch.presets import resolve
-from derot.core.ghost import (
+from derot.core.io.timestamps import capture_time
+from derot.core.venus import filters as fl
+from derot.core.venus.ghost import (
     DEGHOST_DIR,
     DEGHOST_LOG,
     deghost_folder,
@@ -23,7 +24,6 @@ from derot.core.ghost import (
     ghost_score,
     remove,
 )
-from derot.core.io.timestamps import capture_time
 
 SKY = 0.01
 

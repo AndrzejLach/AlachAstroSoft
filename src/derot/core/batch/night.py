@@ -104,8 +104,8 @@ def _replaced(folder: Path, seen: dict[Path, bool]) -> bool:
     """A folder whose stacks another folder stands in for: split by filter (derot.toml
     [filters] + filters/<TAG>/) or cleaned of the IR ghost (deghost/ with its log)."""
     if folder not in seen:
-        from derot.core.filters import is_split
-        from derot.core.ghost import DEGHOST_DIR, DEGHOST_LOG
+        from derot.core.venus.filters import is_split
+        from derot.core.venus.ghost import DEGHOST_DIR, DEGHOST_LOG
 
         seen[folder] = is_split(folder) or (folder / DEGHOST_DIR / DEGHOST_LOG).exists()
     return seen[folder]

@@ -499,7 +499,7 @@ def uv_and_ir(folder: Path, ir_dir: Path | None = None) -> tuple[Path, list[Any]
     """The UV folder to clean and the UV and IR stacks (StackPair lists) for ``folder``: a UV
     folder (``uv``, ``filters/UV``) with its IR sibling or ``ir_dir``; or a folder whose
     filters are set in derot.toml, which is split first (``filters.split_folder``)."""
-    from derot.core import filters as fl
+    from derot.core.venus import filters as fl
 
     if fl.filter_from_folder(folder.name) != "UV" and fl.filter_config(folder):
         rows = fl.classify(folder, score=False)
@@ -570,7 +570,7 @@ def deghost_folder(
             res.fits[f.name] = fit
             if tf is not None:
                 res.templates[f.name] = tf.name
-    from derot.core.filters import inherited_config
+    from derot.core.venus.filters import inherited_config
 
     settings = inherited_config(uv_folder)
     if settings:

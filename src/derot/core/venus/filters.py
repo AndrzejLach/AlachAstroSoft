@@ -167,8 +167,8 @@ def stacks_in(folder: Path) -> list[StackPair]:
 def classify(folder: Path, score: bool = True) -> list[StackFilter]:
     """Every stack of ``folder`` with its filter, where it came from, its ghost score and a
     suggestion for untagged stacks."""
-    from derot.core.ghost import ghost_score
     from derot.core.io.images import read_image
+    from derot.core.venus.ghost import ghost_score
 
     cfg = filter_config(folder)
     images: dict[str, NDArray[Any]] = {}
@@ -221,7 +221,7 @@ def _split_at_gap(values: list[float], min_high: float = 0.0) -> float | None:
 
 def _shape(img: NDArray[Any], size: int = 64) -> NDArray[np.float64]:
     """The disc and what is beside it, centred on the bright core, 4 radii each way, unit norm."""
-    from derot.core.ghost import _mono, find_disc
+    from derot.core.venus.ghost import _mono, find_disc
 
     a = cv2.GaussianBlur(_mono(img), (0, 0), 1.5)
     a = a - float(np.percentile(a, 5))
@@ -244,7 +244,7 @@ def _suggest_night(rs: list[StackFilter], images: dict[str, NDArray[Any]]) -> bo
     from scipy.cluster.hierarchy import fcluster, linkage
     from scipy.spatial.distance import squareform
 
-    from derot.core.ghost import fit_ghost
+    from derot.core.venus.ghost import fit_ghost
 
     if len(rs) < 3 or any(r.tag not in images for r in rs):
         return False

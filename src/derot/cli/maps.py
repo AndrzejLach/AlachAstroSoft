@@ -129,7 +129,7 @@ def _uvir_maps(
     from derot.core.ephem.bodies import Planet
     from derot.core.maps.build import MapOptions
     from derot.core.maps.session import parse_projections, system_for
-    from derot.core.mapuvir import run_uvir_maps
+    from derot.core.venus.uvir_maps import run_uvir_maps
 
     if len(paths) != 1 or not paths[0].is_dir():
         raise typer.BadParameter("--uvir takes one night folder (or its UV folder)")

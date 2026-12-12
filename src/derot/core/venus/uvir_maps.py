@@ -1,5 +1,5 @@
 """Venus colour map from UV and IR (V3, docs/design/venus-uvir.md): a map of each filter from
-all its stacks, on the same grid, then mixed like ``core/compose.py``: R = IR, G = g IR +
+all its stacks, on the same grid, then mixed like ``core/venus/compose.py``: R = IR, G = g IR +
 (1 - g) UV, B = UV, brightness = UV.
 
 Where only UV was seen the colour map shows UV in grey; where UV was not seen it stays blank
@@ -15,9 +15,9 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from derot.core.compose import ComposeOptions, ensure_measured, filter_dirs, mix, mono
 from derot.core.maps.build import MapOptions, PlanetMap
 from derot.core.maps.session import PROJECTIONS, MapRun, run_map, write_map
+from derot.core.venus.compose import ComposeOptions, ensure_measured, filter_dirs, mix, mono
 
 F32 = NDArray[np.float32]
 UVIR_SUFFIX = "_UVIR"
