@@ -292,23 +292,23 @@ struct GlobeStage: View {
                 @Bindable var m = model
                 HStack(spacing: 10) {
                     Toggle(isOn: $m.spinning) { Label("Spin", systemImage: "arrow.trianglehead.2.clockwise.rotate.90") }
-                        .help("Turn the globe the way the planet turns")
+                        .hint("Turn the globe the way the planet turns")
                     Toggle(isOn: $m.lit) { Label("Lit", systemImage: "sun.max") }
-                        .help("Light from the viewer (darker toward the limb), or the map's flat brightness")
+                        .hint("Light from the viewer (darker toward the limb), or the map's flat brightness")
                     if model.hasRings {
                         Toggle(isOn: $m.showRings) { Label("Rings", systemImage: "circle.circle") }
-                            .help("Saturn's rings from the ring map (made with the map from the same stacks; unseen parts filled from the ring profile)")
+                            .hint("Saturn's rings from the ring map (made with the map from the same stacks; unseen parts filled from the ring profile)")
                             .accessibilityIdentifier("globe.rings")
                     }
                     Button { model.resetToNight() } label: { Label("Night's view", systemImage: "scope") }
-                        .help("Back to the night's mid-time central meridian and tilt")
+                        .hint("Back to the night's mid-time central meridian and tilt")
                 }
                 .toggleStyle(.button)
                 .padding(10)
                 .glassEffect(.regular, in: .capsule)
                 .padding(14)
             }
-            .help("Drag to turn the globe; scroll or pinch to zoom, ⌥-drag to move. Grey: surface not seen that night.")
+            .hint("Drag to turn the globe; scroll or pinch to zoom, ⌥-drag to move. Grey: surface not seen that night.")
     }
 }
 
@@ -333,7 +333,7 @@ struct GlobeZoomControls: View {
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(width: 30, height: 30)
                 }
-                .help("Zoom \(model.zoom.formatted(.number.precision(.fractionLength(1))))×. Click for the whole planet (⌘0)")
+                .hint("Zoom \(model.zoom.formatted(.number.precision(.fractionLength(1))))×. Click for the whole planet (⌘0)")
             }
             .buttonStyle(.glass).tint(nil)
         }

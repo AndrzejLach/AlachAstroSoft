@@ -14,7 +14,7 @@ struct HistogramPanel: View {
                 Text(String(format: "black %.2f %%  ·  white %.2f %%", h.clippedBlackPct, h.clippedWhitePct))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(h.clippedWhitePct > 0.5 ? Theme.run : .secondary)
-                    .help("Share of pixels clipped to black (luminance; mostly the sky) and to white (any channel; orange above 0.5 %)")
+                    .hint("Share of pixels clipped to black (luminance; mostly the sky) and to white (any channel; orange above 0.5 %)")
             }
             let series: [([Int], Color)] = [(h.r, Color(hex: 0xFF5A5F)), (h.g, Color(hex: 0x4CD964)), (h.b, Color(hex: 0x4A9DFF))]
                 .compactMap { a, c in a.map { ($0, c) } } + [(h.l, Theme.ink)]

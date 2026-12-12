@@ -62,12 +62,12 @@ struct CollimateSourceSection: View {
                     Button(store.regionMode ? "Drag on the image…" : "Select region") {
                         if store.regionMode { store.regionMode = false } else { store.regionMode = true }
                     }
-                    .help("Drag a rectangle around the star on the image: only that part of the window is measured (keeps the capture program's buttons and text out)")
+                    .hint("Drag a rectangle around the star on the image: only that part of the window is measured (keeps the capture program's buttons and text out)")
                     Button("Whole window") { store.region = nil; store.regionMode = false }
                         .disabled(store.region == nil)
                 }
                 Toggle("Follow the star", isOn: $store.followStar)
-                    .help("Move the region with the star as it drifts after each turn")
+                    .hint("Move the region with the star as it drifts after each turn")
                 Text("Set the capture program's preview to a fixed zoom with no auto-stretch; keep exposure and gain on manual.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Stop live capture", systemImage: "stop.circle") { Task { await store.close() } }
@@ -90,7 +90,7 @@ struct CollimateTelescopeSection: View {
                     Picker("Adjust", selection: Binding(get: { el.key }, set: { k in Task { await store.post("element", ["element": .string(k)]) } })) {
                         ForEach(p.elements, id: \.key) { Text($0.title).tag($0.key) }
                     }
-                    .help("Which mirror you collimate now (starts the calibration over)")
+                    .hint("Which mirror you collimate now (starts the calibration over)")
                 } else {
                     LabeledContent("Adjust") { Text(el.title) }
                 }
@@ -122,7 +122,7 @@ struct CollimateAdviceSection: View {
                 }
                 .buttonStyle(.glassProminent).tint(Theme.astro)
                 .disabled(a.collimated || store.busy)
-                .help("Record the advised turns as made (directions \(s.adjusted?.seenFrom ?? "seen from behind the telescope")). \(s.adjusted?.eachTurn ?? "")")
+                .hint("Record the advised turns as made (directions \(s.adjusted?.seenFrom ?? "seen from behind the telescope")). \(s.adjusted?.eachTurn ?? "")")
             } else {
                 Text(s.guide.text).font(.callout)
                 if let p = s.guide.probe, let i = p.firstIndex(where: { $0 != 0 }) {
@@ -131,7 +131,7 @@ struct CollimateAdviceSection: View {
                     }
                     .buttonStyle(.glassProminent).tint(TurnColor.clockwise)
                     .disabled(store.busy)
-                    .help("Turn the screw clockwise (\(s.adjusted?.seenFrom ?? "seen from behind the telescope")) first, then record it. Two probes (A, then B) teach the app your telescope: no camera angle or mirror count needed.")
+                    .hint("Turn the screw clockwise (\(s.adjusted?.seenFrom ?? "seen from behind the telescope")) first, then record it. Two probes (A, then B) teach the app your telescope: no camera angle or mirror count needed.")
                 }
             }
         }
@@ -150,7 +150,7 @@ struct CollimateCalibrationSection: View {
                 LabeledContent("Mirrored") { Text(r.mirrored ? "yes" : "no") }
                 LabeledContent("Fit") { Text(String(format: "%.0f %% misfit · %d steps", r.residual * 100, r.steps)).monospacedDigit() }
             }
-            .help("Learned from your recorded turns: how far one turn moves the shadow, and in which direction on the sensor. Every correction refines it.")
+            .hint("Learned from your recorded turns: how far one turn moves the shadow, and in which direction on the sensor. Every correction refines it.")
         }
     }
 }
@@ -187,7 +187,7 @@ struct CollimateRecordTurnSection: View {
                     }
             }
         }
-        .help("Any turn you made that the app did not suggest. Clockwise = \(s.adjusted?.seenFrom ?? "seen from behind the telescope").")
+        .hint("Any turn you made that the app did not suggest. Clockwise = \(s.adjusted?.seenFrom ?? "seen from behind the telescope").")
     }
 }
 
@@ -201,15 +201,15 @@ struct CollimateSettingsSection: View {
             Picker("Average", selection: Binding(get: { s.options.window }, set: { v in Task { await store.setOption("window", Double(v)) } })) {
                 ForEach([3, 5, 10, 20, 40], id: \.self) { Text("\($0) frames").tag($0) }
             }
-            .help("Frames averaged per step: more frames beat the seeing down")
+            .hint("Frames averaged per step: more frames beat the seeing down")
             Picker("Tolerance", selection: Binding(get: { s.options.tolerance }, set: { v in Task { await store.setOption("tolerance", v) } })) {
                 ForEach([0.01, 0.02, 0.03, 0.05], id: \.self) { Text(String(format: "%.0f %%", $0 * 100)).tag($0) }
             }
-            .help("Offset (fraction of the donut radius) counted as collimated")
+            .hint("Offset (fraction of the donut radius) counted as collimated")
             Picker("Probe", selection: Binding(get: { s.options.probeSixteenths }, set: { v in Task { await store.setOption("probe_sixteenths", Double(v)) } })) {
                 ForEach([1, 2, 4], id: \.self) { Text(sixteenthsText($0) + " turn").tag($0) }
             }
-            .help("Size of the calibration turns")
+            .hint("Size of the calibration turns")
             if let log = s.log {
                 Button("Reveal session log", systemImage: "doc.text") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: log)])

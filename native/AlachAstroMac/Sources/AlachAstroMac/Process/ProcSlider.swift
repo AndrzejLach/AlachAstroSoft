@@ -40,9 +40,9 @@ struct ProcSlider: View {
                 .buttonStyle(.borderless)
                 .opacity(d == nil || d == v ? 0.25 : 1)
                 .disabled(d == nil || d == v)
-                .help(d.map { "Reset to \(String(format: "%.\(control.decimals)f", $0))" } ?? "Reset")
+                .hint(d.map { "Reset to \(String(format: "%.\(control.decimals)f", $0))" } ?? "Reset")
         }
-        .help(control.hint.isEmpty ? label : "\(label): \(control.hint)")
+        .hint(control.hint.isEmpty ? label : "\(label): \(control.hint)")
     }
 }
 

@@ -49,7 +49,7 @@ struct MeasureView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
-                    .help("Open a night's folder (⌘O)")
+                    .hint("Open a night's folder (⌘O)")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
             if app.uvir.venus {
@@ -57,38 +57,40 @@ struct MeasureView: View {
                     Button { Task { await app.uvir.openTable(for: store.folder) } } label: {
                         Label("Filters", systemImage: "camera.filters")
                     }
-                    .help("Venus: UV or IR per stack (suggested from the IR ghost), and the ghost removal")
+                    .hint("Venus: UV or IR per stack (suggested from the IR ghost), and the ghost removal")
                 }
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { store.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                    .keyboardShortcut("z").disabled(!store.canUndo).help("Undo the last outline change (⌘Z)")
+                    .keyboardShortcut("z").disabled(!store.canUndo).hint("Undo the last outline change (⌘Z)")
                 Button { store.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
-                    .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!store.canRedo).help("Redo (⇧⌘Z)")
+                    .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!store.canRedo).hint("Redo (⇧⌘Z)")
                 Toggle(isOn: $store.showRaw) { Label("Raw", systemImage: "square.on.square") }
                     .disabled(!(store.current?.paired ?? false))
-                    .help("Show the raw stack of the pair (the outline is the same)")
+                    .hint("Show the raw stack of the pair (the outline is the same)")
                 Toggle(isOn: $store.showMoons) { Label("Moons", systemImage: "moon.stars") }
-                    .help("Brighten faint moons in the view; the planet is left as is")
+                    .hint("Brighten faint moons in the view; the planet is left as is")
                 Toggle(isOn: $store.showEdges) { Label("RGB edges", systemImage: "camera.filters") }
-                    .help("Each colour channel's edges in its own colour: white = aligned, fringes = shift")
+                    .hint("Each colour channel's edges in its own colour: white = aligned, fringes = shift")
                 Toggle(isOn: $store.showOutline) { Label("Outline", systemImage: "circle.dashed") }
-                    .help("Show the outline frame")
+                    .hint("Show the outline frame")
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { Task { await store.autoMeasureAll() } } label: {
                     Label("Auto-measure all", systemImage: "wand.and.stars")
                 }
+                .hint("Auto-measure all", "Fit the outline on every stack of the folder and write the measurements.")
                 .labelStyle(.titleAndIcon)
                 .buttonStyle(.glassProminent)
                 .tint(Theme.astro)
                 .disabled(store.frames.isEmpty || (store.job != nil && store.job?.finished == nil))
-                .help("Measure every stack of the folder and write the sidecars")
+                .hint("Measure every stack of the folder and write the sidecars")
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
+                    .hint("Inspector", "Show or hide the panel on the right.")
             }
         }
     }
@@ -119,7 +121,7 @@ struct FrameList: View {
                             Text("Fixed by hand").tag("manual")
                         }
                         .labelsHidden().fixedSize().controlSize(.small)
-                        .help("Show every stack, only those that need a look, or those fixed by hand")
+                        .hint("Show every stack, only those that need a look, or those fixed by hand")
                     }
                 }
             }
@@ -157,7 +159,7 @@ struct FrameRowView: View {
                     Text(frame.clock + " UT").font(Theme.brand(13, .medium).monospacedDigit())
                     if let filter { FilterChip(filter: filter) }
                     if edited {
-                        Circle().fill(Theme.run).frame(width: 6, height: 6).help("Unsaved outline edits")
+                        Circle().fill(Theme.run).frame(width: 6, height: 6).hint("Unsaved outline edits")
                     }
                 }
                 Text(frame.name).font(.caption).foregroundStyle(.secondary)
@@ -168,7 +170,7 @@ struct FrameRowView: View {
                 badge
                 if frame.paired {
                     Text("raw + conv").font(.caption2).foregroundStyle(.secondary)
-                        .help("Measured on the sharpened twin; the raw stack gets the same outline")
+                        .hint("Measured on the sharpened twin; the raw stack gets the same outline")
                 }
             }
         }
@@ -361,7 +363,7 @@ struct MeasureInspector: View {
                             set: { v in store.edit { $0.mirrored = v } }))
                         Button("Reset outline", systemImage: "arrow.counterclockwise") { store.resetOutline() }
                             .disabled(store.outline == store.fitted)
-                            .help("Back to the measurement this frame had when you opened it")
+                            .hint("Back to the measurement this frame had when you opened it")
                     }
                 }
                 if advanced, let e = d.payload.measurement?.ephemeris {
@@ -449,7 +451,7 @@ struct OutlineSlider: View {
             // double-click the name to go back to the fitted value (a reset arrow on every row was noise, ux-audit-2 I6)
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { if fitted != nil { store.reset(key) } }
-            .help(fitted.map { "Double-click to reset to \(String(format: "%.\(decimals)f", $0)); Reset outline resets all" } ?? "")
+            .hint(fitted.map { "Double-click to reset to \(String(format: "%.\(decimals)f", $0)); Reset outline resets all" } ?? "")
             .accessibilityAction(named: "Reset \(label)") { store.reset(key) }
             Slider(value: value, in: range.lowerBound...max(range.upperBound, range.lowerBound + step))
         }

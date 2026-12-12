@@ -34,7 +34,7 @@ struct SimCompareSection: View {
                         Text("\(Int((store.blend * 100).rounded())) %").font(.caption.monospacedDigit()).frame(width: 40, alignment: .trailing)
                     }
                 }
-                .help("Blend the simulation over the image")
+                .hint("Blend the simulation over the image")
             default:
                 Toggle("Simulation on the left", isOn: $store.swapped)
             }
@@ -62,7 +62,7 @@ struct SimCompareSection: View {
             }
             .buttonStyle(.glass).tint(nil)
             .disabled(store.shown == nil || store.saving)
-            .help("Choose the comparison pictures, then write them into the image folder's simulated/")
+            .hint("Choose the comparison pictures, then write them into the image folder's simulated/")
         }
     }
 }
@@ -92,7 +92,7 @@ struct SavePicturesSheet: View {
                     Picker("Outlines on", selection: $store.saveOutlinesOn) {
                         Text("None").tag("none"); Text("Image").tag("image"); Text("Simulation").tag("simulation"); Text("Both").tag("both")
                     }
-                    .help("Which pictures of side by side, swipe and blink get the outlines (the overlay picture always has them)")
+                    .hint("Which pictures of side by side, swipe and blink get the outlines (the overlay picture always has them)")
                 } footer: {
                     Text("Into the image folder's simulated/, with the simulation itself and its settings (.sim.json).")
                         .font(.caption).foregroundStyle(.secondary)

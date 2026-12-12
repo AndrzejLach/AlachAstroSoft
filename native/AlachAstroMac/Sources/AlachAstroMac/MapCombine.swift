@@ -202,7 +202,7 @@ struct CoverageBar: View {
         }
         .frame(height: height)
         .clipShape(.rect(cornerRadius: 2))
-        .help("Longitudes 0° to 360°: the coloured part is seen")
+        .hint("Longitudes 0° to 360°: the coloured part is seen")
     }
 }
 
@@ -237,7 +237,7 @@ struct CombineSheet: View {
                         .frame(width: 200)
                         Stepper("Coverage \(Int(c.target)) %", value: $cb.target, in: 80...100, step: 1).frame(width: 160)
                         Toggle("Measure missing nights", isOn: $cb.measure)
-                            .help("Measure stacks that have no measurement yet (sidecars go to each night's measurements/ folder, as in the Measure tab)")
+                            .hint("Measure stacks that have no measurement yet (sidecars go to each night's measurements/ folder, as in the Measure tab)")
                         Button("Find nights") { Task { await c.findNights() } }
                             .buttonStyle(.glassProminent).tint(Theme.astro)
                             .disabled(c.roots.isEmpty || c.running)
@@ -256,17 +256,17 @@ struct CombineSheet: View {
                     TableColumn("Night") { n in
                         HStack(spacing: 4) {
                             Text(n.date).monospacedDigit()
-                            if n.suggested { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.secondary).help("Suggested") }
+                            if n.suggested { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.secondary).hint("Suggested") }
                         }
                     }
                     .width(110)
                     TableColumn("Folder") { n in
                         Text(n.folderName + (n.family.isEmpty ? "" : " · \(n.family)")).foregroundStyle(.secondary).lineLimit(1)
-                            .help(n.folder)
+                            .hint(n.folder)
                     }
                     TableColumn("Stacks") { n in
                         Text("\(n.stacks)").monospacedDigit()
-                            .help(n.leftOut.isEmpty && n.unmeasured == 0 ? "" :
+                            .hint(n.leftOut.isEmpty && n.unmeasured == 0 ? "" :
                                   (n.leftOut + (n.unmeasured > 0 ? ["\(n.unmeasured) not measured"] : [])).joined(separator: "\n"))
                     }
                     .width(50)
@@ -319,7 +319,7 @@ struct CombineSheet: View {
                 .buttonStyle(.glassProminent).tint(Theme.astro)
                 .keyboardShortcut(.defaultAction)
                 .disabled(c.picked.isEmpty || c.running || c.out.isEmpty)
-                .help("Build the combined folder and its map (projections and resolution from the Map section), then open it here")
+                .hint("Build the combined folder and its map (projections and resolution from the Map section), then open it here")
             }
         }
         .padding(20)

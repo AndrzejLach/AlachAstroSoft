@@ -33,24 +33,26 @@ struct DerotateView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
-                    .help("Open a night's folder (⌘O)")
+                    .hint("Open a night's folder (⌘O)")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
                 Toggle(isOn: $store.showRaw) { Label("Show raw", systemImage: "square.on.square") }
                     .disabled(!store.hasBoth)
-                    .help("Compare the preview (sharpened inputs) with the raw result")
+                    .hint("Compare the preview (sharpened inputs) with the raw result")
                 Toggle(isOn: $store.edges) { Label("RGB edges", systemImage: "camera.filters") }
-                    .help("Each colour channel's edges in its own colour: white = aligned, fringes = shift")
+                    .hint("Each colour channel's edges in its own colour: white = aligned, fringes = shift")
                 Toggle(isOn: $store.moons) { Label("Moons", systemImage: "moon.stars") }
-                    .help("Brighten faint moons in the view; the planet is left as is")
+                    .hint("Brighten faint moons in the view; the planet is left as is")
                 Toggle(isOn: $showPanel) { Label("Session analysis", systemImage: "chart.xyaxis.line") }
+                    .hint("Session analysis", "Score of every stack over the night, the recommended window and the reference time.")
             }
             // Preview (⌘↩) and Save image live in the inspector's Reference section: the toolbar overflowed
             // at 1320 px and hid this one (ux-audit-2 I1).
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { showOptions.toggle() } label: { Label("Options", systemImage: "sidebar.trailing") }
+                    .hint("Options", "Show or hide the panel on the right.")
             }
         }
         .task(id: store.folder) {

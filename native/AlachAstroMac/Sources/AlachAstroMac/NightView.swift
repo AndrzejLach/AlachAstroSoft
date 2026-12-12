@@ -230,28 +230,31 @@ struct NightView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
-                    .help("Open a night's folder (⌘O)")
+                    .hint("Open a night's folder (⌘O)")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItem(placement: .primaryAction) {
                 Button { store.reveal() } label: { Label("Reveal in Finder", systemImage: "folder") }
+                    .hint("Reveal in Finder", "Show the night's folder in Finder.")
                     .disabled(store.nights.isEmpty)
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 if store.running {
                     Button(role: .cancel) { store.cancel() } label: { Label("Cancel", systemImage: "stop.fill") }
+                        .hint("Cancel", "Stop the running job; what is finished stays.")
                 } else {
                     Button { Task { await store.run() } } label: { Label("Process night", systemImage: "play.fill") }
                         .labelStyle(.titleAndIcon)   // plain: the card's button is the one accent (ux-audit-2)
                         .disabled(store.groups.isEmpty)
                         .keyboardShortcut(.return, modifiers: .command)
-                        .help("Run the whole night as described (⌘↩)")
+                        .hint("Run the whole night as described (⌘↩)")
                 }
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: { Label("Summary", systemImage: "sidebar.trailing") }
+                    .hint("Summary", "Show or hide the panel on the right.")
             }
         }
         .task { await store.loadPresets() }
@@ -281,7 +284,7 @@ struct NightView: View {
                             Label(URL(fileURLWithPath: r).lastPathComponent, systemImage: "clock.arrow.circlepath")
                         }
                         .buttonStyle(.borderless)
-                        .help(r)
+                        .hint(r)
                     }
                 }
                 .padding(.top, 8)
@@ -325,16 +328,17 @@ struct NightView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Toggle("Also sharpen and colour each result (Process: Auto)", isOn: $store.postprocess)
-                    .help("Writes a _proc version of every derotated picture with the Auto recipe; the derotated originals stay")
+                    .hint("Writes a _proc version of every derotated picture with the Auto recipe; the derotated originals stay")
                 HStack {
                     Button { Task { await store.run() } } label: {
                         Label("Process night", systemImage: "play.fill").padding(.horizontal, 6)
                     }
+                    .hint("Process night  ⌘↩", "Run everything the plan above lists for this night, one step after another.")
                     .buttonStyle(.glassProminent).alachTint().controlSize(.large)
                     .disabled(store.groups.isEmpty || store.running)
                     Button("Change…") { advanced = true }
                         .buttonStyle(.borderless)
-                        .help("Choose another preset, outputs or more folders (Advanced below)")
+                        .hint("Choose another preset, outputs or more folders (Advanced below)")
                 }
                 ForEach(store.notes, id: \.self) { n in
                     Label(n, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
@@ -362,7 +366,7 @@ struct NightView: View {
                         Text(st?.text ?? "—").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button("Open") { app.select(t) }.controlSize(.small)
-                            .help("Open \(t.title)\(t.digit.map { " (⌘\($0))" } ?? "")")
+                            .hint("Open \(t.title)\(t.digit.map { " (⌘\($0))" } ?? "")")
                     }
                     .accessibilityElement(children: .combine)
                     if t != .process { Divider() }
@@ -465,18 +469,18 @@ struct NightView: View {
                 Picker("Preset", selection: $store.preset) {
                     ForEach(store.presets, id: \.name) { p in Text(p.label).tag(p.name).help(p.description) }
                 }
-                .help("What the run does (command line: derot night --preset \(store.preset))")
+                .hint("What the run does (command line: derot night --preset \(store.preset))")
                 Picker("Outputs", selection: $store.outputs) {
                     Text("Raw + preview").tag("raw,preview")
                     Text("Raw only (main)").tag("raw")
                     Text("Preview only (_conv)").tag("preview")
                 }
-                .help("Raw: derotated unsharpened stacks. Preview: the same derotation of the sharpened _conv stacks.")
+                .hint("Raw: derotated unsharpened stacks. Preview: the same derotation of the sharpened _conv stacks.")
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Folders").font(.headline)
                     ForEach(store.folders, id: \.self) { f in
                         HStack {
-                            Label(URL(fileURLWithPath: f).lastPathComponent, systemImage: "folder").help(f)
+                            Label(URL(fileURLWithPath: f).lastPathComponent, systemImage: "folder").hint(f)
                             Spacer()
                             if store.folders.count > 1 {
                                 Button("Remove") { store.folders.removeAll { $0 == f }; Task { await store.rescan() } }
@@ -487,14 +491,15 @@ struct NightView: View {
                     Button { if let f = chooseFolder(prompt: "Add") { store.add(f) } } label: {
                         Label("Add another night folder…", systemImage: "plus")
                     }
+                    .hint("Add a folder", "Process another night's folder in the same run.")
                     .buttonStyle(.borderless)
                 }
                 HStack {
                     Button { Task { await store.run(dryRun: true) } } label: { Label("Dry run", systemImage: "list.bullet.clipboard") }
                         .disabled(store.groups.isEmpty || store.running)
-                        .help("Show what would be done, write nothing")
+                        .hint("Show what would be done, write nothing")
                     Button { savePreset = true } label: { Label("Save as preset…", systemImage: "square.and.arrow.down") }
-                        .help("This preset with these outputs under a name of your own")
+                        .hint("This preset with these outputs under a name of your own")
                         .sheet(isPresented: $savePreset) {
                             SavePresetSheet(service: store.service, base: store.preset, outputs: store.outputs) { name in
                                 savePreset = false

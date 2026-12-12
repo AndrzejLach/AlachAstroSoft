@@ -232,7 +232,7 @@ struct FocusPanel: View {
                     Image(systemName: f.trend > 0 ? "arrow.up.circle.fill" : f.trend < 0 ? "arrow.down.circle.fill" : "equal.circle")
                         .font(.title2)
                         .foregroundStyle(f.trend > 0 ? Theme.ink : f.trend < 0 ? Theme.run : .secondary)
-                        .help(f.trend > 0 ? "Getting sharper" : f.trend < 0 ? "Getting softer" : "Steady")
+                        .hint(f.trend > 0 ? "Getting sharper" : f.trend < 0 ? "Getting softer" : "Steady")
                 }
                 if let q = f.quality {
                     ProgressView(value: min(q, 1)).tint(q > 0.97 ? Theme.ink : .secondary).frame(width: 170)
@@ -244,7 +244,7 @@ struct FocusPanel: View {
                 }
                 HStack(spacing: 10) {
                     Toggle("Beep", isOn: $f.beep).toggleStyle(.switch).controlSize(.mini)
-                        .help("Tone blips that rise in pitch as focus improves")
+                        .hint("Tone blips that rise in pitch as focus improves")
                     Button("Reset best") { f.reset() }.controlSize(.small)
                 }
             }
@@ -256,7 +256,7 @@ struct FocusPanel: View {
             .chartXAxis(.hidden)
             .chartYScale(domain: .automatic(includesZero: false))
             .frame(minWidth: 160)
-            .help("The lucky value over the last 90 s; dashed line = best so far")
+            .hint("The lucky value over the last 90 s; dashed line = best so far")
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text("Focus run").font(.caption.weight(.semibold))

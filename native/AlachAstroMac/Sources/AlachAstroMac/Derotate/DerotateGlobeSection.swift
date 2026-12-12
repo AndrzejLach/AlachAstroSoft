@@ -18,7 +18,7 @@ struct GlobeSection: View {
                 Text("Swing over the seen part").tag("seen")
                 Text("Full rotation").tag("full")
             }
-            .help("A short night saw only part of the planet: the swing keeps the seen part in front, a full turn shows the unseen side in grey")
+            .hint("A short night saw only part of the planet: the swing keeps the seen part in front, a full turn shows the unseen side in grey")
             Picker("Shading", selection: $store.globeShading) {
                 Text("Limb darkening (like a photo)").tag("limb")
                 Text("Flat (like the map)").tag("flat")
@@ -38,26 +38,26 @@ struct GlobeSection: View {
             Picker("Space around", selection: $store.globeMargin) {
                 Text("Tight").tag(0.04); Text("Normal").tag(0.12); Text("Wide").tag(0.2)
             }
-            .help("Empty space around the planet (or Saturn's rings) on each side of the exported picture")
+            .hint("Empty space around the planet (or Saturn's rings) on each side of the exported picture")
             HStack {
                 ForEach(["webp", "mp4", "gif", "apng"], id: \.self) { f in
                     Toggle(f.uppercased(), isOn: fmt(f)).toggleStyle(.checkbox)
                 }
             }
-            .help("APNG is lossless, GIF has 256 colours, MP4 plays everywhere")
+            .hint("APNG is lossless, GIF has 256 colours, MP4 plays everywhere")
             if store.globeFormats.contains("webp") {
                 Picker("WebP quality", selection: $store.globeWebPQuality) {
                     Text("Lossless").tag(101)
                     Text("95").tag(95); Text("90").tag(90); Text("80").tag(80)
                 }
-                .help("90 is about 10x smaller than lossless with no visible change; 80 softens fine detail")
+                .hint("90 is about 10x smaller than lossless with no visible change; 80 softens fine detail")
             }
             Button { Task { await store.exportGlobe() } } label: {
                 Label("Export turn animation", systemImage: "film").frame(maxWidth: .infinity)
             }
             .buttonStyle(.glass).tint(nil)
             .disabled(store.running || store.globeFormats.isEmpty)
-            .help("Starts from the view on the stage (turn it with the Globe view), saved beside the map")
+            .hint("Starts from the view on the stage (turn it with the Globe view), saved beside the map")
             if !store.globeFiles.isEmpty {
                 Button("Reveal in Finder", systemImage: "folder") { store.revealGlobe() }
             }

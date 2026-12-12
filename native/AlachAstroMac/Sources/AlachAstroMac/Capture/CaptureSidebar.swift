@@ -48,7 +48,7 @@ struct CaptureSidebar: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .help("Show in Finder")
+                        .hint("Show in Finder")
                     }
                     // hand-off to the night's steps: the folder of the newest recording (ux-audit F2)
                     if let last = store.recordings.first {
@@ -58,7 +58,7 @@ struct CaptureSidebar: View {
                         } label: {
                             Label("Stack tonight's captures…", systemImage: "arrow.right.circle")
                         }
-                        .help("Open this folder as the night session (Develop → Session): stack, measure and derotate it")
+                        .hint("Open this folder as the night session (Develop → Session): stack, measure and derotate it")
                     }
                 }
             }

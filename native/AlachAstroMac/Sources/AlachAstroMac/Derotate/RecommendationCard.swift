@@ -15,7 +15,7 @@ struct RecommendationCard: View {
             if let c = store.analysis?.card {
                 Text(LocalizedStringKey("**\(c.referenceLabel) UT** · ±\(c.windowHalfMin.formatted()) min · \(c.included) of \(c.total) stacks"))
                     .font(.callout)
-                    .help("Limb fit \(c.fitMode)" + (c.moons ? " · moons on" : "") + (c.rings ? " · rings on" : ""))
+                    .hint("Limb fit \(c.fitMode)" + (c.moons ? " · moons on" : "") + (c.rings ? " · rings on" : ""))
                 ForEach(c.warnings, id: \.self) { w in
                     Label(w, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.run)
                 }
@@ -34,13 +34,13 @@ struct RecommendationCard: View {
             }
             HStack {
                 Button("Apply") { Task { await store.applyRecommended(save: true) } }
-                    .help("Use the recommended stacks, weights, reference and window")
+                    .hint("Use the recommended stacks, weights, reference and window")
                 if advanced {
                     Button("Edit") { Task { await store.applyRecommended(save: false) } }
-                        .help("Load the recommendation into the controls to adjust it")
+                        .hint("Load the recommendation into the controls to adjust it")
                 }
                 Button("Derotate now") { Task { await store.derotateRecommended() } }
-                    .help("Apply the recommendation and derotate with it")
+                    .hint("Apply the recommendation and derotate with it")
             }
             .buttonStyle(.glass).tint(nil)
             .disabled(store.analysis?.card == nil || store.frames.isEmpty || store.running)

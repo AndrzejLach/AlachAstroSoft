@@ -15,7 +15,7 @@ struct SimInspector: View {
                     Text("Phase").tag("phase"); Text("Limb").tag("limb"); Text("Flat").tag("flat")
                 }
                 .pickerStyle(.segmented)
-                .help("Phase: lit by the Sun with the terminator; Limb: limb darkening only; Flat: no shading")
+                .hint("Phase: lit by the Sun with the terminator; Limb: limb darkening only; Flat: no shading")
                 Picker("Limb darkening", selection: $store.ldMode) {
                     Text("From the image").tag("fit"); Text("From the map").tag("map"); Text("Fixed").tag("fixed")
                 }
@@ -26,7 +26,7 @@ struct SimInspector: View {
                             Text(String(format: "%.2f", store.ldK)).font(.caption.monospacedDigit()).frame(width: 40, alignment: .trailing)
                         }
                     }
-                    .help("Minnaert k: 0.5 strong darkening toward the limb, 1 none")
+                    .hint("Minnaert k: 0.5 strong darkening toward the limb, 1 none")
                 }
             }
             if store.isSaturn {
@@ -34,7 +34,7 @@ struct SimInspector: View {
                     Picker("Rings", selection: $store.rings) {
                         Text("Auto").tag("auto"); Text("Ring map").tag("map"); Text("Nominal").tag("nominal"); Text("Off").tag("off")
                     }
-                    .help("Ring map: the night's ring map; Nominal: published optical depths and a brightness model fitted on real nights")
+                    .hint("Ring map: the night's ring map; Nominal: published optical depths and a brightness model fitted on real nights")
                 }
             }
             Section("Moons") {
@@ -44,14 +44,14 @@ struct SimInspector: View {
             Section("Look") {
                 Toggle("Match the image's levels", isOn: $store.matchLevels)
                 Toggle("Match the image's sharpness", isOn: $store.matchBlur)
-                    .help("Blur the simulation like the image's limb (the map's interior already holds the seeing)")
+                    .hint("Blur the simulation like the image's limb (the map's interior already holds the seeing)")
                 LabeledContent("Grid") {
                     HStack {
                         SteppedSlider(value: $store.gridDeg, range: 5...45, step: 5)
                         Text("\(Int(store.gridDeg))°").font(.caption.monospacedDigit()).frame(width: 32, alignment: .trailing)
                     }
                 }
-                .help("Spacing of the outlines' latitude and longitude lines")
+                .hint("Spacing of the outlines' latitude and longitude lines")
             } }
             SimCompareSection()
             if let r = store.shown?.reply { SimFacts(reply: r) }
@@ -75,7 +75,7 @@ struct SimSurfaceSection: View {
                     Text(mapLabel(m)).tag(m.path)
                 }
             }
-            .help("Auto takes the image's night map, else a combined map, nearest in time")
+            .hint("Auto takes the image's night map, else a combined map, nearest in time")
             if let a = store.sources?.auto, store.texture == "auto" {
                 Text(a.reason).font(.caption).foregroundStyle(.secondary)
             }
@@ -87,14 +87,14 @@ struct SimSurfaceSection: View {
                           systemImage: "arrow.down.circle")
                 }
                 .disabled(store.fetching != nil)
-                .help("\(r.source). \(r.licence). Downloaded once, checked against its checksum, then used offline")
+                .hint("\(r.source). \(r.licence). Downloaded once, checked against its checksum, then used offline")
             }
             if let f = store.fetching {
                 HStack { ProgressView().controlSize(.mini); Text(f).font(.caption).lineLimit(1) }
             }
             if let pl = store.sources?.planet {
                 Button("Use my own reference map…", systemImage: "map") { ownMap = true }
-                    .help("Add a map you made elsewhere (equirectangular) as a reference map (derot refmaps add)")
+                    .hint("Add a map you made elsewhere (equirectangular) as a reference map (derot refmaps add)")
                     .sheet(isPresented: $ownMap) {
                         OwnMapSheet(service: store.service, planet: pl) { tif in
                             ownMap = false
@@ -105,32 +105,32 @@ struct SimSurfaceSection: View {
                     }
             }
             Toggle("Processed map", isOn: $store.processedMap)
-                .help("Use the map's newest processed version (Process tab). Off: the original, which keeps the stacks' colour")
+                .hint("Use the map's newest processed version (Process tab). Off: the original, which keeps the stacks' colour")
             LabeledContent("Longitude offset") {
                 HStack {
                     SteppedSlider(value: $store.lonOffset, range: -180...180, step: 0.5)
                     Text(String(format: "%+.1f°", store.lonOffset)).font(.caption.monospacedDigit()).frame(width: 52, alignment: .trailing)
                 }
             }
-            .help("Turn the map's longitudes (a map from another date, or a drifting system)")
+            .hint("Turn the map's longitudes (a map from another date, or a drifting system)")
             HStack {
                 Button("Reset") { store.lonOffset = 0; store.offsetNote = nil }
                     .disabled(store.lonOffset == 0)
-                    .help("Back to the map's own longitudes (offset 0)")
+                    .hint("Back to the map's own longitudes (offset 0)")
                 Button {
                     Task { await store.fitOffset() }
                 } label: {
                     if store.fittingOffset { ProgressView().controlSize(.mini) } else { Text("Fit to image") }
                 }
                 .disabled(store.fittingOffset || store.shown == nil || store.texture == "none")
-                .help("Turn the map until the simulation matches the image best (searched round the whole planet)")
+                .hint("Turn the map until the simulation matches the image best (searched round the whole planet)")
             }
             if let n = store.offsetNote { Text(n).font(.caption).foregroundStyle(.secondary) }
             Picker("Colour", selection: $store.colour) {
                 Text("Auto").tag("auto"); Text("Map").tag("map"); Text("Image").tag("image")
             }
             .pickerStyle(.segmented)
-            .help("Map: the map's own colours. Image: the map's brightness in the image's colour (Auto uses it for reference maps, whose narrow filters tint the belts)")
+            .hint("Map: the map's own colours. Image: the map's brightness in the image's colour (Auto uses it for reference maps, whose narrow filters tint the belts)")
         }
     }
 

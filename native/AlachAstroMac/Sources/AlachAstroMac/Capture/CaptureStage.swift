@@ -73,7 +73,7 @@ struct RateHUD: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .glassEffect(.regular, in: .rect(cornerRadius: 14))
-        .help("Frames per second arriving from the camera, the ROI and bit depth; dropped = frames the camera's own buffer lost")
+        .hint("Frames per second arriving from the camera, the ROI and bit depth; dropped = frames the camera's own buffer lost")
     }
 }
 

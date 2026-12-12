@@ -17,7 +17,7 @@ struct CaptureInspector: View {
             CaptureRecordSection(advanced: advanced)
             Section("Display") {
                 Toggle("Stretch preview", isOn: $store.stretch)
-                    .help("Brighten the preview only; recorded data are never stretched")
+                    .hint("Brighten the preview only; recorded data are never stretched")
             }
             if advanced { advancedSections }
         }
@@ -38,7 +38,7 @@ struct CaptureInspector: View {
                 }
                 if store.ranges[.highSpeed] != nil {
                     Toggle("High speed mode", isOn: $store.settings.highSpeed)
-                        .help("Faster readout at 10-bit (ZWO): more fps, slightly more noise")
+                        .hint("Faster readout at 10-bit (ZWO): more fps, slightly more noise")
                 }
             }
             if store.info?.bayer != nil {
@@ -68,7 +68,7 @@ struct CaptureRecordSection: View {
                     ForEach(CaptureStore.targets, id: \.self) { Text($0).tag($0) }
                 }
                 Button("Highest") { Task { await store.pickHighest() } }
-                    .help("Pick the planet highest in the sky now (needs your observing site)")
+                    .hint("Pick the planet highest in the sky now (needs your observing site)")
             }
             if store.planets?.site == false {
                 HStack {
@@ -82,7 +82,7 @@ struct CaptureRecordSection: View {
                      + (p.altitudeDeg.map { String(format: " · %.0f° up", $0) } ?? "")
                      + (store.target == "Saturn" ? String(format: " (rings ≈ %.0f px)", p.discPx * 2.25 / Double(max(store.settings.bin, 1))) : ""))
                     .font(.caption).foregroundStyle(.secondary)
-                    .help("From the active equipment setup and the ephemeris now; drawn as the dotted circle")
+                    .hint("From the active equipment setup and the ephemeris now; drawn as the dotted circle")
             }
             if advanced { HStack {
                 Text(store.presets[store.target] != nil ? "Uses your last \(store.target) settings" : "\(store.target) defaults")
@@ -90,7 +90,7 @@ struct CaptureRecordSection: View {
                 Spacer()
                 Button("Reset") { store.resetPreset() }.controlSize(.small)
                     .disabled(store.presets[store.target] == nil)
-                    .help("Back to the built-in defaults for this target")
+                    .hint("Back to the built-in defaults for this target")
             } }
             Picker("Limit", selection: $store.limitKind) {
                 Text("Frames").tag("frames"); Text("Seconds").tag("seconds"); Text("None").tag("none")
@@ -113,11 +113,11 @@ struct CaptureRecordSection: View {
                     Button("Choose…") { if let d = chooseFolder(prompt: "Use") { store.root = d } }
                 }
             }
-            .help("Recordings go to <folder>/<Target>/<date>Z/<date-HHMM_T>-<Target>.ser, like ASICap")
+            .hint("Recordings go to <folder>/<Target>/<date>Z/<date-HHMM_T>-<Target>.ser, like ASICap")
             Toggle("Follow the planet", isOn: $store.follow)
-                .help("Move the ROI on the sensor to keep the planet centred as it drifts (preview and recording)")
+                .hint("Move the ROI on the sensor to keep the planet centred as it drifts (preview and recording)")
             if advanced { Toggle("Ingest + grade each recording", isOn: $store.autoIngest)
-                .help("When a recording ends, find and grade the planet in every frame (like the Stack tab's Analyse), ready to stack") }
+                .hint("When a recording ends, find and grade the planet in every frame (like the Stack tab's Analyse), ready to stack") }
         }
         .disabled(store.isRecording)
     }
@@ -143,7 +143,7 @@ struct CaptureExposureSection: View {
                             in: 0.032...2000, step: 1).labelsHidden()
                 }
             }
-            .help("Planets: short enough to freeze the seeing (5–20 ms), long enough for a 50–70 % histogram peak")
+            .hint("Planets: short enough to freeze the seeing (5–20 ms), long enough for a 50–70 % histogram peak")
             LabeledContent("Gain") {
                 HStack {
                     SteppedSlider(value: Binding(get: { Double(store.settings.gain) }, set: { store.settings.gain = Int($0) }),
@@ -155,7 +155,7 @@ struct CaptureExposureSection: View {
                 Stepper("\(store.settings.offset)", value: $store.settings.offset, in: Int(store.controlRange(.offset, 0, 255).lowerBound)...Int(store.controlRange(.offset, 0, 255).upperBound))
                     .monospacedDigit()
             }
-            .help("Black level (ASICap's Brightness): just high enough that no pixel sits at 0") }
+            .hint("Black level (ASICap's Brightness): just high enough that no pixel sits at 0") }
         }
     }
 }
@@ -177,7 +177,7 @@ struct CaptureFrameSection: View {
                                              })) {
                 ForEach(RoiPreset.allCases) { Text($0.label).tag($0) }
             }
-            .help("Region of interest: smaller = faster. 480 × 480 fits Saturn and Jupiter at your scale")
+            .hint("Region of interest: smaller = faster. 480 × 480 fits Saturn and Jupiter at your scale")
             .disabled(store.isRecording)
             if advanced {
             Picker("Bit depth", selection: $store.settings.raw16) {
@@ -197,7 +197,7 @@ struct CaptureFrameSection: View {
             }
             Button("Centre on the planet", systemImage: "scope") { store.centreOnTarget() }
                 .disabled(!store.live.hasTarget)
-                .help("Move the ROI on the sensor so the planet is in the middle")
+                .hint("Move the ROI on the sensor so the planet is in the middle")
         }
     }
 }

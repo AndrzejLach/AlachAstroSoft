@@ -42,36 +42,37 @@ struct CollimateView: View {
                 Button { Task { await store.startCamera() } } label: {
                     Label("Camera", systemImage: "camera.aperture")
                 }
-                .help("Read the camera directly (the Capture tab's camera; close ASICap first)")
+                .hint("Read the camera directly (the Capture tab's camera; close ASICap first)")
                 Button { Task { await store.chooseWindow() } } label: {
                     Label("Live window", systemImage: "macwindow.badge.plus")
                 }
-                .help("Read the capture program's preview window live (ASICap keeps the camera)")
+                .hint("Read the capture program's preview window live (ASICap keeps the camera)")
                 Button { if let d = chooseFolder(prompt: "Watch") { Task { await store.openFolder(d) } } } label: {
                     Label("Watch folder", systemImage: "folder.badge.gearshape")
                 }
-                .help("Watch the folder your capture software saves snapshots to (ASICap, FireCapture)")
+                .hint("Watch the folder your capture software saves snapshots to (ASICap, FireCapture)")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { if let f = chooseFile(types: ["png", "tif", "tiff", "fits", "fit", "jpg", "ser", "avi"]) { Task { await store.analyse(f) } } } label: {
                     Label("Add frame", systemImage: "photo.badge.plus")
                 }
-                .help("Measure one saved frame or a short SER/AVI capture now")
+                .hint("Measure one saved frame or a short SER/AVI capture now")
                 .disabled(store.state?.source.isEmpty ?? true)
                 Button { Task { await store.openSimulator() } } label: { Label("Simulator", systemImage: "cube.transparent") }
-                    .help("Practise on a simulated telescope with a hidden, random rig")
+                    .hint("Practise on a simulated telescope with a hidden, random rig")
                 Toggle(isOn: Binding(get: { app.nightVision }, set: { app.nightVision = $0 })) {
                     Label("Night vision", systemImage: "moon.stars")
                 }
-                .help("Red-on-black display that keeps your dark adaptation")
+                .hint("Red-on-black display that keeps your dark adaptation")
                 Button { Task { await store.close() } } label: { Label("Stop", systemImage: "stop.circle") }
-                    .help("Stop watching (the session log stays in <folder>/collimation)")
+                    .hint("Stop watching (the session log stays in <folder>/collimation)")
                     .disabled(!store.isOpen)
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: { Label("Advice", systemImage: "sidebar.trailing") }
+                    .hint("Advice", "Show or hide the panel on the right.")
             }
         }
     }

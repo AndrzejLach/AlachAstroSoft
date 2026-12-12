@@ -212,7 +212,7 @@ struct AdcMeter: View {
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .help("Where blue sits relative to red (px, as on screen). Red dot = red image; arrow = blue. Amber: the atmosphere's spread from the baseline. Grey disc: close enough")
+        .hint("Where blue sits relative to red (px, as on screen). Red dot = red image; arrow = blue. Amber: the atmosphere's spread from the baseline. Grey disc: close enough")
     }
 }
 
@@ -285,14 +285,14 @@ struct AdcButtons: View {
                 Button("Record baseline") { Task { await adc.baseline() } }
                     .buttonStyle(.glassProminent).alachTint()
                     .disabled(adc.state?.current == nil)
-                    .help("The ADC is at no correction now: remember the atmosphere's own spread and direction")
+                    .hint("The ADC is at no correction now: remember the atmosphere's own spread and direction")
             } else {
                 Button { Task { await adc.turned("cw") } } label: { Label("Turned clockwise", systemImage: "arrow.clockwise") }
                     .buttonStyle(a?.rotate == "cw" ? AnyPrimitiveButtonStyle(.glassProminent) : AnyPrimitiveButtonStyle(.glass))
-                    .help("You turned the ADC body clockwise (seen from behind the camera)")
+                    .hint("You turned the ADC body clockwise (seen from behind the camera)")
                 Button { Task { await adc.turned("ccw") } } label: { Label("Turned counter-clockwise", systemImage: "arrow.counterclockwise") }
                     .buttonStyle(a?.rotate == "ccw" ? AnyPrimitiveButtonStyle(.glassProminent) : AnyPrimitiveButtonStyle(.glass))
-                    .help("You turned the ADC body counter-clockwise (seen from behind the camera)")
+                    .hint("You turned the ADC body counter-clockwise (seen from behind the camera)")
             }
             Button("Start over") { Task { await adc.reset() } }.buttonStyle(.glass).tint(nil)
         }
@@ -331,7 +331,7 @@ struct AdcSection: View {
                         Button("Save setting") { Task { await adc.save() } }.controlSize(.small)
                     }
                 }
-                .help("The lever / scale value your ADC shows now (optional). Saved with the altitude, so next time the helper suggests it")
+                .hint("The lever / scale value your ADC shows now (optional). Saved with the altitude, so next time the helper suggests it")
                 if let s = adc.state?.saved {
                     Text((s.practice == true ? "Practice (not logged)" : "Saved") + (s.lever.map { String(format: ": lever %.1f", $0) } ?? "")
                          + (s.altitudeDeg.map { String(format: " at %.0f°", $0) } ?? ""))
@@ -340,10 +340,10 @@ struct AdcSection: View {
                 if let sim = adc.sim {
                     LabeledContent("Simulated ADC") {
                         HStack(spacing: 4) {
-                            Button { sim.turnADC(degrees: 5) } label: { Image(systemName: "arrow.clockwise").accessibilityLabel("Turn clockwise 5 degrees") }.help("Turn the practice ADC clockwise 5°")
-                            Button { sim.turnADC(degrees: -5) } label: { Image(systemName: "arrow.counterclockwise").accessibilityLabel("Turn counter-clockwise 5 degrees") }.help("Turn it counter-clockwise 5°")
-                            Button { sim.moveADCLever(-0.05) } label: { Image(systemName: "minus").accessibilityLabel("Close the prisms") }.help("Close the prisms a little")
-                            Button { sim.moveADCLever(0.05) } label: { Image(systemName: "plus").accessibilityLabel("Open the prisms") }.help("Open the prisms a little")
+                            Button { sim.turnADC(degrees: 5) } label: { Image(systemName: "arrow.clockwise").accessibilityLabel("Turn clockwise 5 degrees") }.hint("Turn the practice ADC clockwise 5°")
+                            Button { sim.turnADC(degrees: -5) } label: { Image(systemName: "arrow.counterclockwise").accessibilityLabel("Turn counter-clockwise 5 degrees") }.hint("Turn it counter-clockwise 5°")
+                            Button { sim.moveADCLever(-0.05) } label: { Image(systemName: "minus").accessibilityLabel("Close the prisms") }.hint("Close the prisms a little")
+                            Button { sim.moveADCLever(0.05) } label: { Image(systemName: "plus").accessibilityLabel("Open the prisms") }.hint("Open the prisms a little")
                         }
                         .controlSize(.small)
                     }
@@ -352,7 +352,7 @@ struct AdcSection: View {
             } else {
                 Button(adc.starting ? "Starting…" : "Set up the ADC", systemImage: "rainbow") { Task { await adc.open() } }
                     .disabled(adc.starting || capture.selectedID == nil || capture.isRecording)
-                    .help("Measure the red–blue fringe live and get step-by-step advice to rotate and open the ADC")
+                    .hint("Measure the red–blue fringe live and get step-by-step advice to rotate and open the ADC")
             }
         }
         .task(id: capture.target) { await adc.loadPrediction() }
@@ -383,6 +383,6 @@ struct AdcNightStrip: View {
             }
             .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
         }
-        .help("Red–blue spread over the coming hours while the planet is above 5° (amber: a pixel or more, where an ADC helps)")
+        .hint("Red–blue spread over the coming hours while the planet is above 5° (amber: a pixel or more, where an ADC helps)")
     }
 }

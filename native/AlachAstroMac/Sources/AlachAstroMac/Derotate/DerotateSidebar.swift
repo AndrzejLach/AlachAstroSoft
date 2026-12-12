@@ -20,7 +20,7 @@ struct DerotateSidebar: View {
                     Label("Maps and globe…", systemImage: AppTab.maps.symbol).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass).tint(nil)
-                .help("Explore → Maps: a map of the whole night from the stacks in use, polar views, the 3D globe")
+                .hint("Explore → Maps: a map of the whole night from the stacks in use, polar views, the 3D globe")
             }
         }
         .formStyle(.grouped)
@@ -55,7 +55,7 @@ struct DerotateReferenceSection: View {
                 }
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
-            .help("The moment the derotated image shows: every stack is rotated to this time. Drag between the first and the last frame of the session.")
+            .hint("The moment the derotated image shows: every stack is rotated to this time. Drag between the first and the last frame of the session.")
             LabeledContent {
                 HStack {
                     TextField("Window", value: $store.windowMin, format: .number.precision(.fractionLength(0...1)))
@@ -67,7 +67,7 @@ struct DerotateReferenceSection: View {
                 Text("Window")
                 Text("stacks within ±\((store.windowMin / 2).formatted(.number.precision(.fractionLength(0...1)))) min of the reference")
             }
-            .help("Total time span of stacks combined into one image, centred on the reference time")
+            .hint("Total time span of stacks combined into one image, centred on the reference time")
             if advanced { LabeledContent("Series step") {
                 HStack {
                     TextField("Series step", value: $store.everyMin, format: .number.precision(.fractionLength(0...1)))
@@ -88,12 +88,12 @@ struct DerotateReferenceSection: View {
                 Text("Raw only (main)").tag("raw")
                 Text("Preview only (_conv)").tag("preview")
             }
-            .help("Raw: derotated unsharpened stacks, for your final processing.\nPreview: the same derotation of the sharpened _conv stacks, to judge it right away.")
+            .hint("Raw: derotated unsharpened stacks, for your final processing.\nPreview: the same derotation of the sharpened _conv stacks, to judge it right away.")
             }
             HStack {
                 Button("Preview") { Task { await store.run("preview") } }
                     .keyboardShortcut(.return, modifiers: .command)
-                    .help("Derotate with these options and show the result (⌘↩)")
+                    .hint("Derotate with these options and show the result (⌘↩)")
                 Button("Save image") { Task { await store.run("save") } }.buttonStyle(.glassProminent).alachTint()
                 if advanced { Button("Save series") { Task { await store.run("series") } } }
             }
@@ -113,14 +113,14 @@ struct DerotateRollingSection: View {
         @Bindable var store = store
         Section("Rolling") {
             Stepper("Batch \(store.batchSize) frames", value: $store.batchSize, in: 2...60)
-                .help("Rolling: each image from N consecutive frames (1-N, 2-N+1, ...)")
+                .hint("Rolling: each image from N consecutive frames (1-N, 2-N+1, ...)")
             Stepper("Step \(store.batchStep)", value: $store.batchStep, in: 1...30)
             Button { Task { await store.run("rolling") } } label: {
                 Label("Save rolling", systemImage: "film.stack").frame(maxWidth: .infinity)
             }
             .buttonStyle(.glass).tint(nil)
             .disabled(store.frames.isEmpty || store.running)
-            .help("Derotate every batch of consecutive selected frames, for an animation")
+            .hint("Derotate every batch of consecutive selected frames, for an animation")
             Text("Derotated images only, no processing: raw stacks → rolling-N\(store.batchSize)\(store.batchStep > 1 ? "-s\(store.batchStep)" : "")/raw, _conv stacks → …/conv. Process one folder, then make the animation in the Process tab.")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(store.rollingDirs, id: \.self) { d in
@@ -132,7 +132,7 @@ struct DerotateRollingSection: View {
                         app.select(.process)   // Process loads this outcome when it appears
                     }
                     .buttonStyle(.borderless)
-                    .help("Open this folder in the Process tab: Apply to folder, then Animation")
+                    .hint("Open this folder in the Process tab: Apply to folder, then Animation")
                 }
             }
             if !store.rollingDirs.isEmpty {

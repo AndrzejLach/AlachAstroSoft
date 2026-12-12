@@ -341,7 +341,7 @@ struct ZoomControls: View {
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(width: 30, height: 30)
                 }
-                .help("Zoom \(camera.percent) %. Click for actual size, 100 % (⌘0)")
+                .hint("Zoom \(camera.percent) %. Click for actual size, 100 % (⌘0)")
             }
             .buttonStyle(.glass).tint(nil)   // neutral glass (no tint: never the accent)
         }
@@ -366,6 +366,6 @@ struct ZoomButton: View {
             Image(systemName: symbol).frame(width: 30, height: 30)
         }
         .disabled(!enabled)
-        .help(help)
+        .hint(help)
     }
 }

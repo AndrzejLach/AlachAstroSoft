@@ -137,12 +137,12 @@ struct EphemerisView: View {
                     DatePicker("From", selection: $store.start, displayedComponents: [.date, .hourAndMinute])
                     DatePicker("To", selection: $store.end, displayedComponents: [.date, .hourAndMinute])
                     TextField("Step", text: $store.step, prompt: Text("10m"))
-                        .help("30s, 10m, 1h, 1d")
+                        .hint("30s, 10m, 1h, 1d")
                 }
                 .environment(\.timeZone, TimeZone(identifier: "UTC")!)
                 Section("Observer") {
                     TextField("Site", text: $store.site, prompt: Text("geo"))
-                        .help("lat,lon[,elevation_m] (east longitude +), or 'geo' for geocentre")
+                        .hint("lat,lon[,elevation_m] (east longitude +), or 'geo' for geocentre")
                     Toggle("Moons", isOn: $store.moons)
                 }
                 Section {
@@ -201,7 +201,7 @@ struct EphemerisView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button { Task { await store.exportCSV() } } label: { Label("Export CSV", systemImage: "square.and.arrow.up") }
                     .disabled(store.current.rows.isEmpty)
-                    .help("Export the shown table as CSV")
+                    .hint("Export the shown table as CSV")
             }
         }
         .task { await store.loadDefaults() }

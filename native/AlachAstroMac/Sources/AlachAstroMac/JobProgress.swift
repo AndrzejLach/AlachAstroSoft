@@ -60,7 +60,7 @@ struct JobProgressView: View {
                 Button("Cancel", systemImage: "xmark", action: cancel)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.glass).tint(nil)
-                    .help("Cancel")
+                    .hint("Cancel")
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -139,7 +139,7 @@ struct ActivityButton: View {
                         .symbolEffect(.pulse, options: .repeating)
                 }
             }
-            .help(center.running.isEmpty ? "Recent jobs" : "\(center.running.count) job(s) running: \(center.running.map(\.title).joined(separator: ", "))")
+            .hint(center.running.isEmpty ? "Recent jobs" : "\(center.running.count) job(s) running: \(center.running.map(\.title).joined(separator: ", "))")
             .popover(isPresented: $shown, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Jobs").font(.headline)

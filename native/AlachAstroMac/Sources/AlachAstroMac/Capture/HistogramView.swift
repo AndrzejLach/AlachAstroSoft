@@ -37,6 +37,6 @@ struct HistogramView: View {
                 ctx.stroke(m, with: .color(Theme.run.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             }
         }
-        .help("Raw levels from the camera (before any display stretch). Planets: keep the peak in the shaded 50–70 % band")
+        .hint("Raw levels from the camera (before any display stretch). Planets: keep the peak in the shaded 50–70 % band")
     }
 }

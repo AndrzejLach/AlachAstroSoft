@@ -39,6 +39,6 @@ struct SeeingTrace: View {
             }
         }
         .frame(width: 300)
-        .help("Detail on the planet (Laplacian / brightness) over the last 2 minutes. Peaks = steady air; record when it rises. Dashed: the last minute's best")
+        .hint("Detail on the planet (Laplacian / brightness) over the last 2 minutes. Peaks = steady air; record when it rises. Dashed: the last minute's best")
     }
 }

@@ -37,7 +37,7 @@ struct CollimateStage: View {
                     HStack {
                         Button("Camera") { Task { await store.startCamera() } }
                             .buttonStyle(.glassProminent).alachTint()
-                            .help("Read the camera directly (close ASICap first)")
+                            .hint("Read the camera directly (close ASICap first)")
                         Button("Live window…") { Task { await store.chooseWindow() } }
                             .buttonStyle(.glass).tint(nil)
                         Button("Watch folder…") { if let d = chooseFolder(prompt: "Watch") { Task { await store.openFolder(d) } } }

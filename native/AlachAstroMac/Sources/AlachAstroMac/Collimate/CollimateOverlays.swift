@@ -21,7 +21,7 @@ struct OffsetHUD: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
             .glassEffect(.regular, in: .rect(cornerRadius: 14))
-            .help("Secondary shadow offset from the disc centre, as a fraction of the disc radius (average of the newest frames, ± standard error)")
+            .hint("Secondary shadow offset from the disc centre, as a fraction of the disc radius (average of the newest frames, ± standard error)")
         }
     }
 }
@@ -40,7 +40,7 @@ struct AreaOverlay: View {
                        with: .color(Theme.astroOnPlate.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
         }
         .allowsHitTesting(false)
-        .help("Searched for the star: the capture program's preview (its panels are left out)")
+        .hint("Searched for the star: the capture program's preview (its panels are left out)")
     }
 }
 

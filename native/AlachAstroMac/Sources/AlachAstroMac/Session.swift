@@ -128,7 +128,7 @@ struct StepBar: View {
                 }
                 .buttonStyle(.glassProminent)
                 .controlSize(.small)
-                .help(s?.step(t)?.text ?? "")
+                .hint(s?.step(t)?.text ?? "")
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
@@ -162,7 +162,7 @@ private struct StepButton: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help("\(tab.title)\(tab.digit.map { " (⌘\($0))" } ?? "")\(step.map { ": \($0.text)" } ?? "")")
+        .hint("\(tab.title)\(tab.digit.map { " (⌘\($0))" } ?? "")\(step.map { ": \($0.text)" } ?? "")")
         .accessibilityLabel(tab.area == .process ? "\(tab.title) step" : tab.title)
         .accessibilityValue(step.map { "\(stateWord), \($0.text)" } ?? "")
         .accessibilityAddTraits(current ? .isSelected : [])
@@ -203,7 +203,7 @@ struct HandoffBanner: View {
                 Label(h.text, systemImage: "arrow.down.forward.circle").font(.callout).lineLimit(2)
                 if let p = h.previous {
                     Button("Undo") { app.session.notes[tab] = nil; undo(p) }.controlSize(.small)
-                        .help("Back to \(URL(fileURLWithPath: p).lastPathComponent)")
+                        .hint("Back to \(URL(fileURLWithPath: p).lastPathComponent)")
                 }
                 Button { app.session.notes[tab] = nil } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless).accessibilityLabel("Dismiss")

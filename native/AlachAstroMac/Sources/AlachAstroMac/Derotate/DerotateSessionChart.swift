@@ -80,7 +80,7 @@ struct SessionChartView: View {
                         }
                 }
             }
-            .help("Click a stack to put it in or out")
+            .hint("Click a stack to put it in or out")
         } else {
             ContentUnavailableView(store.analysisNote, systemImage: "chart.dots.scatter")
         }

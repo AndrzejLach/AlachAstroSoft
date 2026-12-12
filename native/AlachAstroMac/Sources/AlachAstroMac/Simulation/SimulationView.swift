@@ -25,6 +25,7 @@ struct SimulationView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { if let d = chooseFolder() { Task { await store.openFolder(d) } } } label: { Label("Open folder", systemImage: "folder") }
+                    .hint("Open folder", "Open a folder of measured images to compare with the simulation.")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
@@ -36,20 +37,21 @@ struct SimulationView: View {
                     Label("Overlay", systemImage: "circle.dashed.rectangle").tag("overlay")
                 }
                 .pickerStyle(.segmented)
-                .help("Side by side · Blink (hold Space for the simulation) · Swipe (drag the divider, ← →) · Overlay (outlines on the image)")
+                .hint("Side by side · Blink (hold Space for the simulation) · Swipe (drag the divider, ← →) · Overlay (outlines on the image)")
                 if store.mode == "side" {
                     Button { store.swapped.toggle() } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }
-                        .help("Put the simulation on the left")
+                        .hint("Put the simulation on the left")
                 }
                 Toggle(isOn: $store.showOutlines) { Label("Outlines", systemImage: "circle.dashed") }
-                    .help("Draw the simulated limb, terminator, grid, longitude 0, rings and moons (Options → Compare: which pictures and lines)")
+                    .hint("Draw the simulated limb, terminator, grid, longitude 0, rings and moons (Options → Compare: which pictures and lines)")
                 Button { store.showSaveSheet = true } label: { Label("Save pictures…", systemImage: "square.and.arrow.down") }
                     .disabled(store.shown == nil || store.saving)
-                    .help("Write the simulation and the comparison pictures into the folder's simulated/ (like derot simulate)")
+                    .hint("Write the simulation and the comparison pictures into the folder's simulated/ (like derot simulate)")
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: { Label("Options", systemImage: "sidebar.trailing") }
+                    .hint("Options", "Show or hide the panel on the right.")
             }
         }
         // runs when the tab is shown and again when an earlier step's outcome changes meanwhile

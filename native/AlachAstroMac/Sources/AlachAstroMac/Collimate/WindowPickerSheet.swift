@@ -46,7 +46,7 @@ struct WindowPickerSheet: View {
                     dismiss()
                     Task { await store.openSimulatorWindow() }
                 }
-                .help("A simulated telescope in a window of this app, read through the same live capture as ASICap")
+                .hint("A simulated telescope in a window of this app, read through the same live capture as ASICap")
                 .disabled(store.needsPermission)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

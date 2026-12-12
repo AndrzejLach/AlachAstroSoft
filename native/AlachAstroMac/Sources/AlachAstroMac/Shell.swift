@@ -265,13 +265,13 @@ struct TabPicker: View {
                     }
                 }
                 .pickerStyle(.menu).labelsHidden().fixedSize()
-                .help("Switch view (⌘1–⌘9)")
+                .hint("Switch view (⌘1–⌘9)")
             } else {
                 Picker("Area", selection: Binding(get: { app.tab.area }, set: { app.select(area: $0) })) {
                     ForEach(AppArea.allCases) { a in Text(a.title).tag(a).help(a.help) }
                 }
                 .pickerStyle(.segmented).fixedSize()
-                .help("⌃⌘1 Observe · ⌃⌘2 Develop · ⌃⌘3 Explore")
+                .hint("⌃⌘1 Observe · ⌃⌘2 Develop · ⌃⌘3 Explore")
                 // the views of an area are in the second row under the toolbar (AreaBar), for every area
             }
             ActivityButton()
@@ -390,7 +390,7 @@ struct InspectorMode: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .help("Simple: what most nights need. Advanced: every option.")
+            .hint("Simple: what most nights need. Advanced: every option.")
         }
     }
 }
@@ -417,8 +417,11 @@ extension View {
 /// title and an explanation appears under it, in a borderless panel that never takes clicks or focus.
 /// Works in toolbars and inspectors alike; any click, key or leaving the view hides it.
 extension View {
-    func hint(_ title: String? = nil, _ text: String) -> some View {
+    func hint(_ title: String?, _ text: String) -> some View {
         modifier(HintModifier(title: title, text: text))
+    }
+    func hint(_ text: String) -> some View {
+        modifier(HintModifier(title: nil, text: text))
     }
 }
 

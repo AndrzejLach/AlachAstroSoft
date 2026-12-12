@@ -16,7 +16,7 @@ struct SimFileList: View {
                             Text(String(format: "%.3f", m)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
-                    .help(f.measured ? f.name : (f.reason ?? "not measured"))
+                    .hint(f.measured ? f.name : (f.reason ?? "not measured"))
                     .tag(f.path)
                 }
             }

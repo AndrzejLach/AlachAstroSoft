@@ -25,7 +25,7 @@ struct RecipeInspector: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .help("Auto, then the tools grouped by what they do. The image is always processed in this order: "
+                .hint("Auto, then the tools grouped by what they do. The image is always processed in this order: "
                       + (store.meta?.steps ?? []).map(\.title).joined(separator: " → "))
             }
             if tab == Self.autoTab {
@@ -55,7 +55,7 @@ struct SimpleRecipe: View {
                 }
                 .buttonStyle(.glassProminent).alachTint()
                 .disabled(store.path == nil)
-                .help("Every step from the image: noise, seeing, brightness. The sliders below adjust what Auto chose.")
+                .hint("Every step from the image: noise, seeing, brightness. The sliders below adjust what Auto chose.")
                 if !store.status.isEmpty { Text(store.status).font(.caption).foregroundStyle(.secondary) }
             }
             Section("Adjust") {
@@ -72,7 +72,7 @@ struct SimpleRecipe: View {
                             .accessibilityLabel(m.label)
                             .accessibilityValue(fmt(m, store.macro(m)))
                     }
-                    .help(m.hint)
+                    .hint(m.hint)
                     .disabled(store.path == nil || store.unchanged)
                 }
                 Button("Back to Auto") { store.resetMacros() }
@@ -112,7 +112,7 @@ struct StepSection: View {
                            selection: Binding(get: { store.choice(step.key, c.field) }, set: { store.setChoice(step.key, c.field, $0) })) {
                         ForEach(c.options, id: \.value) { o in Text(o.label).tag(o.value) }
                     }
-                    .help(c.hint)
+                    .hint(c.hint)
                 }
                 if step.key == "deconv" { PsfPreview() }
                 ForEach(rows(step).filter { visible($0.control) }, id: \.id) { r in
@@ -125,7 +125,7 @@ struct StepSection: View {
                             Text(URL(fileURLWithPath: store.palette).lastPathComponent).tag(store.palette)
                         }
                     }
-                    .help("Colours of the planet by brightness, taken from NASA true-colour images (or a reference image of yours)")
+                    .hint("Colours of the planet by brightness, taken from NASA true-colour images (or a reference image of yours)")
                 }
             } }
         } header: {

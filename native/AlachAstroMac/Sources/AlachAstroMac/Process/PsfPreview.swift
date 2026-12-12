@@ -25,7 +25,7 @@ struct PsfPreview: View {
                 }
                 Spacer(minLength: 0)
             }
-            .help(details(i))
+            .hint(details(i))
         }
     }
 

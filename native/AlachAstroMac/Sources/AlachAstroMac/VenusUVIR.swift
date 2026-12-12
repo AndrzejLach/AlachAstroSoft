@@ -250,7 +250,7 @@ struct FilterChip: View {
             .padding(.horizontal, 6).padding(.vertical, 1.5)
             .foregroundStyle(filter == "UV" ? Color(red: 0.55, green: 0.62, blue: 1.0) : Color(red: 1.0, green: 0.55, blue: 0.45))
             .background(Capsule().strokeBorder(.secondary.opacity(0.5), lineWidth: 0.8))
-            .help(filter == "UV" ? "Taken through the UV filter" : "Taken through the IR filter")
+            .hint(filter == "UV" ? "Taken through the UV filter" : "Taken through the IR filter")
     }
 }
 
@@ -318,18 +318,18 @@ struct FiltersSheet: View {
             HStack {
                 Button("Find filters") { Task { await store.suggest() } }
                     .disabled(store.running || store.tableFolder == nil)
-                    .help("Suggest UV or IR for every stack from the IR ghost and the disc's shape")
+                    .hint("Suggest UV or IR for every stack from the IR ghost and the disc's shape")
                 if store.tagged {
                     Button("Remove ghost again") { Task { await store.clean() } }
                         .disabled(store.running)
-                        .help("Clean the UV stacks again into filters/UV/deghost (the originals never change)")
+                        .hint("Clean the UV stacks again into filters/UV/deghost (the originals never change)")
                 }
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save & remove ghost") { Task { await store.saveAndClean() } }
                     .buttonStyle(.glassProminent).tint(Theme.astro)
                     .disabled(store.rows.isEmpty || store.running)
-                    .help("Write the table to derot.toml [filters], link the stacks into filters/UV and filters/IR, then remove the IR ghost from the UV stacks")
+                    .hint("Write the table to derot.toml [filters], link the stacks into filters/UV and filters/IR, then remove the IR ghost from the UV stacks")
             }
             .padding(16)
         }
@@ -386,6 +386,7 @@ struct ColourSection: View {
                 Button { Task { await store.openTable(for: derot.folder) } } label: {
                     Label("Filters…", systemImage: "camera.filters").frame(maxWidth: .infinity)
                 }
+                .hint("Filters", "Check which stacks were taken through the UV and the IR filter.")
                 .buttonStyle(.glass).tint(nil)
             } else {
                 LabeledContent("IR in green") {
@@ -394,28 +395,28 @@ struct ColourSection: View {
                         Text("\(Int((s.gIR * 100).rounded())) %").font(.body.monospacedDigit()).frame(width: 40, alignment: .trailing)
                     }
                 }
-                .help("G = this share of IR + the rest of UV (your Photoshop recipe: 50 %)")
+                .hint("G = this share of IR + the rest of UV (your Photoshop recipe: 50 %)")
                 Toggle("Brightness from UV", isOn: $s.brightnessUV)
-                    .help("The cloud detail is in UV: each pixel keeps the mix's colour at UV's brightness")
+                    .hint("The cloud detail is in UV: each pixel keeps the mix's colour at UV's brightness")
                 Toggle("Grey glow around the planet", isOn: $s.greyGlow)
-                    .help("IR's halo is wider than UV's and turns orange beyond the limb; this fades the colour to grey there")
+                    .hint("IR's halo is wider than UV's and turns orange beyond the limb; this fades the colour to grey there")
                 Toggle("Use processed UV and IR", isOn: $s.useProcessed)
-                    .help("Take the newest processed version (_proc) of each derotated UV / IR image when there is one")
+                    .hint("Take the newest processed version (_proc) of each derotated UV / IR image when there is one")
                 Toggle("At the reference time above", isOn: $s.momentFromReference)
-                    .help("Off: the middle of the time both filters were taken")
+                    .hint("Off: the middle of the time both filters were taken")
                 Button { Task { await run() } } label: {
                     Label("Make colour image", systemImage: "paintpalette").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass).tint(nil)
                 .disabled(store.running || derot.running)
-                .help("Derotate UV and IR to the same moment and frame (kept in compose/UV and compose/IR), then mix them into compose/")
+                .hint("Derotate UV and IR to the same moment and frame (kept in compose/UV and compose/IR), then mix them into compose/")
                 HStack {
                     Button("Process UV…") { process("UV") }
                     Button("Process IR…") { process("IR") }
                     Button("Filters…") { Task { await store.openTable(for: derot.folder) } }
                 }
                 .buttonStyle(.borderless)
-                .help("Open the derotated UV or IR images in the Process tab; save there, then make the colour image again")
+                .hint("Open the derotated UV or IR images in the Process tab; save there, then make the colour image again")
                 if !store.colour.isEmpty {
                     Picker("Show", selection: Binding(get: { derot.colourOnStage ?? "" }, set: { derot.showColour($0) })) {
                         ForEach(store.colour, id: \.self) { p in

@@ -253,7 +253,7 @@ struct SetupMenu: View {
         }
         .menuIndicator(.visible)
         .fixedSize()
-        .help(helpText)
+        .hint(helpText)
         .task { if eq.state == nil { await eq.load() } }
     }
 
@@ -412,7 +412,7 @@ private struct SetupsPane: View {
                         sel = eq.setups.count - 1
                     } label: { Image(systemName: "plus").accessibilityLabel("Add") }
                     .disabled(eq.scopes.isEmpty || eq.cameras.isEmpty)
-                    .help("Add a setup (needs a scope and a camera)")
+                    .hint("Add a setup (needs a scope and a camera)")
                     Button {
                         guard let i = sel, eq.setups.indices.contains(i), eq.setups.count > 1 else { return }
                         let gone = eq.setups.remove(at: i)
@@ -449,7 +449,7 @@ private struct SetupsPane: View {
                             Stepper("", value: $eq.setups[i].barlow, in: 1.1...6, step: 0.1).labelsHidden()
                         }
                     }
-                    .help("The barlow's nominal factor; the real one depends on its distance to the sensor and is measured from your nights")
+                    .hint("The barlow's nominal factor; the real one depends on its distance to the sensor and is measured from your nights")
                 }
                 Toggle("ADC (atmospheric dispersion corrector)", isOn: $eq.setups[i].adc)
                 HStack {
@@ -521,7 +521,7 @@ private struct ScopesPane: View {
                         eq.scopes.remove(at: i); sel = 0
                     } label: { Image(systemName: "minus").accessibilityLabel("Remove") }
                     .disabled(sel.map { i in eq.scopes.indices.contains(i) && eq.setups.contains { $0.scope == eq.scopes[i].name } } ?? true)
-                    .help("A scope used by a setup cannot be removed")
+                    .hint("A scope used by a setup cannot be removed")
                     Spacer()
                 }
             }
@@ -538,7 +538,7 @@ private struct ScopesPane: View {
                     TextField("Central obstruction (%)",
                               value: Binding(get: { s.obstruction.map { $0 * 100 } }, set: { eq.scopes[i].obstruction = $0.map { $0 / 100 } }),
                               format: .number, prompt: Text("unknown"))
-                        .help("Secondary mirror diameter / aperture. Collimate checks the donut's shadow against it.")
+                        .hint("Secondary mirror diameter / aperture. Collimate checks the donut's shadow against it.")
                 }
                 .formStyle(.grouped)
             }
@@ -580,13 +580,13 @@ private struct CamerasPane: View {
                         }
                     } label: { Image(systemName: "plus").accessibilityLabel("Add") }
                     .menuIndicator(.hidden).fixedSize()
-                    .help("Add a camera: pick a model from the catalog, take it from the connected camera, or type it in")
+                    .hint("Add a camera: pick a model from the catalog, take it from the connected camera, or type it in")
                     Button {
                         guard let i = sel, eq.cameras.indices.contains(i) else { return }
                         eq.cameras.remove(at: i); sel = 0
                     } label: { Image(systemName: "minus").accessibilityLabel("Remove") }
                     .disabled(sel.map { i in eq.cameras.indices.contains(i) && eq.setups.contains { $0.camera == eq.cameras[i].name } } ?? true)
-                    .help("A camera used by a setup cannot be removed")
+                    .hint("A camera used by a setup cannot be removed")
                     Spacer()
                 }
             }
@@ -614,7 +614,7 @@ private struct CamerasPane: View {
                     Picker("Colour", selection: $eq.cameras[i].colour) {
                         ForEach(eq.state?.colours ?? [c.colour], id: \.self) { Text($0 == "mono" ? "Mono" : "Colour, Bayer \($0)").tag($0) }
                     }
-                    .help("For reference: captures take their Bayer pattern from the capture log, the SER header or derot.toml [ingest] bayer")
+                    .hint("For reference: captures take their Bayer pattern from the capture log, the SER header or derot.toml [ingest] bayer")
                     Picker("Bit depth", selection: $eq.cameras[i].bitDepth) {
                         ForEach([8, 10, 12, 14, 16], id: \.self) { Text("\($0)-bit").tag($0) }
                     }

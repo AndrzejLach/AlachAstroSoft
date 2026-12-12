@@ -30,7 +30,7 @@ struct AnimationPanel: View {
                     }
                 }
                 Toggle("Add reversed sequence at the end", isOn: $store.animReverse)
-                    .help("Plays forward, then backward (1 2 3 4 3 2 …), so the loop has no jump")
+                    .hint("Plays forward, then backward (1 2 3 4 3 2 …), so the loop has no jump")
                 Picker("Format", selection: $store.animFormat) {
                     Text("GIF").tag("gif")
                     Text("APNG").tag("apng")
@@ -47,6 +47,7 @@ struct AnimationPanel: View {
                 Button { Task { await store.makeAnimation() } } label: {
                     Label("Make animation", systemImage: "film.stack").frame(maxWidth: .infinity)
                 }
+                .hint("Make animation", "Write the animation of the processed images in the formats ticked above.")
                 .buttonStyle(.glassProminent).tint(Theme.astro)
                 .disabled(store.animFrames < 2 || store.job?.running == true)
                 ForEach(store.animations, id: \.self) { a in

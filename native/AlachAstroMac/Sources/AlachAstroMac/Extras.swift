@@ -55,7 +55,7 @@ struct OwnMapSheet: View {
                 }
             }
             LabeledContent("Planet") { Text(planet.capitalized) }
-            TextField("Longitude system", text: $system).help("The system of the map's longitude numbers, e.g. II or III")
+            TextField("Longitude system", text: $system).hint("The system of the map's longitude numbers, e.g. II or III")
             Picker("Longitude grows to the", selection: $lonIncreasing) {
                 Text("Left (west longitudes, usual)").tag("left"); Text("Right").tag("right")
             }

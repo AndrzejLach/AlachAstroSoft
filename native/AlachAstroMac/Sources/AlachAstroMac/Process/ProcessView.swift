@@ -29,6 +29,7 @@ struct ProcessView: View {
                     Button("Open image…") { if let f = chooseFile(types: ["tif", "tiff", "png", "fits", "fit"]) { store.folder = nil; store.files = [f]; Task { await store.openImage(f) } } }
                     Button("Open folder…") { if let d = chooseFolder() { Task { await store.openFolder(d) } } }
                 } label: { Label("Open", systemImage: "folder") }
+                .hint("Open", "Open an image or a whole folder of images.")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {

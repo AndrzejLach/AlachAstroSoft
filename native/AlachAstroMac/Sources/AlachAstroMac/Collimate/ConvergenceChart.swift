@@ -27,6 +27,6 @@ struct ConvergenceChart: View {
             .chartXAxisLabel("seconds")
             .chartYAxisLabel("offset %")
         }
-        .help("Every frame's offset; dashed amber lines = recorded turns, accent line = tolerance")
+        .hint("Every frame's offset; dashed amber lines = recorded turns, accent line = tolerance")
     }
 }

@@ -42,7 +42,7 @@ struct DerotateFrameList: View {
         .safeAreaInset(edge: .bottom) {
             HStack {
                 Button("Auto select") { Task { await store.autoSelect() } }
-                    .help("Forget your ticks: leave out flagged and soft frames automatically")
+                    .hint("Forget your ticks: leave out flagged and soft frames automatically")
                 Spacer()
                 Text("min score").foregroundStyle(.secondary)
                 TextField("min", value: Binding(get: { store.minSharpness }, set: { v in Task { await store.setMinSharpness(min(max(v, 0), 1)) } }),
@@ -66,7 +66,7 @@ struct DerotFrameRow: View {
         HStack(spacing: 6) {
             Toggle("", isOn: Binding(get: { f.selected }, set: { _ in Task { await store.toggle(f.tag) } }))
                 .labelsHidden().toggleStyle(.checkbox)
-                .help(f.why.isEmpty ? "used" : f.why)
+                .hint(f.why.isEmpty ? "used" : f.why)
             Thumbnail(path: f.conv ?? f.path, service: store.service, size: 34)
                 .opacity(f.selected ? 1 : 0.6)
             Text(f.time).font(Theme.brand(13, .medium).monospacedDigit())
@@ -74,17 +74,17 @@ struct DerotFrameRow: View {
                 .lineLimit(1).fixedSize()
             Spacer(minLength: 4)
             Text("\(f.score)").monospacedDigit().foregroundStyle(f.selected ? .primary : .secondary)
-                .frame(width: 34, alignment: .trailing).help("Score")
+                .frame(width: 34, alignment: .trailing).hint("Score")
             Text(f.fit.map { String(format: "%.2f", $0) } ?? "—").monospacedDigit().foregroundStyle(.secondary)
-                .frame(width: 36, alignment: .trailing).help("Fit quality")
+                .frame(width: 36, alignment: .trailing).hint("Fit quality")
             Text(f.rgb.map { String(format: "%.1f", $0) } ?? "—").monospacedDigit().foregroundStyle(.secondary)
-                .frame(width: 28, alignment: .trailing).help(f.rgbTip ?? "RGB shift |B−R| (px)")
+                .frame(width: 28, alignment: .trailing).hint(f.rgbTip ?? "RGB shift |B−R| (px)")
             Image(systemName: f.raw != nil && f.conv != nil ? "square.on.square" : "square")
                 .font(.caption).foregroundStyle(.secondary).frame(width: 16)
-                .help([f.raw.map { "raw: " + URL(fileURLWithPath: $0).lastPathComponent },
+                .hint([f.raw.map { "raw: " + URL(fileURLWithPath: $0).lastPathComponent },
                        f.conv.map { "conv: " + URL(fileURLWithPath: $0).lastPathComponent }].compactMap { $0 }.joined(separator: "\n"))
         }
         .padding(.vertical, 2)
-        .help(f.name + (f.why.isEmpty ? "" : " — \(f.why)") + "\nClick to preview")
+        .hint(f.name + (f.why.isEmpty ? "" : " — \(f.why)") + "\nClick to preview")
     }
 }

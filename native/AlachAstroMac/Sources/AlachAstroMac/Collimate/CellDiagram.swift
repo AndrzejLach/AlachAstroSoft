@@ -59,7 +59,7 @@ struct CellDiagram: View {
             ctx.draw(Text(element?.diagram ?? "Primary cell seen from behind").font(.caption2).foregroundStyle(.secondary),
                      at: CGPoint(x: c.x, y: size.height - 6))
         }
-        .help("\(element?.diagram ?? "The mirror cell seen from behind the telescope"). Mark your screws A (top), B, C going counter-clockwise as you see them; any labelling works if you keep it.")
+        .hint("\(element?.diagram ?? "The mirror cell seen from behind the telescope"). Mark your screws A (top), B, C going counter-clockwise as you see them; any labelling works if you keep it.")
     }
 }
 

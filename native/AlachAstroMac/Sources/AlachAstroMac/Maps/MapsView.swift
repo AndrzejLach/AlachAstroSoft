@@ -28,18 +28,19 @@ struct MapsView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
-                    .help("Open a night (⌘O)")
+                    .hint("Open a night (⌘O)")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItem(placement: .primaryAction) {
                 Button { Task { await store.makeMap() } } label: { Label("Make map", systemImage: "globe.americas") }
                     .labelStyle(.titleAndIcon)   // plain: the inspector's Make map is the one accent (ux-audit-2 I5)
                     .disabled(store.frames.isEmpty || store.running || store.mapProj.isEmpty)
-                    .help("Every stack in use into <folder>/maps: map, polar views, coverage, log")
+                    .hint("Every stack in use into <folder>/maps: map, polar views, coverage, log")
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
+                    .hint("Map options  ⌥⌘I", "Show or hide the panel on the right.")
                     .keyboardShortcut("i", modifiers: [.command, .option])
             }
         }

@@ -220,24 +220,25 @@ struct StackView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
-                    .help("Open a night's folder of captures (⌘O)")
+                    .hint("Open a night's folder of captures (⌘O)")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
                 Toggle(isOn: Binding(get: { store.showStack }, set: { store.showStack = $0; Task { await store.loadImage() } })) {
                     Label("Show stack", systemImage: "square.stack.3d.up")
                 }
-                .help("Stack (when there is one) or the best graded frame")
+                .hint("Stack (when there is one) or the best graded frame")
                 Toggle(isOn: $store.showAPs) { Label("AP grid", systemImage: "square.grid.3x3") }
-                    .help("Alignment points of the stack")
+                    .hint("Alignment points of the stack")
                 Button { Task { await store.run(store.captures.map(\.path), analyseOnly: true) } } label: {
                     Label("Analyse", systemImage: "waveform.path.ecg")
                 }
-                .help("Find the planet, reject bad frames and grade every frame (no stacking yet)")
+                .hint("Find the planet, reject bad frames and grade every frame (no stacking yet)")
                 .disabled(store.captures.isEmpty || store.job?.running == true)
                 Button { if let p = store.selection { Task { await store.run([p], analyseOnly: false) } } } label: {
                     Label("Stack selected", systemImage: "square.stack.3d.down.right")
                 }
+                .hint("Stack selected", "Stack the capture selected in the list.")
                 .disabled(store.selection == nil || store.job?.running == true)
             }
             ToolbarSpacer(.fixed)
@@ -245,12 +246,14 @@ struct StackView: View {
                 Button { Task { await store.run(store.captures.map(\.path), analyseOnly: false) } } label: {
                     Label("Stack all", systemImage: "square.stack.3d.up.fill")
                 }
+                .hint("Stack all", "Stack every capture in the list.")
                 .buttonStyle(.glassProminent).tint(Theme.astro)
                 .disabled(store.captures.isEmpty || store.job?.running == true)
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: { Label("Settings", systemImage: "sidebar.trailing") }
+                    .hint("Settings", "Show or hide the panel on the right.")
             }
         }
     }
@@ -267,7 +270,7 @@ struct CaptureRow: View {
                 Spacer()
                 Image(systemName: c.stack != nil ? "checkmark.circle.fill" : c.graded ? "chart.line.downtrend.xyaxis" : "circle.dashed")
                     .foregroundStyle(c.stack != nil ? Theme.ink : .secondary)
-                    .help(c.stack != nil ? "Stacked" : c.graded ? "Analysed" : "Not analysed yet")
+                    .hint(c.stack != nil ? "Stacked" : c.graded ? "Analysed" : "Not analysed yet")
             }
             HStack(spacing: 8) {
                 if let used = c.used, let frames = c.frames {
@@ -281,7 +284,7 @@ struct CaptureRow: View {
             }
         }
         .padding(.vertical, 2)
-        .help(rejectionText)
+        .hint(rejectionText)
     }
 
     private var rejectionText: String {
@@ -331,7 +334,7 @@ struct QualityCurve: View {
             .chartXAxisLabel("frames, best first (%)")
             .chartYScale(domain: 0...100)
         }
-        .help("Every graded frame's quality (best = 100), best first. Frames left of the dashed line are stacked.")
+        .hint("Every graded frame's quality (best = 100), best first. Frames left of the dashed line are stacked.")
     }
 }
 
@@ -386,7 +389,7 @@ struct APLevelsText: View {
             Text("px").foregroundStyle(.secondary)
         }
         .monospacedDigit()
-        .help("Alignment points per box size. Larger boxes are matched first; the smaller ones refine them.")
+        .hint("Alignment points per box size. Larger boxes are matched first; the smaller ones refine them.")
     }
 }
 
@@ -400,7 +403,7 @@ struct KeepControls: View {
             ForEach(StackStore.KeepMode.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
-        .help("Which of the best frames are stacked: by the rules (recommend_rules.yaml: 25 %, 15 % when quality falls fast, 35 % when the curve is flat), any percentage, or a fixed number of frames.")
+        .hint("Which of the best frames are stacked: by the rules (recommend_rules.yaml: 25 %, 15 % when quality falls fast, 35 % when the curve is flat), any percentage, or a fixed number of frames.")
         switch store.keepMode {
         case .rules:
             EmptyView()
@@ -413,7 +416,7 @@ struct KeepControls: View {
                     Stepper("", value: $store.keepPct, in: 0.1...100, step: 1).labelsHidden()
                 }
             }
-            .help("Any share of the best frames, e.g. 12.5 %. Stacks go to AS_P<percent>.")
+            .hint("Any share of the best frames, e.g. 12.5 %. Stacks go to AS_P<percent>.")
             quick([10, 15, 25, 35, 50], unit: " %") { store.keepPct = Double($0) }
         case .frames:
             LabeledContent("Best") {
@@ -424,7 +427,7 @@ struct KeepControls: View {
                     Stepper("", value: $store.keepFrames, in: 1...1_000_000, step: 100).labelsHidden()
                 }
             }
-            .help("A fixed number of the best frames (all usable frames when a capture has fewer). Stacks go to AS_F<frames>.")
+            .hint("A fixed number of the best frames (all usable frames when a capture has fewer). Stacks go to AS_F<frames>.")
             quick([250, 500, 1000, 2000], unit: "") { store.keepFrames = $0 }
         }
         if let c = store.selected, let used = c.used {
@@ -481,13 +484,13 @@ struct StackInspector: View {
                     Text("Auto").tag(0)
                     ForEach([24, 32, 48, 64, 96], id: \.self) { Text("\($0) px").tag($0) }
                 }
-                .help("Alignment point box size. Auto: about 12 % of the planet's extent. Boxes of 1.5× and 3× this size are added on top, like AS!3.")
+                .hint("Alignment point box size. Auto: about 12 % of the planet's extent. Boxes of 1.5× and 3× this size are added on top, like AS!3.")
                 Picker("Drizzle", selection: $store.drizzle) {
                     Text("Off").tag(1.0); Text("1.5×").tag(1.5); Text("2×").tag(2.0)
                 }
-                .help("Stack onto a finer grid; worthwhile only on undersampled captures.")
+                .hint("Stack onto a finer grid; worthwhile only on undersampled captures.")
                 Toggle("Sharpened twin (_conv)", isOn: $store.conv)
-                    .help("Also write the sharpened _conv stack (for the quick derotation preview).")
+                    .hint("Also write the sharpened _conv stack (for the quick derotation preview).")
             } }
             if let s = store.selected?.stack {
                 Section("Stack") {
