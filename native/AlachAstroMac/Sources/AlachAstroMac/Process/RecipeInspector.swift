@@ -12,43 +12,40 @@ struct RecipeInspector: View {
         return (store.meta?.steps ?? []).filter { ($0.group ?? "Other") == g && !skip.contains($0.key) }
     }
 
+    /// One Form like every other inspector (ux-audit-2 I3/I9): the mode switch first, then in Advanced a
+    /// tools menu (was a second segmented control under the first) and the steps of that group.
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Options", selection: $advanced) {
-                Text("Simple").tag(false); Text("Advanced").tag(true)
-            }
-            .pickerStyle(.segmented).labelsHidden()
-            .padding(.horizontal, 14).padding(.top, 12)
-            .help("Simple: Auto plus five sliders. Advanced: every tool and value.")
+        Form {
+            InspectorMode(advanced: $advanced)
             if !advanced {
                 SimpleRecipe()
             } else {
-            if !groups.isEmpty {
-                Picker("Tools", selection: $group) {
-                    ForEach(groups, id: \.self) { g in Text(g).tag(g) }
+                if !groups.isEmpty {
+                    Section {
+                        Picker("Tools", selection: $group) {
+                            ForEach(groups, id: \.self) { g in Text(g).tag(g) }
+                        }
+                        .pickerStyle(.menu)
+                        .help("Tools grouped by what they do. The image is always processed in this order: "
+                              + (store.meta?.steps ?? []).map(\.title).joined(separator: " → "))
+                    }
                 }
-                .pickerStyle(.segmented).labelsHidden()
-                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
-                .help("Tools grouped by what they do. The image is always processed in this order: "
-                      + (store.meta?.steps ?? []).map(\.title).joined(separator: " → "))
-            }
-            Form {
                 ForEach(steps(in: groups.contains(group) ? group : groups.first ?? "")) { step in
                     StepSection(step: step)
                 }
             }
-            .formStyle(.grouped)
-            }
         }
+        .formStyle(.grouped)
     }
 }
 
-/// Process → Simple: Auto all, then Sharpen / Noise / Brightness / Contrast / Colour over it.
+/// Process → Simple: Auto all, then Sharpen / Noise / Brightness / Contrast / Colour over it
+/// (sections of the inspector's Form).
 struct SimpleRecipe: View {
     @Environment(ProcessStore.self) private var store
 
     var body: some View {
-        Form {
+        Group {
             Section {
                 Button { Task { await store.autoAll() } } label: {
                     Label(store.unchanged ? "Auto: set everything from the image" : "Auto again", systemImage: "wand.and.stars")
@@ -84,7 +81,6 @@ struct SimpleRecipe: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
     }
 
     private func fmt(_ m: ProcMacro, _ v: Double) -> String {
@@ -92,8 +88,8 @@ struct SimpleRecipe: View {
     }
 }
 
-/// One tool: header (on/off, Auto) and its sliders. Switched off, the sliders stay where they
-/// are, dimmed and disabled, so nothing below moves.
+/// One tool: header (on/off, Auto) and its sliders. Switched off, its rows are hidden (ux-audit-2 I3:
+/// dimmed rows of every tool that is off filled the inspector); the values are kept.
 struct StepSection: View {
     @Environment(ProcessStore.self) private var store
     let step: ProcStep
@@ -106,7 +102,7 @@ struct StepSection: View {
     var body: some View {
         let on = store.recipe[step.key]?["enabled"]?.bool == true
         Section {
-            Group {
+            if on { Group {
                 ForEach(step.choices ?? [], id: \.field) { c in
                     Picker(c.field == "psf" ? "PSF" : c.field.capitalized,
                            selection: Binding(get: { store.choice(step.key, c.field) }, set: { store.setChoice(step.key, c.field, $0) })) {
@@ -127,9 +123,7 @@ struct StepSection: View {
                     }
                     .help("Colours of the planet by brightness, taken from NASA true-colour images (or a reference image of yours)")
                 }
-            }
-            .disabled(!on)
-            .opacity(on ? 1 : 0.6)
+            } }
         } header: {
             HStack {
                 Toggle(step.title, isOn: Binding(get: { on }, set: { store.setEnabled(step.key, $0) }))

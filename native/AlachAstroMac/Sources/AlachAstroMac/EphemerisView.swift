@@ -108,6 +108,22 @@ struct EphemerisView: View {
     @Environment(EphemerisStore.self) private var store
     @State private var selection = Set<Int>()
 
+    /// Readable headers with units for the service's column keys (ux-audit-2 I11); unknown keys as they come.
+    static func label(_ key: String) -> String {
+        let fixed: [String: String] = [
+            "utc": "Time (UT)", "P": "P (°)", "De": "De (°)", "De (graphic)": "De graphic (°)", "Ds": "Ds (°)",
+            "diam eq\"": "Diameter eq. (″)", "diam pol\"": "Diameter pol. (″)", "phase": "Phase (°)",
+            "illum": "Illuminated", "limb PA": "Bright limb PA (°)", "dist AU": "Distance (AU)",
+            "light min": "Light time (min)", "ring B": "Ring B (°)", "ring B'": "Ring B′ (°)",
+            "ring A a\"": "Ring A a (″)", "ring A b\"": "Ring A b (″)",
+            "moon": "Moon", "east\"": "East (″)", "north\"": "North (″)", "x (R)": "x (radii)", "y (R)": "y (radii)",
+            "state": "State", "shadow x": "Shadow x (radii)", "shadow y": "Shadow y (radii)",
+        ]
+        if let f = fixed[key] { return f }
+        if key.hasPrefix("CM") { return key + " (°)" }
+        return key
+    }
+
     var body: some View {
         @Bindable var store = store
         NavigationSplitView {
@@ -143,14 +159,16 @@ struct EphemerisView: View {
         } detail: {
             VStack(spacing: 0) {
                 let c = store.current
+                // the planet column repeats the title on every row: shown in the title only (CSV keeps it)
+                let shown = Array(c.cols.enumerated()).filter { $0.element != "planet" }
                 Table(c.rows, selection: $selection, sortOrder: $store.sort) {
-                    TableColumnForEach(Array(c.cols.enumerated()), id: \.offset) { i, name in
-                        TableColumn(name, sortUsing: ColumnComparator(column: i)) { (row: EphemRow) in
-                            Text(row.cells[i].display)
+                    TableColumnForEach(shown, id: \.offset) { i, name in
+                        TableColumn(Self.label(name), sortUsing: ColumnComparator(column: i)) { (row: EphemRow) in
+                            Text(name == "utc" ? row.cells[i].display.replacingOccurrences(of: "T", with: " ") : row.cells[i].display)
                                 .monospacedDigit()
                                 .frame(maxWidth: .infinity, alignment: row.cells[i].double != nil ? .trailing : .leading)
                         }
-                        .width(min: 60, ideal: name == "utc" ? 150 : 80)
+                        .width(min: 60, ideal: name == "utc" ? 150 : 90)
                     }
                 }
                 .id("\(store.which)-\(c.cols.count)")

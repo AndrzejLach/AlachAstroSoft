@@ -80,7 +80,7 @@ struct CaptureRecordSection: View {
                      + (p.altitudeDeg.map { String(format: " · %.0f° up", $0) } ?? "")
                      + (store.target == "Saturn" ? String(format: " (rings ≈ %.0f px)", p.discPx * 2.25 / Double(max(store.settings.bin, 1))) : ""))
                     .font(.caption).foregroundStyle(.secondary)
-                    .help("From the active equipment setup and the ephemeris now; drawn as the orange dashed circle")
+                    .help("From the active equipment setup and the ephemeris now; drawn as the dotted circle")
             }
             HStack {
                 Text(store.presets[store.target] != nil ? "Uses your last \(store.target) settings" : "\(store.target) defaults")

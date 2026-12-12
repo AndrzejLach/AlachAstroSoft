@@ -194,6 +194,7 @@ struct NightView: View {
                     dropZone
                 } else {
                     foundCard
+                    if app.session.status?.kind != nil, app.session.status?.kind != "empty" { stepsCard }
                     if !store.results.isEmpty || store.summary != nil { reviewCard }
                     advancedCard
                 }
@@ -279,7 +280,7 @@ struct NightView: View {
                         Button { Task { await app.session.open(r) } } label: {
                             Label(URL(fileURLWithPath: r).lastPathComponent, systemImage: "clock.arrow.circlepath")
                         }
-                        .buttonStyle(.link)
+                        .buttonStyle(.borderless)
                         .help(r)
                     }
                 }
@@ -332,7 +333,7 @@ struct NightView: View {
                     .buttonStyle(.glassProminent).alachTint().controlSize(.large)
                     .disabled(store.groups.isEmpty || store.running)
                     Button("Change…") { advanced = true }
-                        .buttonStyle(.link)
+                        .buttonStyle(.borderless)
                         .help("Choose another preset, outputs or more folders (Advanced below)")
                 }
                 ForEach(store.notes, id: \.self) { n in
@@ -344,6 +345,47 @@ struct NightView: View {
         } label: {
             Label(app.session.name ?? "Night", systemImage: "moon.stars").font(Theme.brand(15, .semibold))
         }
+    }
+
+    // MARK: where the night stands (ux-audit-2 O1)
+
+    /// Each step with its state and a way to open it: the page used to be one card in an empty window.
+    private var stepsCard: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(AppArea.process.tabs.filter { $0 != .night }) { t in
+                    let st = app.session.status?.step(t)
+                    HStack(spacing: 10) {
+                        Image(systemName: Self.icon(st?.state)).foregroundStyle(Self.tint(st?.state)).frame(width: 18)
+                            .accessibilityHidden(true)
+                        Text(t.title).font(.body.weight(.medium)).frame(width: 80, alignment: .leading)
+                        Text(st?.text ?? "—").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button("Open") { app.select(t) }.controlSize(.small)
+                            .help("Open \(t.title)\(t.digit.map { " (⌘\($0))" } ?? "")")
+                    }
+                    .accessibilityElement(children: .combine)
+                    if t != .process { Divider() }
+                }
+                if let img = store.summary {
+                    Image(nsImage: img).resizable().scaledToFit().frame(maxHeight: 260)
+                        .clipShape(.rect(cornerRadius: 8)).padding(.top, 6)
+                        .accessibilityLabel("Night summary contact sheet")
+                }
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Label("Where this night stands", systemImage: "list.bullet").font(Theme.brand(15, .semibold))
+        }
+    }
+
+    static func icon(_ state: String?) -> String {
+        switch state { case "done": "checkmark.circle.fill"; case "review": "exclamationmark.circle.fill"; case "stale": "arrow.clockwise.circle"; default: "circle" }
+    }
+
+    static func tint(_ state: String?) -> Color {
+        switch state { case "done": Theme.ink; case "review", "stale": Theme.run; default: .secondary }
     }
 
     private func foundText(_ st: SessionStatus) -> String {
@@ -438,14 +480,14 @@ struct NightView: View {
                             Spacer()
                             if store.folders.count > 1 {
                                 Button("Remove") { store.folders.removeAll { $0 == f }; Task { await store.rescan() } }
-                                    .buttonStyle(.link)
+                                    .buttonStyle(.borderless)
                             }
                         }
                     }
                     Button { if let f = chooseFolder(prompt: "Add") { store.add(f) } } label: {
                         Label("Add another night folder…", systemImage: "plus")
                     }
-                    .buttonStyle(.link)
+                    .buttonStyle(.borderless)
                 }
                 HStack {
                     Button { Task { await store.run(dryRun: true) } } label: { Label("Dry run", systemImage: "list.bullet.clipboard") }

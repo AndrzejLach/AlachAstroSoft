@@ -11,7 +11,7 @@ struct DerotateSidebar: View {
     var body: some View {
         Form {
             InspectorMode(advanced: $advanced)
-            Section("Recommended preset") { RecommendationCard() }
+            Section("Recommended") { RecommendationCard(advanced: advanced) }
             DerotateReferenceSection(advanced: advanced)
             if advanced { DerotateRollingSection() }
             if app.uvir.venus { ColourSection() }
@@ -92,6 +92,8 @@ struct DerotateReferenceSection: View {
             }
             HStack {
                 Button("Preview") { Task { await store.run("preview") } }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .help("Derotate with these options and show the result (⌘↩)")
                 Button("Save image") { Task { await store.run("save") } }.buttonStyle(.glassProminent).alachTint()
                 if advanced { Button("Save series") { Task { await store.run("series") } } }
             }

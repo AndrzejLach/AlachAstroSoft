@@ -25,7 +25,7 @@ struct SimPicture: View {
                 let line = horizontal
                     ? Path(CGRect(x: 0, y: v.y - 0.75, width: canvas.width, height: 1.5))
                     : Path(CGRect(x: v.x - 0.75, y: 0, width: 1.5, height: canvas.height))
-                ctx.fill(line, with: .color(Theme.astro))
+                ctx.fill(line, with: .color(Theme.astroOnPlate))
             } else {
                 ctx.draw(img, in: r)
             }
@@ -39,7 +39,7 @@ struct SimOutlineLayer: View {
     let xform: StageXform
     var layers: Set<String> = ["limb", "terminator", "grid", "lon0", "rings", "moons"]
     var labels = false
-    static let lon0Ink = Color(red: 0.92, green: 0.25, blue: 0.2)
+    static let lon0Ink = Theme.runOnPlate   // was red: red is for errors (ux-audit-2)
 
     var body: some View {
         Canvas { ctx, _ in
@@ -55,8 +55,8 @@ struct SimOutlineLayer: View {
                 }
             }
             if layers.contains("grid") { stroke(outlines.graticule, Theme.ink.opacity(0.28), 0.7) }
-            if layers.contains("terminator") { stroke(outlines.terminator, Theme.astro.opacity(0.9), 1.2, dash: [4, 3]) }
-            if layers.contains("cm") { stroke(outlines.cm, Theme.astro, 1.2) }
+            if layers.contains("terminator") { stroke(outlines.terminator, Theme.astroOnPlate.opacity(0.9), 1.2, dash: [4, 3]) }
+            if layers.contains("cm") { stroke(outlines.cm, Theme.astroOnPlate, 1.2) }
             if layers.contains("lon0"), let l = outlines.lon0 { stroke(l, Self.lon0Ink, 1.6) }
             if layers.contains("rings") {
                 stroke(outlines.ringEdges, Theme.ink.opacity(0.7), 1)
@@ -64,7 +64,7 @@ struct SimOutlineLayer: View {
             }
             if layers.contains("limb") { stroke(outlines.limb, Theme.ink.opacity(0.9), 1.2, closed: true) }
             guard layers.contains("moons") else { return }
-            for (marks, color, isShadow) in [(outlines.moons, Theme.ink, false), (outlines.shadows, Theme.astro, true)] {
+            for (marks, color, isShadow) in [(outlines.moons, Theme.ink, false), (outlines.shadows, Theme.astroOnPlate, true)] {
                 for m in marks {
                     let c = xform.toView(m.x, m.y)
                     let r = max(3, m.r * xform.scale + 2)

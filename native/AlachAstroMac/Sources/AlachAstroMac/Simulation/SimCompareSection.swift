@@ -1,18 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// What each compare mode draws, and which pictures Save writes.
+/// What each compare mode draws (which pictures Save writes: SavePicturesSheet).
 struct SimCompareSection: View {
     @Environment(SimulationStore.self) private var store
 
     private func layer(_ key: String, _ title: String) -> some View {
         Toggle(title, isOn: Binding(get: { store.layers.contains(key) },
                                     set: { if $0 { store.layers.insert(key) } else { store.layers.remove(key) } }))
-    }
-
-    private func kind(_ key: String, _ title: String) -> some View {
-        Toggle(title, isOn: Binding(get: { store.saveKinds.contains(key) },
-                                    set: { if $0 { store.saveKinds.insert(key) } else { store.saveKinds.remove(key) } }))
     }
 
     var body: some View {
@@ -53,7 +48,7 @@ struct SimCompareSection: View {
                     }
                     layer("limb", "Limb")
                     layer("terminator", "Terminator")
-                    layer("lon0", "Longitude 0 (red)")
+                    layer("lon0", "Longitude 0 (amber)")
                     layer("cm", "Central meridian")
                     layer("grid", "Latitude and longitude grid")
                     if store.isSaturn { layer("rings", "Ring edges and ring shadow") }
@@ -61,18 +56,59 @@ struct SimCompareSection: View {
                 }
             }
         }
-        Section("Save pictures") {
-            Picker("Outlines on", selection: $store.saveOutlinesOn) {
-                Text("None").tag("none"); Text("Image").tag("image"); Text("Simulation").tag("simulation"); Text("Both").tag("both")
+        Section {
+            Button { store.showSaveSheet = true } label: {
+                Label("Save pictures…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
             }
-            .help("Which pictures of side by side, swipe and blink get the outlines chosen above (the overlay picture always has them)")
-            kind("side", "Side by side")
-            kind("overlay", "Outlines on the image")
-            kind("swipe", "Swipe (half and half)")
-            kind("blink", "Blink animation (WebP)")
-            Button("Save pictures") { Task { await store.save() } }
-                .disabled(store.shown == nil || store.saving || store.saveKinds.isEmpty)
-                .help("Into the image folder's simulated/, with the simulation itself and its settings (.sim.json)")
+            .buttonStyle(.glass).tint(nil)
+            .disabled(store.shown == nil || store.saving)
+            .help("Choose the comparison pictures, then write them into the image folder's simulated/")
         }
+    }
+}
+
+/// Which pictures Save writes, and the outlines on them; Save writes them into simulated/.
+struct SavePicturesSheet: View {
+    @Environment(SimulationStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+
+    private func kind(_ key: String, _ title: String) -> some View {
+        Toggle(title, isOn: Binding(get: { store.saveKinds.contains(key) },
+                                    set: { if $0 { store.saveKinds.insert(key) } else { store.saveKinds.remove(key) } }))
+    }
+
+    var body: some View {
+        @Bindable var store = store
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Save pictures").font(.title2.weight(.semibold)).padding([.horizontal, .top], 20)
+            Form {
+                Section("Pictures") {
+                    kind("side", "Side by side")
+                    kind("overlay", "Outlines on the image")
+                    kind("swipe", "Swipe (half and half)")
+                    kind("blink", "Blink animation (WebP)")
+                }
+                Section {
+                    Picker("Outlines on", selection: $store.saveOutlinesOn) {
+                        Text("None").tag("none"); Text("Image").tag("image"); Text("Simulation").tag("simulation"); Text("Both").tag("both")
+                    }
+                    .help("Which pictures of side by side, swipe and blink get the outlines (the overlay picture always has them)")
+                } footer: {
+                    Text("Into the image folder's simulated/, with the simulation itself and its settings (.sim.json).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") { dismiss(); Task { await store.save() } }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent).alachTint()
+                    .disabled(store.shown == nil || store.saving || store.saveKinds.isEmpty)
+            }
+            .padding(20)
+        }
+        .frame(width: 420)
     }
 }

@@ -18,6 +18,7 @@ struct SimulationView: View {
                     SimInspector().inspectorColumnWidth(min: 300, ideal: 340, max: 460)
                 }
         }
+        .sheet(isPresented: Binding(get: { store.showSaveSheet }, set: { store.showSaveSheet = $0 })) { SavePicturesSheet() }
         .navigationTitle(store.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Simulation")
         .navigationSubtitle(store.sources?.time.map { String($0.prefix(19)).replacingOccurrences(of: "T", with: " ") + " UT" } ?? "")
         .toolbar {
@@ -41,7 +42,7 @@ struct SimulationView: View {
                 }
                 Toggle(isOn: $store.showOutlines) { Label("Outlines", systemImage: "circle.dashed") }
                     .help("Draw the simulated limb, terminator, grid, longitude 0, rings and moons (Options → Compare: which pictures and lines)")
-                Button { Task { await store.save() } } label: { Label("Save pictures", systemImage: "square.and.arrow.down") }
+                Button { store.showSaveSheet = true } label: { Label("Save pictures…", systemImage: "square.and.arrow.down") }
                     .disabled(store.shown == nil || store.saving)
                     .help("Write the simulation and the comparison pictures into the folder's simulated/ (like derot simulate)")
             }

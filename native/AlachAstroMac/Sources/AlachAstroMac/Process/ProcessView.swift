@@ -61,8 +61,7 @@ struct ProcessView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button { Task { await store.autoAll() } } label: { Label("Auto all", systemImage: "wand.and.stars") }
                     .labelStyle(.titleAndIcon)
-                    .help("Set every step from the image (noise, seeing, brightness)")
-                    .buttonStyle(.glassProminent).tint(Theme.astro)
+                    .help("Set every step from the image (noise, seeing, brightness)")   // plain: Auto in the inspector is the accent
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {

@@ -27,8 +27,9 @@ enum Theme {
     /// The photo's own black and the label ink used on it (same in both themes).
     static let plate = Color.black
     static let skyInk = Color(hex: 0xC9D1E6)
-    /// On the black image plate the dark-theme accents read best in both appearances.
-    static let astroOnPlate = Color(hex: 0xFF7A59)
+    /// Geometry drawn on the photo (outlines, AP grid, crosses, CM/terminator): pale Arctic blue, which
+    /// stands apart from warm planets and from the UI accent (ux-audit-2 P2; was the rust accent).
+    static let astroOnPlate = Color(hex: 0x8ED6FF)
     static let runOnPlate = Color(hex: 0xE2B65C)
 
     static func color(_ p: Pair) -> Color {

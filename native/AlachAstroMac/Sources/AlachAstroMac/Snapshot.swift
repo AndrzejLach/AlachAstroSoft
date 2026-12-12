@@ -48,6 +48,12 @@ import ScreenCaptureKit
             }
         }
         let delay = Double(env["DEROT_SNAPSHOT_DELAY"] ?? "8") ?? 8
+        // AppKit draws the accent only in the key window: bring the window forward before the capture so
+        // before/after sets are comparable (ux-audit-2 O3). macOS may still refuse while another app is in use.
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(delay - 1.5, 0.5)) {
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            NSApp.windows.first(where: { $0.isVisible && $0.toolbar != nil })?.makeKeyAndOrderFront(nil)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             Task { @MainActor in
                 do {

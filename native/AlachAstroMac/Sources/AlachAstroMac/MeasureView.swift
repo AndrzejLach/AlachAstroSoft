@@ -291,8 +291,8 @@ struct OutlineLayer: View {
             for m in overlay.moons {
                 let c = pt([m.x, m.y])
                 ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)),
-                           with: .color(Theme.runOnPlate), lineWidth: 1.2)
-                ctx.draw(Text(m.name).font(.caption2.weight(.medium)).foregroundStyle(Theme.runOnPlate),
+                           with: .color(Theme.skyInk), lineWidth: 1.2)
+                ctx.draw(Text(m.name).font(.caption2.weight(.medium)).foregroundStyle(Theme.skyInk),
                          at: CGPoint(x: c.x, y: c.y - 15))
             }
         }

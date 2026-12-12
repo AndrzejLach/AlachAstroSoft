@@ -9,8 +9,7 @@ struct SimInspector: View {
         @Bindable var store = store
         Form {
             InspectorMode(advanced: $advanced)
-            SimSurfaceSection()
-            SimCompareSection()
+            SimSurfaceSection()   // what is drawn first, then how it is compared, then saving (ux-audit-2 I4)
             if advanced { Section("Light") {
                 Picker("Shading", selection: $store.shading) {
                     Text("Phase").tag("phase"); Text("Limb").tag("limb"); Text("Flat").tag("flat")
@@ -54,6 +53,7 @@ struct SimInspector: View {
                 }
                 .help("Spacing of the outlines' latitude and longitude lines")
             } }
+            SimCompareSection()
             if let r = store.shown?.reply { SimFacts(reply: r) }
         }
         .formStyle(.grouped)

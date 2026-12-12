@@ -120,7 +120,7 @@ struct TargetOverlay: View {
                 let cx = target?.x ?? Double(size.width) / 2 - 0.5, cy = target?.y ?? Double(size.height) / 2 - 0.5
                 let p0 = t.toView(cx - d / 2, cy - d / 2), p1 = t.toView(cx + d / 2, cy + d / 2)
                 ctx.stroke(Path(ellipseIn: CGRect(x: p0.x, y: p0.y, width: p1.x - p0.x, height: p1.y - p0.y)),
-                           with: .color(Theme.runOnPlate.opacity(0.7)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                           with: .color(Theme.skyInk.opacity(0.7)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
             }
         }
         .allowsHitTesting(false)

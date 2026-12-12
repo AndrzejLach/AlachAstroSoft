@@ -18,6 +18,8 @@ final class SimulationStore {
     var error: String?
     var status = "Open a folder of measured images (or finish a step before this tab)."
     var saving = false
+    /// The "Save pictures" sheet (ux-audit-2 I4: what gets written is chosen there, not in the inspector).
+    var showSaveSheet = false
 
     // options (SimOptions); every change re-renders after a short pause
     var texture = "auto" { didSet { changed() } }          // auto | none | a map path

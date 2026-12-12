@@ -66,6 +66,34 @@ extension DerotateStore {
         if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
     }
 
+    /// The night's newest saved map (`<folder>/maps/*_map_<system>.tif`), so Maps shows what is there
+    /// instead of "No map yet" (ux-audit-2 I5). Venus UV + IR nights are left to Make map.
+    func loadExistingMap() async {
+        guard mapTif == nil, uvirRoot == nil, let f = folder else { return }
+        let dir = URL(fileURLWithPath: f).appendingPathComponent("maps")
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { return }
+        let maps = names.filter { n in
+            n.hasSuffix(".tif") && n.contains("_map_")
+                && !["_north", "_south", "_rings", "_proc", "_UV", "_IR", "_Clouds_UVIR"].contains { n.contains($0) }
+        }
+        func mtime(_ n: String) -> Date {
+            ((try? fm.attributesOfItem(atPath: dir.appendingPathComponent(n).path))?[.modificationDate] as? Date) ?? .distantPast
+        }
+        guard let newest = maps.max(by: { mtime($0) < mtime($1) }) else { return }
+        let tif = dir.appendingPathComponent(newest).path
+        mapTif = tif
+        mapShown = nil
+        mapKind = "colour"
+        mapKindTifs = ["colour": tif]
+        let cov = dir.appendingPathComponent(String(newest.dropLast(4)) + "_coverage.png").path
+        mapCoverage = fm.fileExists(atPath: cov) ? cov : nil
+        mapOutDir = dir.path
+        mapStatus = "Saved map: \(newest)"
+        await refreshMapVersion()
+        if mapOnStage == nil, let first = ["cyl", "north", "south"].first(where: { mapPreviews[$0] != nil }) { showMap(first) }
+    }
+
     func makeMap() async {
         guard folder != nil, !running, !mapProj.isEmpty else { return }
         let j = JobState(title: "Planet map")

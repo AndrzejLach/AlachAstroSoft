@@ -46,15 +46,8 @@ struct DerotateView: View {
                     .help("Brighten faint moons in the view; the planet is left as is")
                 Toggle(isOn: $showPanel) { Label("Session analysis", systemImage: "chart.xyaxis.line") }
             }
-            ToolbarSpacer(.fixed)
-            ToolbarItem(placement: .primaryAction) {
-                Button { Task { await store.run("preview") } } label: { Label("Preview", systemImage: "eye") }
-                    .labelStyle(.titleAndIcon)
-                    .help("Derotate with these options and show the result (⌘↩); Save image in the inspector writes it")
-                    .buttonStyle(.glassProminent).tint(Theme.astro)
-                    .disabled(store.frames.isEmpty || store.running)
-                    .keyboardShortcut(.return, modifiers: .command)
-            }
+            // Preview (⌘↩) and Save image live in the inspector's Reference section: the toolbar overflowed
+            // at 1320 px and hid this one (ux-audit-2 I1).
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
                 Button { showOptions.toggle() } label: { Label("Options", systemImage: "sidebar.trailing") }

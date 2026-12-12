@@ -32,8 +32,7 @@ struct MapsView: View {
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItem(placement: .primaryAction) {
                 Button { Task { await store.makeMap() } } label: { Label("Make map", systemImage: "globe.americas") }
-                    .labelStyle(.titleAndIcon)
-                    .buttonStyle(.glassProminent)
+                    .labelStyle(.titleAndIcon)   // plain: the inspector's Make map is the one accent (ux-audit-2 I5)
                     .disabled(store.frames.isEmpty || store.running || store.mapProj.isEmpty)
                     .help("Every stack in use into <folder>/maps: map, polar views, coverage, log")
             }
@@ -46,7 +45,9 @@ struct MapsView: View {
         .task(id: app.session.rev) {
             // the session's stacks, when Derotate has not opened them yet
             if store.folder == nil, let f = app.session.folder(for: .derotate) { await store.open(f) }
+            await store.loadExistingMap()
         }
+        .task(id: store.folder) { await store.loadExistingMap() }
     }
 }
 
@@ -84,7 +85,6 @@ struct MapsList: View {
                 } actions: {
                     if store.folder != nil {
                         Button("Make map") { Task { await store.makeMap() } }
-                            .buttonStyle(.glassProminent)
                             .disabled(store.frames.isEmpty || store.running)
                     }
                 }

@@ -179,7 +179,7 @@ struct AdcMeter: View {
             if let tol = state.advice?.tolerancePx {
                 let rr = tol * k
                 ctx.fill(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: 2 * rr, height: 2 * rr)),
-                         with: .color(Theme.astro.opacity(0.14)))
+                         with: .color(Theme.ink.opacity(0.10)))
             }
             if let b = state.baseline {   // the atmosphere's axis (toward the zenith) and its size
                 var axis = Path()
@@ -195,7 +195,7 @@ struct AdcMeter: View {
             }
             if let v = state.current {
                 let done = state.advice?.phase == "done"
-                let col = done ? Theme.astro : Color(hex: 0x4F8BFF)
+                let col = done ? Theme.ink : Color(hex: 0x4F8BFF)
                 let p = pt(v.x, v.y)
                 var arrow = Path(); arrow.move(to: c); arrow.addLine(to: p)
                 ctx.stroke(arrow, with: .color(col), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
@@ -212,7 +212,7 @@ struct AdcMeter: View {
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .help("Where blue sits relative to red (px, as on screen). Red dot = red image; arrow = blue. Orange: the atmosphere's spread from the baseline. Green disc: close enough")
+        .help("Where blue sits relative to red (px, as on screen). Red dot = red image; arrow = blue. Amber: the atmosphere's spread from the baseline. Grey disc: close enough")
     }
 }
 
@@ -372,7 +372,7 @@ struct AdcNightStrip: View {
                 for (i, v) in vals.enumerated() {
                     let h = size.height * CGFloat(min(v / hi, 1))
                     let r = CGRect(x: CGFloat(i) * w + 1, y: size.height - h, width: max(w - 2, 1), height: h)
-                    ctx.fill(Path(roundedRect: r, cornerRadius: 1.5), with: .color((v >= 1 ? Theme.run : Theme.astro).opacity(0.7)))
+                    ctx.fill(Path(roundedRect: r, cornerRadius: 1.5), with: .color((v >= 1 ? Theme.run : Theme.ink.opacity(0.5)).opacity(0.7)))
                 }
             }
             .frame(height: 34)
@@ -383,6 +383,6 @@ struct AdcNightStrip: View {
             }
             .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
         }
-        .help("Red–blue spread over the coming hours while the planet is above 5° (orange: a pixel or more, where an ADC helps)")
+        .help("Red–blue spread over the coming hours while the planet is above 5° (amber: a pixel or more, where an ADC helps)")
     }
 }

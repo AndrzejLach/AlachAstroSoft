@@ -42,7 +42,7 @@ struct MapSection: View {
             Button { Task { await store.makeMap() } } label: {
                 Label("Make map", systemImage: "globe.americas").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glass).tint(nil)
+            .buttonStyle(.glassProminent).alachTint()
             .disabled(store.frames.isEmpty || store.running || store.mapProj.isEmpty)
             .help("Every stack in use (the Derotate step's selection) into <folder>/maps: 16-bit TIFF + PNG per projection, a coverage strip and a log")
             Button { store.showCombine = true } label: {

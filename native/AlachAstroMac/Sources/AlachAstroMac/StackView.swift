@@ -301,7 +301,7 @@ struct Sparkline: View {
                 let y = size.height * (1 - CGFloat(v / 100))
                 if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
             }
-            ctx.stroke(p, with: .color(Theme.astro), lineWidth: 1.2)
+            ctx.stroke(p, with: .color(Theme.ink.opacity(0.85)), lineWidth: 1.2)
         }
     }
 }
@@ -331,7 +331,7 @@ struct QualityCurve: View {
             .chartXAxisLabel("frames, best first (%)")
             .chartYScale(domain: 0...100)
         }
-        .help("Every graded frame's quality (best = 100), best first. Frames left of the orange line are stacked.")
+        .help("Every graded frame's quality (best = 100), best first. Frames left of the dashed line are stacked.")
     }
 }
 
