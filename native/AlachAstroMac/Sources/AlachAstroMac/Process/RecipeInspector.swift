@@ -4,6 +4,7 @@ import SwiftUI
 struct RecipeInspector: View {
     @Environment(ProcessStore.self) private var store
     @AppStorage("recipeGroup") private var group = "Clean"
+    @AppStorage("advanced.process") private var advanced = false
 
     private var groups: [String] { store.meta?.groups ?? [] }
     private func steps(in g: String) -> [ProcStep] {
@@ -13,6 +14,15 @@ struct RecipeInspector: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Picker("Options", selection: $advanced) {
+                Text("Simple").tag(false); Text("Advanced").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .padding(.horizontal, 14).padding(.top, 12)
+            .help("Simple: Auto plus five sliders. Advanced: every tool and value.")
+            if !advanced {
+                SimpleRecipe()
+            } else {
             if !groups.isEmpty {
                 Picker("Tools", selection: $group) {
                     ForEach(groups, id: \.self) { g in Text(g).tag(g) }
@@ -28,7 +38,57 @@ struct RecipeInspector: View {
                 }
             }
             .formStyle(.grouped)
+            }
         }
+    }
+}
+
+/// Process → Simple: Auto all, then Sharpen / Noise / Brightness / Contrast / Colour over it.
+struct SimpleRecipe: View {
+    @Environment(ProcessStore.self) private var store
+
+    var body: some View {
+        Form {
+            Section {
+                Button { Task { await store.autoAll() } } label: {
+                    Label(store.unchanged ? "Auto: set everything from the image" : "Auto again", systemImage: "wand.and.stars")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent).alachTint()
+                .disabled(store.path == nil)
+                .help("Every step from the image: noise, seeing, brightness. The sliders below adjust what Auto chose.")
+                if !store.status.isEmpty { Text(store.status).font(.caption).foregroundStyle(.secondary) }
+            }
+            Section("Adjust") {
+                ForEach(store.meta?.macros ?? []) { m in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(m.label)
+                            Spacer()
+                            Text(fmt(m, store.macro(m))).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        SteppedSlider(value: Binding(get: { store.macro(m) }, set: { store.setMacro(m, $0, dragging: true) }),
+                                      range: m.min...m.max, step: (m.max - m.min) / 100,
+                                      onEditingChanged: { if !$0 { store.setMacro(m, store.macro(m), dragging: false) } })
+                            .accessibilityLabel(m.label)
+                            .accessibilityValue(fmt(m, store.macro(m)))
+                    }
+                    .help(m.hint)
+                    .disabled(store.path == nil || store.unchanged)
+                }
+                Button("Back to Auto") { store.resetMacros() }
+                    .disabled(store.macros.isEmpty)
+            }
+            Section {
+                Text("Auto first, then the sliders. Every tool and value: Advanced. Save (⌘S) writes a new _proc version.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func fmt(_ m: ProcMacro, _ v: Double) -> String {
+        m.default == 0 ? (v >= 0 ? "+" : "") + String(format: "%.2f", v) : String(format: "%.0f %%", v * 100)
     }
 }
 
@@ -69,7 +129,7 @@ struct StepSection: View {
                 }
             }
             .disabled(!on)
-            .opacity(on ? 1 : 0.4)
+            .opacity(on ? 1 : 0.6)
         } header: {
             HStack {
                 Toggle(step.title, isOn: Binding(get: { on }, set: { store.setEnabled(step.key, $0) }))

@@ -1,13 +1,16 @@
 import CoreImage
 import SwiftUI
 
+/// The app's views, in three areas (docs/design/ux-audit.md, phase 2): Process is the night's
+/// pipeline (Night is its guided front door), Observe the telescope side, Explore the results.
+/// The raw values give ⌘1–⌘9 (Ephemeris has none) and are stored (start tab), so append only.
 enum AppTab: Int, CaseIterable, Identifiable {
-    case capture, night, stack, measure, derotate, process, simulation, ephemeris, collimate
+    case night, stack, measure, derotate, process, capture, collimate, maps, simulation, ephemeris
     var id: Int { rawValue }
     var title: String {
         switch self {
-        case .capture: "Capture"
-        case .night: "Night"
+        case .capture: "Camera"
+        case .night: "Overview"
         case .stack: "Stack"
         case .measure: "Measure"
         case .derotate: "Derotate"
@@ -15,8 +18,11 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .simulation: "Simulation"
         case .ephemeris: "Ephemeris"
         case .collimate: "Collimate"
+        case .maps: "Maps"
         }
     }
+    /// The old tab names snapshots and scripts use (DEROT_SNAPSHOT_TAB=capture).
+    var key: String { self == .capture ? "capture" : self == .night ? "night" : title.lowercased() }
     /// SF Symbol for the compact tab switcher.
     var symbol: String {
         switch self {
@@ -27,8 +33,35 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .derotate: "arrow.triangle.2.circlepath"
         case .process: "slider.horizontal.3"
         case .simulation: "square.split.2x1"
-        case .ephemeris: "globe"
+        case .ephemeris: "tablecells"
         case .collimate: "target"
+        case .maps: "globe.europe.africa"
+        }
+    }
+    var area: AppArea {
+        switch self {
+        case .night, .stack, .measure, .derotate, .process: .process
+        case .capture, .collimate: .observe
+        case .maps, .simulation, .ephemeris: .explore
+        }
+    }
+    /// ⌘ + digit in the View menu (Ephemeris: none).
+    var digit: Character? { rawValue < 9 ? Character(String(rawValue + 1)) : nil }
+    /// A step of the night's pipeline (the step bar shows these).
+    var isStep: Bool { area == .process }
+}
+
+enum AppArea: Int, CaseIterable, Identifiable {
+    case observe, process, explore
+    var id: Int { rawValue }
+    var title: String { switch self { case .observe: "Observe"; case .process: "Night"; case .explore: "Explore" } }
+    var symbol: String { switch self { case .observe: "scope"; case .process: "moon.stars"; case .explore: "globe.europe.africa" } }
+    var tabs: [AppTab] { AppTab.allCases.filter { $0.area == self } }
+    var help: String {
+        switch self {
+        case .observe: "At the telescope: camera, focus, ADC, collimation"
+        case .process: "A night's files: stack, measure, derotate, process"
+        case .explore: "Results: maps and globes, simulation, ephemeris"
         }
     }
 }
@@ -51,6 +84,7 @@ final class AppModel {
     let equipment: EquipmentStore
     let capture: CaptureStore
     let adc: AdcStore
+    let session: SessionStore   // the night all steps work on, and where each step stands
     let uvir: UvirStore   // Venus UV + IR: filters, ghost, colour (shared by Measure and Derotate)
     /// Bumped to open Settings -> Equipment from code (snapshots, "set up your equipment" links).
     var settingsRequest = 0
@@ -60,6 +94,11 @@ final class AppModel {
     func openSettings(_ tab: String) {
         settingsTab = tab
         settingsRequest += 1
+    }
+
+    /// Where the app opens (Getting Started asks; the owner's rule "open on the first tab" is the default).
+    var startTab: AppTab = AppTab(rawValue: UserDefaults.standard.object(forKey: "startTab") as? Int ?? 0) ?? .night {
+        didSet { UserDefaults.standard.set(startTab.rawValue, forKey: "startTab") }
     }
 
     /// The Getting Started sheet: on the first launch (not in self-tests or snapshots) or from the app menu.
@@ -100,9 +139,12 @@ final class AppModel {
         capture.equipment = equipment
         adc = AdcStore(service: service)
         uvir = UvirStore(service: service)
+        session = SessionStore(service: service)
+        JobCenter.shared.service = service
+        JobCenter.shared.onFinish = { [weak session] _ in Task { await session?.refresh() } }
         adc.capture = capture
         adc.equipment = equipment
-        tab = AppTab.allCases[0]   // a new app always opens on the first tab
+        tab = Self.automated ? AppTab.allCases[0] : startTab   // first tab, or where Getting Started said
     }
 
     /// The filter table closed: chips and the Derotate tab's colour / map follow the new tags.
@@ -113,7 +155,25 @@ final class AppModel {
 
     func select(_ t: AppTab) {
         tab = t
-        UserDefaults.standard.set(t.rawValue, forKey: "tab")
+        lastTab[t.area] = t
+    }
+
+    /// The tab last shown in each area: switching area returns there.
+    var lastTab: [AppArea: AppTab] = [.observe: .capture, .process: .night, .explore: .maps]
+
+    func select(area: AppArea) {
+        select(lastTab[area] ?? area.tabs[0])
+    }
+
+    /// File → Open Session… (⌘O): the night every step works on.
+    func openSession() {
+        guard let f = chooseFolder(prompt: "Open Session") else { return }
+        Task { await openSession(f) }
+    }
+
+    func openSession(_ path: String) async {
+        await session.open(path)
+        if !tab.isStep { select(.night) }
     }
 }
 
@@ -141,6 +201,7 @@ struct TabRoot: View {
             case .simulation: SimulationView().environment(app.simulation)
             case .ephemeris: EphemerisView().environment(app.ephemeris)
             case .collimate: CollimateView().environment(app.collimate).environment(app.capture)
+            case .maps: MapsView().environment(app.derotate)
             }
         }
         // rebuilt when the tab switcher's style changes: AppKit does not bring an item back from the
@@ -160,58 +221,53 @@ struct TabRoot: View {
     }
 }
 
-/// The tab switcher every tab puts in the toolbar's centre. It adapts to the window's width so the
-/// toolbar never pushes it into the ">>" overflow menu (2026-12-07: with the sidebar and the
-/// inspector open, the 8 labelled segments + setup menu did not fit even at 1320 px and the whole
-/// switcher disappeared): labels, then symbols, then one pop-up menu.
+/// The switcher every tab puts in the toolbar's centre: the three areas (always labelled), the
+/// views of Observe and Explore (the step bar under the toolbar moves through the night's steps),
+/// running jobs and the setup menu. It adapts to the window's width so the toolbar never pushes it
+/// into the ">>" overflow menu (2026-12-07): labels, then symbols, then one pop-up menu.
 struct TabPicker: View {
     @Environment(AppModel.self) private var app
 
     enum Style { case labels, symbols, menu }
 
-    /// Window widths from snapshots of the busiest toolbars (Capture, Derotate) with the sidebar and
-    /// inspector open (out/compare/toolbar/probe).
     static func style(for width: CGFloat) -> Style {
         if let forced = ProcessInfo.processInfo.environment["DEROT_TABS_STYLE"] {   // snapshots/tests
             switch forced { case "labels": return .labels; case "symbols": return .symbols; case "menu": return .menu; default: break }
         }
         return width >= labelsWidth ? .labels : width >= symbolsWidth ? .symbols : .menu
     }
-    static let labelsWidth: CGFloat = 1640   // below it the labelled segments went to ">>" (Capture, Derotate)
-    static let symbolsWidth: CGFloat = 1000  // symbols fit with the tab's own buttons down to ~1040
+    static let labelsWidth: CGFloat = 1240   // 3 areas + 2-3 labelled views + setup name
+    static let symbolsWidth: CGFloat = 960
 
     var body: some View {
-        let selection = Binding(get: { app.tab }, set: { app.select($0) })
+        let style = Self.style(for: app.windowWidth)
         HStack(spacing: 10) {
-            switch Self.style(for: app.windowWidth) {
-            case .labels:
-                Picker("Tab", selection: selection) {
-                    ForEach(AppTab.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .help("⌘1–⌘9")
-                SetupMenu()
-            case .symbols:
-                Picker("Tab", selection: selection) {
-                    ForEach(AppTab.allCases) { t in
-                        Image(systemName: t.symbol).accessibilityLabel(t.title).help("\(t.title) (⌘\(t.rawValue + 1))").tag(t)
+            if style == .menu {
+                Picker("View", selection: Binding(get: { app.tab }, set: { app.select($0) })) {
+                    ForEach(AppArea.allCases) { a in
+                        Section(a.title) { ForEach(a.tabs) { t in Text(t.title).tag(t) } }
                     }
                 }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .help("\(app.tab.title) · ⌘1–⌘9: " + AppTab.allCases.map(\.title).joined(separator: ", "))
-                SetupMenu(compact: true)
-            case .menu:
-                Picker("Tab", selection: selection) {
-                    ForEach(AppTab.allCases) { t in Text(t.title).tag(t) }   // the closed menu shows the name
+                .pickerStyle(.menu).labelsHidden().fixedSize()
+                .help("Switch view (⌘1–⌘9)")
+            } else {
+                Picker("Area", selection: Binding(get: { app.tab.area }, set: { app.select(area: $0) })) {
+                    ForEach(AppArea.allCases) { a in Text(a.title).tag(a).help(a.help) }
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .fixedSize()
-                .help("Switch tab (⌘1–⌘9)")
-                SetupMenu(compact: true)
+                .pickerStyle(.segmented).fixedSize()
+                .help("⌃⌘1 Observe · ⌃⌘2 Night · ⌃⌘3 Explore")
+                if app.tab.area != .process {
+                    Picker("View", selection: Binding(get: { app.tab }, set: { app.select($0) })) {
+                        ForEach(app.tab.area.tabs) { t in
+                            if style == .labels { Text(t.title).tag(t) }
+                            else { Image(systemName: t.symbol).accessibilityLabel(t.title).help(t.title).tag(t) }
+                        }
+                    }
+                    .pickerStyle(.segmented).fixedSize()
+                }
             }
+            ActivityButton()
+            SetupMenu(compact: style != .labels)
         }
     }
 }
@@ -284,7 +340,7 @@ struct ErrorBanner: View {
             .font(.callout)
             .lineLimit(3)
             .padding(.horizontal, 14).padding(.vertical, 8)
-            .glassEffect(.regular.tint(Theme.run.opacity(0.35)), in: .capsule)
+            .glassEffect(.regular.tint(Theme.err.opacity(0.35)), in: .capsule)
             .padding(.top, 12)
             .onTapGesture(perform: dismiss)
     }
@@ -309,5 +365,24 @@ struct ErrorBanner: View {
         f.setValue(CIVector(x: lum.x * 0.05, y: lum.y * 0.05, z: lum.z * 0.05, w: 0), forKey: "inputGVector")
         f.setValue(CIVector(x: lum.x * 0.03, y: lum.y * 0.03, z: lum.z * 0.03, w: 0), forKey: "inputBVector")
         return f
+    }
+}
+
+
+/// Simple | Advanced at the top of an inspector (ux-audit phase 4). Each tab remembers its own
+/// choice (@AppStorage "advanced.<tab>"); Simple shows what most nights need.
+struct InspectorMode: View {
+    @Binding var advanced: Bool
+
+    var body: some View {
+        Section {
+            Picker("Options", selection: $advanced) {
+                Text("Simple").tag(false)
+                Text("Advanced").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .help("Simple: what most nights need. Advanced: every option.")
+        }
     }
 }

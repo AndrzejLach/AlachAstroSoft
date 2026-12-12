@@ -31,7 +31,7 @@ import ScreenCaptureKit
                 app.openSettings(env["DEROT_SNAPSHOT_SETTINGS_TAB"] ?? "setups")
             }
         }
-        if let t = env["DEROT_SNAPSHOT_TAB"], let tab = AppTab.allCases.first(where: { $0.title.lowercased() == t }) {
+        if let t = env["DEROT_SNAPSHOT_TAB"], let tab = AppTab.allCases.first(where: { $0.key == t }) {
             app.select(tab)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Task { await TabDemo.prepare(tab, app: app, env: env) } }
         }

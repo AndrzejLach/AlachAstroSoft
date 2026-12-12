@@ -13,6 +13,81 @@ final class ProcessStore {
     private(set) var version = 0
     var autoing = false
     var recipe: JSONValue = .object([:]) { didSet { version += 1 } }
+    /// Undo / redo of recipe changes (⌘Z / ⇧⌘Z): a slider drag is one step (ux-audit F17).
+    @ObservationIgnored var undoStack: [JSONValue] = []
+    @ObservationIgnored var redoStack: [JSONValue] = []
+    @ObservationIgnored private var lastUndoMark = Date.distantPast
+    var canUndo = false
+    var canRedo = false
+
+    /// Keep the recipe before a change; changes within a second (one drag) share a step.
+    func markUndo(coalesce: Bool = false) {
+        if coalesce, Date().timeIntervalSince(lastUndoMark) < 1 { lastUndoMark = Date(); return }
+        lastUndoMark = Date()
+        undoStack.append(recipe)
+        if undoStack.count > 100 { undoStack.removeFirst() }
+        redoStack = []
+        canUndo = true; canRedo = false
+    }
+
+    func undo() {
+        guard let r = undoStack.popLast() else { return }
+        redoStack.append(recipe)
+        recipe = r
+        lastUndoMark = .distantPast
+        canUndo = !undoStack.isEmpty; canRedo = true
+        scheduleRender(dragging: false)
+    }
+
+    func redo() {
+        guard let r = redoStack.popLast() else { return }
+        undoStack.append(recipe)
+        recipe = r
+        canUndo = true; canRedo = !redoStack.isEmpty
+        scheduleRender(dragging: false)
+    }
+
+    /// Simple mode: the five sliders over `macroBase` (the recipe Auto made), applied by the service.
+    var macros: [String: Double] = [:]
+    @ObservationIgnored var macroBase: JSONValue?
+    @ObservationIgnored private var macroTask: Task<Void, Never>?
+
+    func macro(_ m: ProcMacro) -> Double { macros[m.key] ?? m.default }
+
+    func setMacro(_ m: ProcMacro, _ v: Double, dragging: Bool) {
+        if macroBase == nil { macroBase = recipe }
+        markUndo(coalesce: true)
+        macros[m.key] = v
+        macroTask?.cancel()
+        let base = macroBase ?? recipe, values = macros
+        macroTask = Task {
+            struct R: Decodable { let recipe: JSONValue }
+            let body: [String: JSONValue] = ["recipe": base, "macros": .object(values.mapValues { .number($0) })]
+            guard let r: R = try? await service.postJSON("api/process/macros", body, snake: false), !Task.isCancelled else { return }
+            recipe = r.recipe
+            scheduleRender(dragging: dragging)
+        }
+    }
+
+    func resetMacros() {
+        guard let b = macroBase else { return }
+        markUndo()
+        macros = [:]
+        recipe = b
+        scheduleRender(dragging: false)
+    }
+
+    /// No step on: the picture is the original (the subtitle says so, not "recipe auto").
+    var unchanged: Bool {
+        guard let m = meta else { return true }
+        return !m.steps.contains { recipe[$0.key]?["enabled"]?.bool == true }
+    }
+    /// "Auto", a built-in's name, or "Custom" once a value was set by hand.
+    var recipeName: String {
+        guard let m = meta else { return builtin }
+        let manual = m.steps.contains { recipe[$0.key]?["enabled"]?.bool == true && recipe[$0.key]?["auto"]?.bool == false }
+        return manual ? "custom" : builtin
+    }
     var defaults: JSONValue = .object([:])   // what the reset buttons return to
     var builtin = "auto"
     var folder: String?
@@ -112,6 +187,7 @@ final class ProcessStore {
     func autoAll(keepManual: Bool = false) async {
         // from a fresh (all off) start, Auto all switches on the usual steps; otherwise it keeps
         // the user's on/off choices
+        markUndo()
         if !keepManual, let m = meta, !m.steps.contains(where: { recipe[$0.key]?["enabled"]?.bool == true }) {
             for st in m.steps { recipe.setStep(st.key, "enabled", m.recipe[st.key]?["enabled"] ?? .bool(false)) }
         }
@@ -124,7 +200,7 @@ final class ProcessStore {
             let r: AutoResult = try await service.postJSON("api/process/auto", body, snake: false)
             guard version == v else { return }  // the recipe changed meanwhile: drop this result
             recipe = r.recipe
-            if !keepManual { defaults = r.recipe }
+            if !keepManual { defaults = r.recipe; macroBase = r.recipe; macros = [:] }
             if !r.status.isEmpty { status = r.status }
             if path != nil { await render(scale: 1) }
         } catch { self.error = error.localizedDescription }
@@ -146,6 +222,7 @@ final class ProcessStore {
 
     /// A slider/field change: the step becomes manual, then a (scaled while dragging) render.
     func edit(_ k: ProcKey, _ v: Double, dragging: Bool) {
+        markUndo(coalesce: true)
         recipe.set(k, v)
         recipe.setStep(k.step, "auto", .bool(false))
         scheduleRender(dragging: dragging)
@@ -157,6 +234,7 @@ final class ProcessStore {
     }
 
     func setEnabled(_ step: String, _ on: Bool) {
+        markUndo()
         recipe.setStep(step, "enabled", .bool(on))
         scheduleRender(dragging: false)
     }

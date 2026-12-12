@@ -52,6 +52,9 @@ struct SessionChartView: View {
                         .opacity(p.measured ? 1 : 0.4)
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Session: sharpness and altitude of every stack over the night")
+            .accessibilityValue("\(a.points.count) stacks")
             .chartYScale(domain: 0...105)
             .chartYAxis {
                 AxisMarks(position: .leading, values: [0, 25, 50, 75, 100]) { v in

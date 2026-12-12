@@ -224,7 +224,7 @@ struct CombineSheet: View {
                             Image(systemName: "folder").foregroundStyle(.secondary)
                             Text(r).lineLimit(1).truncationMode(.middle)
                             Spacer()
-                            Button { c.roots.removeAll { $0 == r } } label: { Image(systemName: "minus.circle") }
+                            Button { c.roots.removeAll { $0 == r } } label: { Image(systemName: "minus.circle").accessibilityLabel("Remove folder") }
                                 .buttonStyle(.borderless)
                         }
                     }
@@ -306,7 +306,7 @@ struct CombineSheet: View {
                 }
                 .font(.caption)
             }
-            if let e = c.error { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.run).font(.callout) }
+            if let e = c.error { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.err).font(.callout) }
             HStack {
                 if let j = c.job { JobProgressView(job: j) { c.cancel() } } else {
                     Text(c.status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -341,7 +341,7 @@ struct PhotoLinkSection: View {
         Section {
             TextField("Link pattern", text: $link, prompt: Text("https://example.org/astro/#{date}-{planet}"))
             HStack {
-                if let e = error { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.run).font(.caption) }
+                if let e = error { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.err).font(.caption) }
                 Spacer()
                 if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(Theme.astro).font(.callout) }
                 Button("Save link") { Task { await save() } }

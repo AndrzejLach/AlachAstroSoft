@@ -283,7 +283,7 @@ struct AdcButtons: View {
         HStack(spacing: 8) {
             if adc.state?.baseline == nil {
                 Button("Record baseline") { Task { await adc.baseline() } }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.glassProminent).alachTint()
                     .disabled(adc.state?.current == nil)
                     .help("The ADC is at no correction now: remember the atmosphere's own spread and direction")
             } else {
@@ -340,10 +340,10 @@ struct AdcSection: View {
                 if let sim = adc.sim {
                     LabeledContent("Simulated ADC") {
                         HStack(spacing: 4) {
-                            Button { sim.turnADC(degrees: 5) } label: { Image(systemName: "arrow.clockwise") }.help("Turn the practice ADC clockwise 5°")
-                            Button { sim.turnADC(degrees: -5) } label: { Image(systemName: "arrow.counterclockwise") }.help("Turn it counter-clockwise 5°")
-                            Button { sim.moveADCLever(-0.05) } label: { Image(systemName: "minus") }.help("Close the prisms a little")
-                            Button { sim.moveADCLever(0.05) } label: { Image(systemName: "plus") }.help("Open the prisms a little")
+                            Button { sim.turnADC(degrees: 5) } label: { Image(systemName: "arrow.clockwise").accessibilityLabel("Turn clockwise 5 degrees") }.help("Turn the practice ADC clockwise 5°")
+                            Button { sim.turnADC(degrees: -5) } label: { Image(systemName: "arrow.counterclockwise").accessibilityLabel("Turn counter-clockwise 5 degrees") }.help("Turn it counter-clockwise 5°")
+                            Button { sim.moveADCLever(-0.05) } label: { Image(systemName: "minus").accessibilityLabel("Close the prisms") }.help("Close the prisms a little")
+                            Button { sim.moveADCLever(0.05) } label: { Image(systemName: "plus").accessibilityLabel("Open the prisms") }.help("Open the prisms a little")
                         }
                         .controlSize(.small)
                     }

@@ -6,14 +6,22 @@ import SwiftUI
 struct DerotateSidebar: View {
     @Environment(DerotateStore.self) private var store
     @Environment(AppModel.self) private var app
+    @AppStorage("advanced.derotate") private var advanced = false
 
     var body: some View {
         Form {
+            InspectorMode(advanced: $advanced)
             Section("Recommended preset") { RecommendationCard() }
-            DerotateReferenceSection()
-            DerotateRollingSection()
+            DerotateReferenceSection(advanced: advanced)
+            if advanced { DerotateRollingSection() }
             if app.uvir.venus { ColourSection() }
-            MapSection()
+            Section {
+                Button { app.select(.maps) } label: {
+                    Label("Maps and globe…", systemImage: AppTab.maps.symbol).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .help("Explore → Maps: a map of the whole night from the stacks in use, polar views, the 3D globe")
+            }
         }
         .formStyle(.grouped)
     }
@@ -21,6 +29,7 @@ struct DerotateSidebar: View {
 
 /// Reference time, window, series step, system, view and outputs, with the derotate buttons.
 struct DerotateReferenceSection: View {
+    var advanced = true
     @Environment(DerotateStore.self) private var store
 
     var body: some View {
@@ -60,7 +69,7 @@ struct DerotateReferenceSection: View {
                 Text("stacks within ±\((store.windowMin / 2).formatted(.number.precision(.fractionLength(0...1)))) min of the reference")
             }
             .help("Total time span of stacks combined into one image, centred on the reference time")
-            LabeledContent("Series step") {
+            if advanced { LabeledContent("Series step") {
                 HStack {
                     TextField("Series step", value: $store.everyMin, format: .number.precision(.fractionLength(0...1)))
                         .labelsHidden().frame(width: 60).multilineTextAlignment(.trailing)
@@ -81,10 +90,11 @@ struct DerotateReferenceSection: View {
                 Text("Preview only (_conv)").tag("preview")
             }
             .help("Raw: derotated unsharpened stacks, for your final processing.\nPreview: the same derotation of the sharpened _conv stacks, to judge it right away.")
+            }
             HStack {
                 Button("Preview") { Task { await store.run("preview") } }
-                Button("Save image") { Task { await store.run("save") } }
-                Button("Save series") { Task { await store.run("series") } }
+                Button("Save image") { Task { await store.run("save") } }.buttonStyle(.glassProminent).alachTint()
+                if advanced { Button("Save series") { Task { await store.run("series") } } }
             }
             .buttonStyle(.glass)
             .disabled(store.frames.isEmpty || store.running)

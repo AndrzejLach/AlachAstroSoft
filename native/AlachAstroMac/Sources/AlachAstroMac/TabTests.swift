@@ -226,7 +226,8 @@ extension TabTests {
               && !rolled.contains { $0.contains("_proc") || $0.hasSuffix(".png") },
               "derotate: rolling saved unprocessed into raw/ or conv/ (\(rolled.count) files)")
         check(d.outcomeFolder == rawDir && d.outcomeGen > 0, "derotate: result handed to Process (\(d.outcomeFolder ?? "none"))")
-        // planet map of the night
+        // planet map of the night (the Maps view, on Derotate's store)
+        app.select(.maps)
         d.mapRes = 1.0
         d.mapProj = ["cyl", "north"]
         await d.makeMap()
@@ -234,10 +235,10 @@ extension TabTests {
         check(Set(d.mapPreviews.keys) == ["cyl", "north"] && d.mapCoverage != nil
               && mapFiles.filter { $0.hasSuffix(".tif") }.count == 2 && mapFiles.contains { $0.hasSuffix(".map.json") },
               "derotate: map written (\(mapFiles.count) files; \(d.mapStatus))")
-        check(d.mapOnStage == "cyl" && d.image != nil && d.imageSize.width == 2 * d.imageSize.height,
-              "derotate: cylindrical map on the stage (\(Int(d.imageSize.width))x\(Int(d.imageSize.height)))")
+        check(d.mapOnStage == "cyl" && d.mapImage != nil && d.mapImageSize.width == 2 * d.mapImageSize.height,
+              "maps: cylindrical map on the stage (\(Int(d.mapImageSize.width))x\(Int(d.mapImageSize.height)))")
         d.showMap("north")
-        check(d.mapOnStage == "north" && d.imageSize.width == d.imageSize.height, "derotate: polar view on the stage")
+        check(d.mapOnStage == "north" && d.mapImageSize.width == d.mapImageSize.height, "maps: polar view on the stage")
         // sessions table of the map (what Copy sessions table puts on the clipboard)
         if let tif = d.mapTif {
             let t: SessionsTableDTO? = try? await d.service.postJSON("api/map/sessions", ["map": .string(tif), "link": .string("")])

@@ -18,6 +18,9 @@ struct CollimateView: View {
                 CollimateStage()
                 if let s = store.state, s.history.count > 1 {
                     ConvergenceChart(points: s.history, tolerance: s.options.tolerance, marks: s.segments.dropFirst().map(\.started))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Collimation offset over time")
+                        .accessibilityValue("\(s.history.count) readings")
                         .frame(height: 140).padding(.horizontal, 16).padding(.vertical, 10)
                 }
             }

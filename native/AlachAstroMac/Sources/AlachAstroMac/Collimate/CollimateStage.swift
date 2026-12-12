@@ -25,7 +25,7 @@ struct CollimateStage: View {
                     Button(t.setup == nil ? "Open Equipment settings" : "Change the telescope") {
                         app.openSettings("scopes")
                     }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.glassProminent).alachTint()
                 }
             } else if !store.isOpen {
                 ContentUnavailableView {
@@ -36,7 +36,7 @@ struct CollimateStage: View {
                 } actions: {
                     HStack {
                         Button("Camera") { Task { await store.startCamera() } }
-                            .buttonStyle(.glassProminent)
+                            .buttonStyle(.glassProminent).alachTint()
                             .help("Read the camera directly (close ASICap first)")
                         Button("Live window…") { Task { await store.chooseWindow() } }
                             .buttonStyle(.glass)

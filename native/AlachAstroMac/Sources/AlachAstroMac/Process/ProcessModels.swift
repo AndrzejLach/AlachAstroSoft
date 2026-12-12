@@ -26,6 +26,11 @@ struct ProcMeta: Decodable, Sendable {
     let steps: [ProcStep]; let builtins: [String]; let palettes: [ProcPalette]; let recipe: JSONValue
     var groups: [String]? = nil
     var neutral: JSONValue? = nil   // every step off, values that leave the image unchanged
+    var macros: [ProcMacro]? = nil   // Simple mode's sliders (controls.MACROS)
+}
+struct ProcMacro: Decodable, Sendable, Identifiable {
+    let key: String; let label: String; let min: Double; let max: Double; let `default`: Double; let hint: String
+    var id: String { key }
 }
 struct ProcOpen: Decodable, Sendable {
     struct Rect: Decodable, Sendable { let cx: Double; let cy: Double; let r: Double }

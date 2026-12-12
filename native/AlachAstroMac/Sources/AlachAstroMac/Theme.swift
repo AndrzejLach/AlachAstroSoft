@@ -16,7 +16,9 @@ enum Theme {
     static let sel = color(.init(dark: 0x3EE0D0, light: 0x008C8C))
     static let astro = color(astroPair)   // "Mars rust" (2026-12-06; was Arctic, before that teal)
     static let onAstro = color(.init(dark: 0x3D1206, light: 0xFFFFFF))
-    static let run = color(.init(dark: 0xFFA62B, light: 0xC77700))
+    static let run = color(.init(dark: 0xFFA62B, light: 0xA35F00))   // "needs a look": review, unsaved, warnings (light >= 4.5:1)
+    /// Errors and failures: red, never the accent's orange (rust vs amber were 1.31:1 apart).
+    static let err = color(.init(dark: 0xFF6B6B, light: 0xC62828))
     /// The photo's own black and the label ink used on it (same in both themes).
     static let plate = Color.black
     static let skyInk = Color(hex: 0xC9D1E6)
@@ -69,6 +71,12 @@ enum Theme {
     }
 }
 
+/// The app's accent on toolbar toggles and prominent buttons: without it SwiftUI draws them in
+/// system blue (the controlAccentColor swap does not reach toolbar items).
+extension View {
+    func alachTint() -> some View { tint(Theme.astro) }
+}
+
 extension NSColor {
     convenience init(hex: UInt32) {
         self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
@@ -86,5 +94,16 @@ extension NSColor {
         NSColor(name: "derotAccent") { app in
             NSColor(hex: app.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? Theme.astroPair.dark : Theme.astroPair.light)
         }
+    }
+}
+
+/// Dev build (build_app.sh, bundle id ...dev) or a user's build: developer hints only in the first.
+enum BuildInfo {
+    static let isDev = (Bundle.main.bundleIdentifier ?? "").hasSuffix(".dev")
+
+    /// A camera maker's driver library that is not in this build.
+    static func missingDriver(_ brand: String, fetch: String) -> String {
+        isDev ? "\(brand) driver not fetched (dev: uv run python scripts/camera_sdks.py fetch \(fetch))"
+              : "\(brand) cameras are not supported by this build"
     }
 }

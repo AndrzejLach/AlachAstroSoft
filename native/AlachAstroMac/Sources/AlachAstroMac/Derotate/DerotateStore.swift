@@ -8,6 +8,10 @@ import SwiftUI
 final class DerotateStore {
     let service: DerotService
     let camera = StageCamera()
+    /// The Maps view's own stage (a map or polar view), apart from Derotate's frame / result.
+    let mapCamera = StageCamera()
+    var mapImage: NSImage?
+    var mapImageSize = CGSize.zero
 
     var folder: String?
     var frames: [DerotFrame] = []
@@ -253,8 +257,6 @@ final class DerotateStore {
     func previewFrame(_ f: DerotFrame) async {
         shownFrame = f.tag
         resultKinds = []
-        mapOnStage = nil
-        globe.spinning = false
         do {
             async let d = service.frame(f.path)
             async let png = service.preview(f.path, moons: moons, edges: edges)
@@ -274,8 +276,7 @@ final class DerotateStore {
     }
 
     func reloadStage() async {
-        if let p = mapOnStage, p != "globe" { showMap(p) }
-        else if !resultKinds.isEmpty { await loadResult() }
+        if !resultKinds.isEmpty { await loadResult() }
         else if let t = shownFrame, let f = frames.first(where: { $0.tag == t }) { await previewFrame(f) }
     }
 
@@ -302,7 +303,6 @@ final class DerotateStore {
                 status = r["status"]?.string ?? "Done"
                 let kinds = r["kinds"]?.array.compactMap(\.string) ?? []
                 if !kinds.isEmpty {
-                    mapOnStage = nil
                     resultKinds = kinds
                     shownFrame = nil
                     limb = nil

@@ -3,12 +3,15 @@ import SwiftUI
 
 struct SimInspector: View {
     @Environment(SimulationStore.self) private var store
+    @AppStorage("advanced.simulation") private var advanced = false
 
     var body: some View {
         @Bindable var store = store
         Form {
+            InspectorMode(advanced: $advanced)
             SimSurfaceSection()
-            Section("Light") {
+            SimCompareSection()
+            if advanced { Section("Light") {
                 Picker("Shading", selection: $store.shading) {
                     Text("Phase").tag("phase"); Text("Limb").tag("limb"); Text("Flat").tag("flat")
                 }
@@ -50,8 +53,7 @@ struct SimInspector: View {
                     }
                 }
                 .help("Spacing of the outlines' latitude and longitude lines")
-            }
-            SimCompareSection()
+            } }
             if let r = store.shown?.reply { SimFacts(reply: r) }
         }
         .formStyle(.grouped)
@@ -61,6 +63,7 @@ struct SimInspector: View {
 /// The map on the simulated planet: which map, reference-map downloads, longitude offset, colour.
 struct SimSurfaceSection: View {
     @Environment(SimulationStore.self) private var store
+    @State private var ownMap = false
 
     var body: some View {
         @Bindable var store = store
@@ -88,6 +91,18 @@ struct SimSurfaceSection: View {
             }
             if let f = store.fetching {
                 HStack { ProgressView().controlSize(.mini); Text(f).font(.caption).lineLimit(1) }
+            }
+            if let pl = store.sources?.planet {
+                Button("Use my own reference map…", systemImage: "map") { ownMap = true }
+                    .help("Add a map you made elsewhere (equirectangular) as a reference map (derot refmaps add)")
+                    .sheet(isPresented: $ownMap) {
+                        OwnMapSheet(service: store.service, planet: pl) { tif in
+                            ownMap = false
+                            if let tif, let p = store.path {
+                                Task { store.cache.removeAll(); store.shown = nil; await store.open(p); store.texture = tif }
+                            }
+                        }
+                    }
             }
             Toggle("Processed map", isOn: $store.processedMap)
                 .help("Use the map's newest processed version (Process tab). Off: the original, which keeps the stacks' colour")

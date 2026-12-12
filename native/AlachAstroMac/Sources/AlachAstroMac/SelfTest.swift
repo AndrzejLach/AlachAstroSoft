@@ -20,7 +20,7 @@ import AppKit
         if let only = ProcessInfo.processInfo.environment["DEROT_SELFTEST_ONLY"] {
             Task {
                 await waitFor { s.folder != nil && !s.frames.isEmpty }
-                for (tab, test) in TabTests.all where tab.title.lowercased() == only {
+                for (tab, test) in TabTests.all where tab.key == only {
                     app.select(tab)
                     await test(app, s.folder ?? "")
                 }

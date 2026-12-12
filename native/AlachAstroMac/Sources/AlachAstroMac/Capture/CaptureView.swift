@@ -24,7 +24,7 @@ struct CaptureView: View {
                                  : "Live preview straight from the camera. Close ASICap first: only one program can hold the camera.")
                         } actions: {
                             Button(store.opening ? "Opening…" : "Start preview") { Task { await store.acquire("capture") } }
-                                .buttonStyle(.glassProminent)
+                                .buttonStyle(.glassProminent).alachTint()
                                 .disabled(store.selectedID == nil || store.opening)
                         }
                     }

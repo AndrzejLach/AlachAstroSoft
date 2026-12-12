@@ -15,6 +15,25 @@ final class MeasureStore {
     var outcomeGen = 0
     var handedGen = -1   // the Stack tab's outcomeGen this tab last loaded
     var frames: [FrameRow] = []
+    /// List filter (ux-audit F9): every frame, only those to review, or the hand-fixed ones.
+    var filter = "all"
+    var shownFrames: [FrameRow] {
+        switch filter {
+        case "review": frames.filter { $0.status == "review" || $0.id == selection }
+        case "manual": frames.filter { $0.status == "manual" || $0.id == selection }
+        default: frames
+        }
+    }
+    var reviewCount: Int { frames.filter { $0.status == "review" }.count }
+
+    /// The next (or previous) frame that needs a look, after the selected one, wrapping round.
+    func selectReview(forward: Bool = true) {
+        let review = frames.indices.filter { frames[$0].status == "review" }
+        guard !review.isEmpty else { return }
+        let cur = frames.firstIndex { $0.id == selection } ?? -1
+        let pick = forward ? (review.first { $0 > cur } ?? review[0]) : (review.last { $0 < cur } ?? review[review.count - 1])
+        selection = frames[pick].id
+    }
     var selection: FrameRow.ID? { didSet { if selection != oldValue { Task { await load(selection) } } } }
     var status = "Open a night's folder of stacked images."
     var error: String?
@@ -80,11 +99,13 @@ final class MeasureStore {
     func updateStatus() {
         let measured = frames.filter { $0.status != "unmeasured" }.count
         let pairs = frames.filter(\.paired).count
-        status = "\(frames.count) images, \(measured) measured"
-            + (pairs > 0 ? ", \(pairs) raw + conv pairs (measured on _conv)" : "") + "."
+        let review = reviewCount
+        status = "\(frames.count) stacks · \(measured) measured" + (review > 0 ? " · \(review) to review" : "")
+            + (pairs > 0 ? " · \(pairs) with a sharpened copy" : "")
     }
 
     func load(_ id: FrameRow.ID?) async {
+        canUndo = false; canRedo = false
         guard let id else { detail = nil; image = nil; outline = nil; overlay = nil; return }
         do {
             let d = try await service.frame(id)
@@ -133,10 +154,52 @@ final class MeasureStore {
 
     // MARK: editing
 
+    /// Undo of outline edits on the shown frame (⌘Z / ⇧⌘Z); a drag or a key held down is one step.
+    @ObservationIgnored private var undoOutlines: [Outline] = []
+    @ObservationIgnored private var redoOutlines: [Outline] = []
+    @ObservationIgnored private var undoFrame: String?
+    @ObservationIgnored private var lastEdit = Date.distantPast
+    var canUndo = false
+    var canRedo = false
+
+    private func syncUndoFrame() {
+        if undoFrame != selection { undoFrame = selection; undoOutlines = []; redoOutlines = [] }
+    }
+
+    func undo() {
+        syncUndoFrame()
+        guard let prev = undoOutlines.popLast(), let cur = outline else { return }
+        redoOutlines.append(cur)
+        applyOutline(prev)
+    }
+
+    func redo() {
+        syncUndoFrame()
+        guard let next = redoOutlines.popLast(), let cur = outline else { return }
+        undoOutlines.append(cur)
+        applyOutline(next)
+    }
+
+    private func applyOutline(_ o: Outline) {
+        outline = o
+        lastEdit = .distantPast
+        canUndo = !undoOutlines.isEmpty; canRedo = !redoOutlines.isEmpty
+        saveDraft()
+        requestOutline()
+    }
+
     func edit(_ change: (inout Outline) -> Void) {
         guard var o = outline else { return }
         change(&o)
         guard o != outline else { return }
+        syncUndoFrame()
+        if Date().timeIntervalSince(lastEdit) > 0.6, let cur = outline {
+            undoOutlines.append(cur)
+            if undoOutlines.count > 100 { undoOutlines.removeFirst() }
+            redoOutlines = []
+        }
+        lastEdit = Date()
+        canUndo = !undoOutlines.isEmpty; canRedo = false
         outline = o
         saveDraft()
         requestOutline()
@@ -207,7 +270,9 @@ final class MeasureStore {
                 updateStatus()
             } catch { self.error = error.localizedDescription; return }
         }
-        if let i = frames.firstIndex(where: { $0.id == id }), i + 1 < frames.count {
+        // next one to review while there are any, else simply the next frame
+        if reviewCount > 0 { selectReview() }
+        else if let i = frames.firstIndex(where: { $0.id == id }), i + 1 < frames.count {
             selection = frames[i + 1].id
         }
     }
@@ -270,6 +335,7 @@ final class MeasureStore {
     // MARK: keyboard (same keys as the Qt editor)
 
     func handleKey(_ e: NSEvent) -> Bool {
+        if e.modifierFlags.contains(.command) { return false }   // menu / toolbar shortcuts (⌘↓, ⌘Z)
         let step = e.modifierFlags.contains(.shift) ? 1.0 : 0.25
         switch e.keyCode {
         case 123: edit { $0.centerX -= step }; return outline != nil

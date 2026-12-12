@@ -73,7 +73,7 @@ final class SimulationStore {
     /// Service requests sent (the self-test checks a revisit sends none).
     @ObservationIgnored var requests = 0
 
-    @ObservationIgnored private var cache: [String: SimShown] = [:]
+    @ObservationIgnored var cache: [String: SimShown] = [:]
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var inFlight = false
     @ObservationIgnored private var again = false

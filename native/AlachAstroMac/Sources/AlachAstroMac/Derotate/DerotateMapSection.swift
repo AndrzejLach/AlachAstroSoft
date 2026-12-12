@@ -2,7 +2,7 @@ import AppKit
 import Charts
 import SwiftUI
 
-/// Planet map of the whole night: projections, resolution, source; the result on the stage.
+/// Planet map of the whole night: projections, resolution, source (the Maps view's inspector).
 struct MapSection: View {
     @Environment(DerotateStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -14,7 +14,11 @@ struct MapSection: View {
 
     var body: some View {
         @Bindable var store = store
-        Section("Map") {
+        Section("Make a map") {
+            Picker("Longitudes", selection: $store.system) {
+                ForEach(store.systems, id: \.name) { Text($0.label).tag($0.name) }
+            }
+            .help("The longitude system of the map (the same as Derotate's)")
             HStack {
                 ForEach(["cyl", "north", "south"], id: \.self) { p in
                     Toggle(DerotateStore.mapNames[p] ?? p, isOn: projBinding(p)).toggleStyle(.checkbox)
@@ -40,7 +44,7 @@ struct MapSection: View {
             }
             .buttonStyle(.glass)
             .disabled(store.frames.isEmpty || store.running || store.mapProj.isEmpty)
-            .help("Every stack in use, in the system above, into <folder>/maps: 16-bit TIFF + PNG per projection, a coverage strip and a log")
+            .help("Every stack in use (the Derotate step's selection) into <folder>/maps: 16-bit TIFF + PNG per projection, a coverage strip and a log")
             Button { store.showCombine = true } label: {
                 Label("Combine nights…", systemImage: "square.stack.3d.down.right").frame(maxWidth: .infinity)
             }
@@ -59,12 +63,6 @@ struct MapSection: View {
                 .help("The colour map (R = IR, G = ½ IR + ½ UV, B = UV, brightness = UV) or one filter's own map")
             }
             if !store.mapPreviews.isEmpty {
-                Picker("Show", selection: Binding(get: { store.mapOnStage ?? "" }, set: { store.showMap($0) })) {
-                    ForEach(["cyl", "north", "south", "rings", "rings_plan"].filter { store.mapPreviews[$0] != nil } + (store.mapTif != nil ? ["globe"] : []), id: \.self) {
-                        Text(DerotateStore.mapNames[$0] ?? $0).tag($0)
-                    }
-                }
-                .pickerStyle(.segmented)
                 if let c = store.mapCoverage, let img = NSImage(contentsOfFile: c) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Longitudes each stack added").font(.caption).foregroundStyle(.secondary)

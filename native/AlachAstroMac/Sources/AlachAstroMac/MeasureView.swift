@@ -13,6 +13,7 @@ struct MeasureView: View {
                 .navigationSplitViewColumnWidth(min: 250, ideal: 300)
         } detail: {
             MeasureStage()
+                .nightStep(.measure) { p in Task { await store.open(p) } }
                 .inspector(isPresented: $showInspector) {
                     MeasureInspector()
                         .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
@@ -21,6 +22,9 @@ struct MeasureView: View {
         .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "AlachAstroSoft")
         .navigationSubtitle(store.status)
         .task(id: store.folder) { await app.uvir.refreshIfNeeded(store.folder) }
+        .task(id: app.session.rev) {
+            if let f = app.session.take(.measure), f != store.folder { await store.open(f) }
+        }
         .task {
             // the previous step's outcome: the stacks the Stack tab just made (newest AS_P<pct> / AS_F<n>)
             let s = app.stack
@@ -34,12 +38,17 @@ struct MeasureView: View {
                     let db = (try? fm.attributesOfItem(atPath: b)[.modificationDate] as? Date) ?? .distantPast
                     return da < db
                 }
-                if let f = newest { await store.open(f) }
+                if let f = newest {
+                    let before = store.folder
+                    await store.open(f)
+                    app.session.notes[.measure] = Handoff(text: "Opened the stacks Stack just made (\(URL(fileURLWithPath: f).lastPathComponent))", previous: before)
+                    await app.session.adopt(f, by: .measure)
+                }
             }
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button { store.chooseFolder() } label: { Label("Open Session", systemImage: "folder") }
+                Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
                     .help("Open a night's folder (⌘O)")
             }
             ToolbarItem(placement: .principal) { TabPicker() }
@@ -52,6 +61,10 @@ struct MeasureView: View {
                 }
             }
             ToolbarItemGroup(placement: .primaryAction) {
+                Button { store.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                    .keyboardShortcut("z").disabled(!store.canUndo).help("Undo the last outline change (⌘Z)")
+                Button { store.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+                    .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!store.canRedo).help("Redo (⇧⌘Z)")
                 Toggle(isOn: $store.showRaw) { Label("Raw", systemImage: "square.on.square") }
                     .disabled(!(store.current?.paired ?? false))
                     .help("Show the raw stack of the pair (the outline is the same)")
@@ -67,6 +80,7 @@ struct MeasureView: View {
                 Button { Task { await store.autoMeasureAll() } } label: {
                     Label("Auto-measure all", systemImage: "wand.and.stars")
                 }
+                .labelStyle(.titleAndIcon)
                 .buttonStyle(.glassProminent)
                 .tint(Theme.astro)
                 .disabled(store.frames.isEmpty || (store.job != nil && store.job?.finished == nil))
@@ -89,10 +103,24 @@ struct FrameList: View {
     var body: some View {
         @Bindable var store = store
         List(selection: $store.selection) {
-            Section(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "No session") {
-                ForEach(store.frames) { f in
+            Section {
+                ForEach(store.shownFrames) { f in
                     FrameRowView(frame: f, edited: store.hasDraft(f.id), service: store.service,
                                  filter: app.uvir.filters[f.name]).tag(f.id)
+                }
+            } header: {
+                HStack {
+                    Text(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "No session")
+                    Spacer()
+                    if !store.frames.isEmpty {
+                        Picker("Show", selection: $store.filter) {
+                            Text("All").tag("all")
+                            Text("To review (\(store.reviewCount))").tag("review")
+                            Text("Fixed by hand").tag("manual")
+                        }
+                        .labelsHidden().fixedSize().controlSize(.small)
+                        .help("Show every stack, only those that need a look, or those fixed by hand")
+                    }
                 }
             }
         }
@@ -103,7 +131,7 @@ struct FrameList: View {
                 } description: {
                     Text(store.error ?? "Open a night folder to list its stacks.")
                 } actions: {
-                    Button("Open Session…") { store.chooseFolder() }.buttonStyle(.glassProminent)
+                    Button("Open Session…") { app.openSession() }.buttonStyle(.glassProminent).alachTint()
                 }
             }
         }
@@ -221,7 +249,7 @@ struct MeasureStage: View {
                 Label(e, systemImage: "exclamationmark.triangle")
                     .font(.callout)
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                    .glassEffect(.regular.tint(Theme.run.opacity(0.35)), in: .capsule)
+                    .glassEffect(.regular.tint(Theme.err.opacity(0.35)), in: .capsule)
                     .padding(.top, 12)
                     .onTapGesture { store.error = nil }
             }
@@ -298,12 +326,14 @@ struct OutlineHUD: View {
 
 struct MeasureInspector: View {
     @Environment(MeasureStore.self) private var store
+    @AppStorage("advanced.measure") private var advanced = false
 
     var body: some View {
         Form {
+            InspectorMode(advanced: $advanced)
             if let d = store.detail {
                 Section { header(d) }
-                if store.outline != nil {
+                if advanced, store.outline != nil {
                     Section("Outline") {
                         OutlineSlider(label: "Centre x", key: \.centerX, range: store.ranges.x, step: 0.05, decimals: 2)
                         OutlineSlider(label: "Centre y", key: \.centerY, range: store.ranges.y, step: 0.05, decimals: 2)
@@ -326,14 +356,15 @@ struct MeasureInspector: View {
                     .buttonStyle(.glass)
                     .disabled(store.busy)
                     Button { Task { await store.acceptAndNext() } } label: {
-                        Label("Accept & next", systemImage: "checkmark").frame(maxWidth: .infinity)
+                        Label(store.reviewCount > 0 ? "Accept & next to review" : "Accept & next", systemImage: "checkmark")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glassProminent)
                     .tint(Theme.astro)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(store.outline == nil && store.current.map { $0.id == store.frames.last?.id } ?? true)
                 }
-                if let e = d.payload.measurement?.ephemeris {
+                if advanced, let e = d.payload.measurement?.ephemeris {
                     Section("Ephemeris") {
                         ForEach((e.cm ?? [:]).sorted(by: { $0.key < $1.key }), id: \.key) { k, v in
                             LabeledContent("CM \(k)", value: String(format: "%.2f°", v))
@@ -343,9 +374,22 @@ struct MeasureInspector: View {
                         if let dia = e.eqDiameterArcsec { LabeledContent("Diameter", value: String(format: "%.2f″", dia)) }
                     }
                 }
+                if store.reviewCount > 0 {
+                    Section {
+                        HStack {
+                            Button("Previous to review", systemImage: "chevron.up") { store.selectReview(forward: false) }
+                                .keyboardShortcut(.upArrow, modifiers: .command)
+                            Button("Next to review", systemImage: "chevron.down") { store.selectReview() }
+                                .keyboardShortcut(.downArrow, modifiers: .command)
+                        }
+                        .controlSize(.small)
+                    }
+                }
                 Section {
-                    Text("Drag: move outline · ⇧-scroll: radius · scroll/pinch: zoom · ⌥-drag: pan · ⇧⌘0 fit · ⌘0 100 % · arrows: nudge (⇧ 1 px) · [ ]: rotate · M: mirror · ↩: accept & next")
-                        .font(.caption).foregroundStyle(.secondary)
+                    DisclosureGroup("Keyboard and mouse") {
+                        Text("Drag: move outline · ⇧-scroll: radius · scroll/pinch: zoom · ⌥-drag: pan · ⇧⌘0 fit · ⌘0 100 % · arrows: nudge (⇧ 1 px) · [ ]: rotate · M: mirror · ↩: accept & next · ⌘↓ next to review · ⌘Z undo")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
@@ -364,7 +408,7 @@ struct MeasureInspector: View {
                             .background(Theme.run.opacity(0.25), in: Capsule())
                     }
                 }
-                Text("\(m.time.replacingOccurrences(of: "T", with: " ")) UT · \(store.outline == m.outline ? m.method : "manual") · \(m.timeSource)")
+                Text("\(m.time.replacingOccurrences(of: "T", with: " ")) UT · \(store.outline == m.outline ? (m.method == "auto" ? "fitted automatically" : "fixed by hand") : "edited") · \(timeSourceWords(m.timeSource))")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("\(d.width) × \(d.height) · \(d.dtype)" + (m.quality.map { String(format: " · quality %.2f", $0) } ?? ""))
                     .font(.caption).foregroundStyle(.secondary)
@@ -401,7 +445,7 @@ struct OutlineSlider: View {
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()
                     .frame(width: 78)
-                Button { store.reset(key) } label: { Image(systemName: "arrow.counterclockwise") }
+                Button { store.reset(key) } label: { Image(systemName: "arrow.counterclockwise").accessibilityLabel("Reset \(label)") }
                     .buttonStyle(.borderless)
                     .disabled(fitted == nil || fitted == store.outline?[keyPath: key])
                     .help(fitted.map { "Reset to \(String(format: "%.\(decimals)f", $0))" } ?? "Reset")
@@ -457,5 +501,17 @@ struct Thumbnail: View {
             image = ThumbnailCache.shared.cached(path)
             if image == nil { image = await ThumbnailCache.shared.image(path, service: service) }
         }
+    }
+}
+
+/// "filename" -> "time from the file name" (ux-audit F5: the source read as a bug).
+func timeSourceWords(_ s: String) -> String {
+    switch s.lowercased() {
+    case "filename", "file name", "name": "time from the file name"
+    case "ser": "time from the SER frames"
+    case "fits", "date-obs": "time from the FITS header"
+    case "mtime", "file mtime": "time from the file date (uncertain)"
+    case "log", "asicap": "time from the capture log"
+    default: "time: \(s)"
     }
 }

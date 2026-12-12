@@ -21,7 +21,7 @@ struct ProcessFileList: View {
                     Text("Open an image or a folder of derotated images.")
                 } actions: {
                     Button("Open folder…") { if let d = chooseFolder() { Task { await store.openFolder(d) } } }
-                        .buttonStyle(.glassProminent)
+                        .buttonStyle(.glassProminent).alachTint()
                 }
             }
         }

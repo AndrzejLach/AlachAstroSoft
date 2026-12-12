@@ -103,14 +103,38 @@ struct AlachAstroMacApp: App {
                     Button("Getting Started…") { delegate.app.showWelcome = true }
                 }
                 CommandGroup(after: .newItem) {
-                    Button("Open Session…") { delegate.measure.chooseFolder() }
+                    Button("Open Session…") { delegate.app.openSession() }
                         .keyboardShortcut("o")
-                }
-                CommandMenu("View") {
-                    ForEach(AppTab.allCases) { t in
-                        Button(t.title) { delegate.app.select(t) }
-                            .keyboardShortcut(KeyEquivalent(Character(String(t.rawValue + 1))), modifiers: .command)
+                    Menu("Open Recent Session") {
+                        ForEach(delegate.app.session.recent, id: \.self) { r in
+                            Button(URL(fileURLWithPath: r).lastPathComponent) { Task { await delegate.app.openSession(r) } }
+                        }
                     }
+                    Divider()
+                    Button("Import WinJUPOS Measurements…") { Extras.importWinJUPOS(delegate.app) }
+                }
+                CommandGroup(before: .sidebar) {
+                    ForEach(AppArea.allCases) { a in
+                        Button(a.title) { delegate.app.select(area: a) }
+                            .keyboardShortcut(KeyEquivalent(Character(String(a.rawValue + 1))), modifiers: [.command, .control])
+                    }
+                    Divider()
+                    ForEach(AppTab.allCases) { t in
+                        if let d = t.digit {
+                            Button(t.title) { delegate.app.select(t) }.keyboardShortcut(KeyEquivalent(d), modifiers: .command)
+                        } else {
+                            Button(t.title) { delegate.app.select(t) }
+                        }
+                    }
+                    Divider()
+                }
+                CommandGroup(replacing: .help) {
+                    Button("AlachAstroSoft Help") { HelpWindow.show() }
+                        .keyboardShortcut("?")
+                    Button("Keyboard Shortcuts") { HelpWindow.show(page: "shortcuts") }
+                    Button("Command Line Equivalents") { HelpWindow.show(page: "cli") }
+                    Divider()
+                    Button("Getting Started…") { delegate.app.showWelcome = true }
                 }
             }
     }
@@ -120,7 +144,7 @@ struct AlachAstroMacApp: App {
 struct TabHost: View {
     let tab: AppTab
     let app: AppModel
-    var body: some View { TabRoot(tab: tab).environment(app).frame(minWidth: 900, minHeight: 600) }
+    var body: some View { TabRoot(tab: tab).environment(app).alachTint().frame(minWidth: 900, minHeight: 600) }
 }
 
 /// The app window. For screenshots it can draw as active (key) while another app is in front, so

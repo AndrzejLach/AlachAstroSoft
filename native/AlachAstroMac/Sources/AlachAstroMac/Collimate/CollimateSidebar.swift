@@ -19,7 +19,7 @@ struct CollimateSidebar: View {
                     if s.source == "folder" { LabeledContent("Files") { Text("\(s.files)").monospacedDigit() } }
                     if !s.frameName.isEmpty { Text(s.frameName).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
                     if !s.running { Text("Stopped").font(.caption).foregroundStyle(.secondary) }
-                    ForEach(s.errors, id: \.self) { Text($0).font(.caption).foregroundStyle(Theme.run) }
+                    ForEach(s.errors, id: \.self) { Text($0).font(.caption).foregroundStyle(Theme.err) }
                 }
                 Section("Steps") {
                     ForEach(Array(s.segments.enumerated().reversed()), id: \.offset) { i, seg in

@@ -29,7 +29,7 @@ struct SimFileList: View {
                     Text("Open a folder of measured images. The last result of Measure, Derotate or Process opens here by itself.")
                 } actions: {
                     Button("Open folder…") { if let d = chooseFolder() { Task { await store.openFolder(d) } } }
-                        .buttonStyle(.glassProminent)
+                        .buttonStyle(.glassProminent).alachTint()
                 }
             }
         }

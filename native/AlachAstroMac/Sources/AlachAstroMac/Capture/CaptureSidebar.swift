@@ -3,6 +3,7 @@ import SwiftUI
 
 struct CaptureSidebar: View {
     @Environment(CaptureStore.self) private var store
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         List {
@@ -48,6 +49,16 @@ struct CaptureSidebar: View {
                         }
                         .buttonStyle(.plain)
                         .help("Show in Finder")
+                    }
+                    // hand-off to the night's steps: the folder of the newest recording (ux-audit F2)
+                    if let last = store.recordings.first {
+                        Button {
+                            let night = URL(fileURLWithPath: last.path).deletingLastPathComponent().path
+                            Task { await app.session.open(night); app.select(.night) }
+                        } label: {
+                            Label("Stack tonight's captures…", systemImage: "arrow.right.circle")
+                        }
+                        .help("Open this folder as the night session (Night → Overview): stack, measure and derotate it")
                     }
                 }
             }
