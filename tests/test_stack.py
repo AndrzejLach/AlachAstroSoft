@@ -88,6 +88,17 @@ def test_ap_grid_covers_the_planet_with_structure() -> None:
     assert ap_grid(ref, StackOptions(ap_size=32)).size == 32
 
 
+def test_ap_grid_lays_three_sizes_like_as3() -> None:
+    ref = luminance(textured_planet(size=320, r=110))
+    assert ap_grid(ref, StackOptions()).size == 24  # ~12 % of the planet's extent, >= 24 px
+    grid = ap_grid(ref, StackOptions(ap_size=32))
+    base = grid.size
+    assert sorted(set(grid.sizes)) == [base, 48, 96]
+    assert grid.sizes.count(base) > grid.sizes.count(48) > grid.sizes.count(96) >= 1
+    one = ap_grid(ref, StackOptions(ap_size=32, ap_scales=(1.0,)))
+    assert one.sizes == [] and one.count == grid.sizes.count(base)
+
+
 def test_reference_registers_shifted_frames() -> None:
     base = textured_planet()
     shifted = [
@@ -106,6 +117,9 @@ def test_stack_beats_frames_and_global_alignment(tmp_path: Path) -> None:
     ing = ingest(p, IngestOptions(crop=192))
     g = grade(ing, GradeOptions(keep_pct=50), rules=RULES)
     log = stack_capture(ing, g, tmp_path / "out", StackOptions(), planet="saturn")
+    one = stack_capture(
+        ing, g, tmp_path / "one", StackOptions(ap_scales=(1.0,), conv=False), planet="saturn"
+    )
     raw = tifffile.imread(log.raw)
     single = min(_err(frames[i], truth) for i in g.keep)
     glob = stack_capture(
@@ -116,6 +130,8 @@ def test_stack_beats_frames_and_global_alignment(tmp_path: Path) -> None:
     # multi-point alignment must not hurt; its gain shows on real data (docs/validation/phase-6.md:
     # 2003_3 +15 % vs AS!3 with APs, +1 % with global alignment only)
     assert e_ap < 1.03 * e_glob
+    assert e_ap < 1.03 * _err(tifffile.imread(one.raw), truth)  # extra AP sizes never hurt
+    assert len(log.ap_grid["sizes"]) == log.ap_grid["count"]
     assert log.ap_dropped_share < 0.3
     # outputs: AS!3-style names, raw + conv, same crop, 16 bit, the log
     name = Path(log.raw).name

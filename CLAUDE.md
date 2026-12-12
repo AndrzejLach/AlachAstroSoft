@@ -497,7 +497,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   Saved ingest results carry INGEST_VERSION and are made again when it changes.
 - 2026-11-30: Phase 6c defaults chosen on the owner's captures against AS!3 (not on synthetic data, which did not show
   the AP gain): frame weight power 1, warp-field smoothing 1 AP spacing, brightness (not band-pass) AP matching, AP
-  ~18 % of the planet's extent. Stacks are named after the quality-weighted mid-time; output scaled to 70 % like AS!3.
+  ~18 % of the planet's extent (12 % + 1.5x/3x grids since 2026-12-12). Stacks are named after the quality-weighted mid-time; output scaled to 70 % like AS!3.
   The _conv twin is our own gentler wavelet sharpening (AS!3's algorithm is unpublished); superseded 2026-12-04.
 - 2026-11-30: Phase 6d: our stacks are measured on the RAW twin (`[pairing] measure = "raw"`, written by derot stack into each
   stacks folder): our gentle _conv made the limb model read the radius 6 % small (rim after derotation); raw is within 0.2 %
@@ -744,3 +744,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   Service: frame size from the header; folder pairing and preview PNGs cached and keyed by the files' mtime + size
   (folder entries, siblings, twin folders, sidecars), never by time; Process drags at the stage's size. The release
   build fails when a tab's best revisit exceeds 250 ms (`DEROT_TABBENCH_BUDGET`, one retry).
+- 2026-12-12: Stack APs (owner, after comparing with AS!3's overlapping AP sizes): auto size ~12 % of the planet's extent
+  (was 18 %) plus 1.5x and 3x grids like AS!3's "double AP grid", matched largest first (each smaller size refines the
+  field of the larger; "blend" in one kernel lost detail). High-quality Jupiter/Saturn SERs (split-half test): +1-3 % fine
+  detail, fewer failed matches; ~2.5x stacking time. Stack tab overlay: one shade per size. docs/validation/phase-6.md.

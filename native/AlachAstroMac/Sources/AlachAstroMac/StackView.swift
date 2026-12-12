@@ -4,7 +4,18 @@ import SwiftUI
 
 // MARK: - model
 
-struct StackAPGrid: Decodable, Hashable, Sendable { let size: Int; let spacing: Int; let count: Int; let centres: [[Int]] }
+struct StackAPGrid: Decodable, Hashable, Sendable {
+    let size: Int; let spacing: Int; let count: Int; let centres: [[Int]]
+    let sizes: [Int]?  // per centre, when the stack laid several AP sizes (absent = all `size`)
+
+    /// Box size of AP `i`.
+    func size(of i: Int) -> Int { sizes.map { i < $0.count ? $0[i] : size } ?? size }
+    /// The AP sizes, smallest first, with how many APs each.
+    var levels: [(size: Int, count: Int)] {
+        guard let sizes, !sizes.isEmpty else { return [(size, count)] }
+        return Dictionary(grouping: sizes, by: { $0 }).map { ($0.key, $0.value.count) }.sorted { $0.size < $1.size }
+    }
+}
 struct StackOutput: Decodable, Hashable, Sendable {
     let raw: String?; let conv: String?; let apGrid: StackAPGrid?; let seconds: Double?
     let framesPerS: Double?; let drizzle: Double?; let crop: Int?; let frames: Int?; let midUtc: String?
@@ -319,23 +330,58 @@ struct QualityCurve: View {
     }
 }
 
-/// Alignment points of the stack, drawn over the image.
+/// Alignment points of the stack, drawn over the image: one shade per box size, the largest drawn
+/// first and faintest, so the overlapping grids (each box half a box from the next) stay readable.
 struct APOverlay: View {
     let grid: StackAPGrid
     let camera: StageCamera
     let scale: Double
 
+    /// Stroke of the n-th size (0 = smallest): rust, pale blue, faint white dashed.
+    static func style(_ n: Int) -> (color: Color, width: CGFloat, dash: [CGFloat]) {
+        switch n {
+        case 0: return (Theme.astroOnPlate.opacity(0.8), 1, [])
+        case 1: return (Theme.skyInk.opacity(0.55), 1, [])
+        default: return (Color.white.opacity(0.35), 1, [4, 3])
+        }
+    }
+
     var body: some View {
         let t = camera.xform
+        let order = grid.levels.map(\.size)
         Canvas { ctx, _ in
-            let half = Double(grid.size) / 2 * scale
-            for c in grid.centres where c.count == 2 {
-                let x = Double(c[0]) * scale, y = Double(c[1]) * scale
-                let p0 = t.toView(x - half, y - half), p1 = t.toView(x + half, y + half)
-                ctx.stroke(Path(CGRect(x: p0.x, y: p0.y, width: p1.x - p0.x, height: p1.y - p0.y)),
-                           with: .color(Theme.astro.opacity(0.55)), lineWidth: 1)
+            for (n, sz) in order.enumerated().reversed() {
+                let st = Self.style(n)
+                let half = Double(sz) / 2 * scale
+                var path = Path()
+                for (i, c) in grid.centres.enumerated() where c.count == 2 && grid.size(of: i) == sz {
+                    let x = Double(c[0]) * scale, y = Double(c[1]) * scale
+                    let p0 = t.toView(x - half, y - half), p1 = t.toView(x + half, y + half)
+                    path.addRect(CGRect(x: p0.x, y: p0.y, width: p1.x - p0.x, height: p1.y - p0.y))
+                }
+                ctx.stroke(path, with: .color(st.color), style: StrokeStyle(lineWidth: st.width, dash: st.dash))
             }
         }
+    }
+}
+
+/// "34 × 48 · 14 × 72 · 3 × 144 px", each size in its overlay shade.
+struct APLevelsText: View {
+    let grid: StackAPGrid
+    var body: some View {
+        let lv = grid.levels
+        HStack(spacing: 6) {
+            ForEach(Array(lv.enumerated()), id: \.offset) { n, l in
+                HStack(spacing: 3) {
+                    RoundedRectangle(cornerRadius: 1).strokeBorder(APOverlay.style(n).color, lineWidth: 1.5)
+                        .frame(width: 9, height: 9)
+                    Text("\(l.count) × \(l.size)")
+                }
+            }
+            Text("px").foregroundStyle(.secondary)
+        }
+        .monospacedDigit()
+        .help("Alignment points per box size. Larger boxes are matched first; the smaller ones refine them.")
     }
 }
 
@@ -421,7 +467,7 @@ struct StackInspector: View {
                     Text("Auto").tag(0)
                     ForEach([24, 32, 48, 64, 96], id: \.self) { Text("\($0) px").tag($0) }
                 }
-                .help("Alignment point box size. Auto: about 18 % of the planet's extent.")
+                .help("Alignment point box size. Auto: about 12 % of the planet's extent. Boxes of 1.5× and 3× this size are added on top, like AS!3.")
                 Picker("Drizzle", selection: $store.drizzle) {
                     Text("Off").tag(1.0); Text("1.5×").tag(1.5); Text("2×").tag(2.0)
                 }
@@ -433,7 +479,7 @@ struct StackInspector: View {
                 Section("Stack") {
                     if let r = s.raw { LabeledContent("File") { Text(URL(fileURLWithPath: r).lastPathComponent).lineLimit(1).truncationMode(.middle) } }
                     if let n = s.frames { LabeledContent("Frames") { Text("\(n)").monospacedDigit() } }
-                    if let g = s.apGrid { LabeledContent("APs") { Text("\(g.count) × \(g.size) px").monospacedDigit() } }
+                    if let g = s.apGrid { LabeledContent("APs") { APLevelsText(grid: g) } }
                     if let t = s.seconds { LabeledContent("Time") { Text(String(format: "%.1f s", t)).monospacedDigit() } }
                     if let r = s.raw {
                         Button("Reveal in Finder", systemImage: "folder") {

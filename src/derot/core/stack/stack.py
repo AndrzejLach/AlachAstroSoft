@@ -7,8 +7,9 @@ One streaming pass over the kept frames (never more than one frame in memory bes
 2. **Global alignment**: every frame's sub-pixel shift against the reference: brightness centroid
    above 30 % of the planet (default; least squares and phase correlation selectable). Phase
    correlation threw 10 %+ of soft Saturn frames 10-4000 px off (glow doubled, half the APs lost).
-3. **Alignment points (APs)**: a grid of square boxes over the planet - size auto from the planet's
-   extent (~18 %, 24-96 px, a multiple of 8; overridable), spacing half the size; a box is kept
+3. **Alignment points (APs)**: grids of square boxes over the planet - size auto from the planet's
+   extent (~12 %, 24-96 px, a multiple of 8; overridable), spacing half the size, plus grids of
+   1.5x and 3x that size on top (like AS!3's "double AP grid"); a box is kept
    when the reference is bright there (mean >= ``min_bright`` x the planet's median) and has
    structure (Laplacian contrast). Per frame and AP: the local shift by normalised cross-
    correlation (OpenCV matchTemplate) in a +-``search`` px window around the global shift,
@@ -16,8 +17,9 @@ One streaming pass over the kept frames (never more than one frame in memory bes
    the window's edge is dropped (the frame falls back to its global shift there). Also per AP:
    the local sharpness (Laplacian variance of the box, relative to the reference's).
 4. **Warp field**: the AP shifts become a smooth field by Gaussian-kernel interpolation
-   (sigma = the AP spacing), fading to the global shift away from the APs; the frame is resampled
-   with it (cv2.remap, bicubic).
+   (sigma = the AP spacing), fading to the global shift away from the APs. With several sizes,
+   largest first: each smaller size is searched around the field so far and adds its residual.
+   The frame is resampled with it (cv2.remap, bicubic).
 5. **Weighted stack**: each pixel's frame weight = the nearby APs' local sharpness (power 1),
    interpolated the same way (the frame's global score away from the APs): a frame counts where
    it is sharp. Sum(w x frame) / sum(w).
@@ -63,6 +65,9 @@ class StackOptions:
     # 2-19 % sharpness vs AS!3: real seeing distorts at fine scales)
     field_sigma: float = 1.0
     min_ap: int = 24  # smallest automatic AP size, px
+    # automatic AP size as a share of the planet's extent: 0.12 beat 0.18 on the high-quality
+    # Jupiter and Saturn SERs (48 vs 64-72 px: +1-3 % fine detail, docs/validation/phase-6.md)
+    ap_share: float = 0.12
     drizzle: float = 1.0  # 1, 1.5 or 2
     align_rgb: bool = True
     normalize: float = 0.70  # planet 99.9th percentile -> this fraction of full scale
@@ -77,8 +82,9 @@ class StackOptions:
     # global (whole-frame) shift: "ls" | "centroid" | "phase" (see ``global_shift``)
     global_align: str = "centroid"
     # AP box sizes, as multiples of the AP size (AS!3's "double AP grid" lays 1x, ~1.5x and ~3x
-    # grids on top of each other); (1.0,) = one size
-    ap_scales: tuple[float, ...] = (1.0,)
+    # grids on top of each other); (1.0,) = one size. The larger boxes are searched first and
+    # catch the smaller ones' misses (Saturn 48 px: 4.1 % -> 2.5 % dropped)
+    ap_scales: tuple[float, ...] = (1.0, 1.5, 3.0)
     # how several AP sizes make one warp field: "pyramid" (largest first; each smaller size is
     # searched around the field so far and adds its residual) or "blend" (one kernel over all)
     ap_mode: str = "pyramid"
@@ -244,7 +250,7 @@ def ap_grid(ref_lum: F32, opts: StackOptions) -> APGrid:
         h, w = ref_lum.shape
         return APGrid(32, 16, [(w // 2, h // 2)])
     extent = max(xs.max() - xs.min(), ys.max() - ys.min())
-    size = opts.ap_size or int(np.clip(round(0.18 * extent / 8) * 8, opts.min_ap, 96))
+    size = opts.ap_size or int(np.clip(round(opts.ap_share * extent / 8) * 8, opts.min_ap, 96))
     spacing = opts.ap_spacing or max(8, size // 2)
     median_b = float(np.median(ref_lum[mask])) - float(np.median(ref_lum[~mask]))
     bg = float(np.median(ref_lum[~mask])) if (~mask).any() else 0.0
