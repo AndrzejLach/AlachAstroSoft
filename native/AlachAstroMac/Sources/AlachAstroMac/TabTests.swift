@@ -149,6 +149,18 @@ import AppKit
             check(false, "planner: an event on 2026-03-11")
         }
         check(e.nextGRS != nil, "planner: the next GRS transit for the facts panel")
+        // E5: mutual events (Jupiter's equinox season 2026-27)
+        e.eventKinds.formUnion(["mutual-occultation", "mutual-eclipse"])
+        e.night = utc("2026-12-01T00:00:00")
+        await e.loadNight(force: true)
+        await e.loadEvents()
+        let mut = e.events?.events.first { $0.kind.hasPrefix("mutual") && $0.peak != nil }
+        check(mut != nil && mut!.title.contains("(") && (mut!.title.contains("occults") || mut!.title.contains("eclipses")),
+              "planner: mutual events listed with type and peak (\(mut?.title ?? e.eventsError ?? "none"))")
+        if let m = mut {
+            await e.showEvent(m)
+            check(abs(e.cursor.timeIntervalSince(PlannerTime.date(m.peak) ?? .distantPast)) < 1, "planner: a mutual event opens at its peak")
+        }
         // E4: the moon strip of the shown night
         await e.loadStrip()
         let io = e.strip?.moons.first { $0.name == "Io" }

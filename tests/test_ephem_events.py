@@ -13,6 +13,7 @@ from derot.core.ephem import kernels
 from derot.core.ephem.bodies import Planet
 from derot.core.ephem.events import (
     IMCCE_CODES,
+    MUTUAL_KINDS,
     RING_KINDS,
     Event,
     EventEnd,
@@ -23,6 +24,7 @@ from derot.core.ephem.events import (
     find_events,
     grs_transits,
     moon_events,
+    mutual_events,
 )
 from derot.core.ephem.geometry import Site, planet_geometry
 from derot.core.ephem.moons import moon_positions
@@ -43,24 +45,64 @@ SAT = {"I": "Io", "II": "Europa", "III": "Ganymede", "IV": "Callisto"}
 # (truncated: our times average +33 s later, as truncation predicts). Only these instants are kept.
 # Every IMCCE contact from 2026-03-08 00:00 to 2026-03-12 00:00 TT (none left out):
 IMCCE_2026_03_08_11 = [
-    "8 0219 I OC D", "8 0544.5 I EC R", "8 1916 III OC D", "8 2234 III OC R",
-    "8 2328 I TR I", "8 2353.0 III EC D", "9 0036 I SH I", "9 0143 I TR E", "9 0252 I SH E",
-    "9 0317.3 III EC R", "9 0934 IV OC D", "9 1228 II TR I", "9 1331 IV OC R", "9 1444 II SH I",
-    "9 1517 II TR E", "9 1734 II SH E", "9 2022.8 IV EC D", "9 2047 I OC D", "10 0013.3 I EC R",
-    "10 0038.4 IV EC R", "10 1755 I TR I", "10 1905 I SH I", "10 2011 I TR E", "10 2121 I SH E",
-    "11 0634 II OC D", "11 1149.8 II EC R", "11 1515 I OC D", "11 1842.0 I EC R",
-]  # fmt: skip
+    "8 0219 I OC D",
+    "8 0544.5 I EC R",
+    "8 1916 III OC D",
+    "8 2234 III OC R",
+    "8 2328 I TR I",
+    "8 2353.0 III EC D",
+    "9 0036 I SH I",
+    "9 0143 I TR E",
+    "9 0252 I SH E",
+    "9 0317.3 III EC R",
+    "9 0934 IV OC D",
+    "9 1228 II TR I",
+    "9 1331 IV OC R",
+    "9 1444 II SH I",
+    "9 1517 II TR E",
+    "9 1734 II SH E",
+    "9 2022.8 IV EC D",
+    "9 2047 I OC D",
+    "10 0013.3 I EC R",
+    "10 0038.4 IV EC R",
+    "10 1755 I TR I",
+    "10 1905 I SH I",
+    "10 2011 I TR E",
+    "10 2121 I SH E",
+    "11 0634 II OC D",
+    "11 1149.8 II EC R",
+    "11 1515 I OC D",
+    "11 1842.0 I EC R",
+]
 # Ganymede and Callisto over the season (all four kinds, both years):
 IMCCE_2026_06 = [
-    "1 0617 IV OC D", "1 1039 IV OC R", "1 1439.8 IV EC D", "1 1916.7 IV EC R",
-    "2 2349.1 III EC D", "3 0321.0 III EC R", "6 1357 III SH I", "6 1728 III SH E",
-    "18 0843.1 IV EC D", "18 1323.2 IV EC R", "26 1430 IV TR I", "27 0005 IV SH E",
-]  # fmt: skip
+    "1 0617 IV OC D",
+    "1 1039 IV OC R",
+    "1 1439.8 IV EC D",
+    "1 1916.7 IV EC R",
+    "2 2349.1 III EC D",
+    "3 0321.0 III EC R",
+    "6 1357 III SH I",
+    "6 1728 III SH E",
+    "18 0843.1 IV EC D",
+    "18 1323.2 IV EC R",
+    "26 1430 IV TR I",
+    "27 0005 IV SH E",
+]
 IMCCE_2027_01 = [
-    "5 0847.2 IV EC D", "5 1339.3 IV EC R", "5 1641 IV OC D", "5 2121 IV OC R",
-    "13 1915 IV SH I", "14 0002 IV SH E", "14 1941 III TR I", "14 2317 III TR E",
-    "22 0247.3 IV EC D", "25 1059.1 III EC D", "25 1616 III OC R", "29 0439 III SH E",
-]  # fmt: skip
+    "5 0847.2 IV EC D",
+    "5 1339.3 IV EC R",
+    "5 1641 IV OC D",
+    "5 2121 IV OC R",
+    "13 1915 IV SH I",
+    "14 0002 IV SH E",
+    "14 1941 III TR I",
+    "14 2317 III TR E",
+    "22 0247.3 IV EC D",
+    "25 1059.1 III EC D",
+    "25 1616 III OC R",
+    "29 0439 III SH E",
+]
 
 
 def _parse(month: str, lines: list[str]) -> list[tuple[float, str, str, bool]]:
@@ -323,3 +365,93 @@ def test_saturn_shadows_on_the_rings_and_a_year_in_time() -> None:
         g = planet_geometry(Planet.SATURN, Time((e.start.jd_utc + e.end.jd_utc) / 2, format="jd"))
         assert abs(g.ds_centric_deg) > 1.0 and abs(g.de_centric_deg) > 1.0
     assert {e.moons[0] for e in ev if e.kind is EventKind.SHADOW} >= {"Titan", "Rhea", "Mimas"}
+
+
+# -- Jupiter mutual events (E5) ------------------------------------------------------------------
+
+# IMCCE (opale.imcce.fr satellite phenomena, UTC; PHEMU convention: occultation = the discs touch,
+# eclipse = the penumbra touches): kind, front, back, type, begin, greatest, end. One of each type,
+# typed in by hand; the full comparison (59 events over 10 windows) is in the validation note.
+MUTUAL_IMCCE = [
+    (
+        "eclipse",
+        "Io",
+        "Europa",
+        "partial",
+        "2026-06-01T13:52:45",
+        "2026-06-01T13:57:35",
+        "2026-06-01T14:02:20",
+    ),
+    (
+        "occultation",
+        "Io",
+        "Europa",
+        "partial",
+        "2026-06-04T13:23:08",
+        "2026-06-04T13:40:36",
+        "2026-06-04T13:57:13",
+    ),
+    (
+        "eclipse",
+        "Io",
+        "Europa",
+        "penumbral",
+        "2026-06-08T16:30:34",
+        "2026-06-08T16:34:10",
+        "2026-06-08T16:37:43",
+    ),
+    (
+        "eclipse",
+        "Europa",
+        "Io",
+        "annular",
+        "2026-10-01T12:11:50",
+        "2026-10-01T12:14:46",
+        "2026-10-01T12:17:44",
+    ),
+    (
+        "occultation",
+        "Callisto",
+        "Io",
+        "total",
+        "2026-10-06T07:39:03",
+        "2026-10-06T07:43:19",
+        "2026-10-06T07:47:33",
+    ),
+    (
+        "occultation",
+        "Europa",
+        "Ganymede",
+        "annular",
+        "2026-10-09T13:46:24",
+        "2026-10-09T13:50:38",
+        "2026-10-09T13:54:52",
+    ),
+]
+
+
+@pytest.mark.parametrize("row", MUTUAL_IMCCE, ids=lambda r: f"{r[0]}-{r[1]}-{r[2]}-{r[3]}")
+def test_mutual_events_match_imcce(row: tuple[str, ...]) -> None:
+    kind, front, back, typ, begin, greatest, end = row
+    t = Time(greatest, scale="utc").jd
+    ev = find_events(Planet.JUPITER, t - 0.5, t + 0.5, kinds={EventKind("mutual-" + kind)})
+    e = next(e for e in ev if e.moons == (front, back))
+    assert e.note == typ
+    assert e.peak_jd_utc is not None
+    assert abs(e.peak_jd_utc - t) * 86400 < 30
+    assert abs(e.start.jd_utc - Time(begin, scale="utc").jd) * 86400 < 60
+    assert abs(e.end.jd_utc - Time(end, scale="utc").jd) * 86400 < 60
+
+
+def test_mutual_events_season_and_speed() -> None:
+    a = Time("2026-12-01", scale="utc").jd
+    t0 = time.perf_counter()
+    ev = mutual_events(Planet.JUPITER, a, a + 90)
+    assert time.perf_counter() - t0 < 4.0
+    assert len(ev) > 30 and {e.kind for e in ev} == set(MUTUAL_KINDS)
+    for e in ev:
+        assert e.start.jd_utc <= (e.peak_jd_utc or 0) <= e.end.jd_utc
+        assert e.note in ("total", "annular", "partial", "penumbral") and len(e.moons) == 2
+    # out of season (Jupiter's moons seen well off their orbital plane) there are none
+    b = Time("2030-01-01", scale="utc").jd
+    assert mutual_events(Planet.JUPITER, b, b + 30) == []

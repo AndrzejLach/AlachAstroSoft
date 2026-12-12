@@ -418,6 +418,12 @@ def test_ephem_night_and_moment(
         rest = "&".join(p for p in q.split("&") if not p.startswith(k + "="))
         assert _code(lambda b=f"{rest}&{bad}": _req(server, f"/api/ephem/events?{b}")) == 400, bad
     assert _code(lambda: _req(server, "/api/observing", "POST", {"grs": {"grs_epoch": "x"}})) == 400
+    # E5: mutual events of the Galilean moons, with their peak and type
+    mq = "planet=jupiter&from=2026-12-01&nights=3&kinds=mutual-occultation,mutual-eclipse"
+    mu = json.load(_req(server, f"/api/ephem/events?{mq}"))["events"]
+    assert mu and all(
+        e["peak"] and e["note"] in ("total", "annular", "partial", "penumbral") for e in mu
+    )
     # E4: Saturn's events (ring passages too) and the moon strip
     sat = json.load(
         _req(server, "/api/ephem/events?planet=saturn&from=2026-01-03&nights=2&site=50,10,0")

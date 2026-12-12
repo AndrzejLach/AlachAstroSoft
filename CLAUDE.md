@@ -137,7 +137,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     snapshots `DEROT_SNAPSHOT_ORIENT=sky` (ephemeris), `DEROT_SNAPSHOT_SIM_MOMENT=jupiter,2026-01-18T20:47:00[,axis]` (simulation)
   - `uv run derot events jupiter [--from 2027-01-01|tonight] [--nights 30] [--kinds shadow,double-shadow,grs] [--site lat,lon] [--all] [-f csv|json]`
     — moon events + GRS transits by night ([hh:mm] hidden contact, (hh:mm) not observable; Saturn adds ring-occultation,
-    ring-shadow); moon strip of a night: service `GET /api/ephem/strip?planet=&date=&site=&step=5m`; GRS longitude in config.toml
+    ring-shadow; Jupiter adds mutual-occultation, mutual-eclipse); moon strip of a night: service `GET /api/ephem/strip?planet=&date=&site=&step=5m`; GRS longitude in config.toml
     `[jupiter] grs_lon_ii, grs_epoch, grs_drift_deg_per_month, grs_source` (service `POST /api/observing {grs: {...}}`)
   - `uv run derot ephem jupiter --night 2027-01-18|tonight [--site lat,lon] [--step 10m] [-f json|csv]` — night planner:
     twilight, rise/transit/set, observable hours (`[observing]` limits in config.toml), timeline
@@ -367,6 +367,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - [x] E4 (2026-12-12): Saturn events (Mimas–Iapetus) + moons behind the rings / shadows on the rings,
     moon strip (`moon_offsets`, `/api/ephem/strip`, Planner "Moons tonight"); 250/250 IMCCE Saturn contacts
     within 39 s, nothing extra; a year of Saturn in ~9 s
+  - [x] E5 (2026-12-12): Jupiter mutual events (`core/ephem/mutual.py`: moon occults / eclipses moon, PHEMU
+    convention, type + peak), kinds `mutual-occultation`, `mutual-eclipse`; 59/59 IMCCE events, peaks within 15 s
+    (one long partial 74 s), contacts within 50 s; 90 days in 1.2 s
 - [x] UX simplification (2026-12-12, docs/design/ux-audit.md): areas Observe / Night / Explore, one session
   with a step bar and hand-offs, guided Night Overview ("Process night"), Maps view, Simple/Advanced inspectors
   (Process macro sliders), job centre + notifications, undo in Measure/Process, Help menu, WinJUPOS import /

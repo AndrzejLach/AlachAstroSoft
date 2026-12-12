@@ -23,10 +23,12 @@ struct EventDTO: Decodable, Sendable, Identifiable, Hashable {
     let observable: String    // all | part | none | unknown
     let note: String
     let night: String
+    let peak: String?   // mutual events: greatest phase
 
     @MainActor var startDate: Date? { PlannerTime.date(start.time) }
     @MainActor var endDate: Date? { PlannerTime.date(end.time) }
     @MainActor var mid: Date? {
+        if let p = PlannerTime.date(peak) { return p }
         guard let a = startDate, let b = endDate else { return nil }
         return a.addingTimeInterval(b.timeIntervalSince(a) / 2)
     }
@@ -35,6 +37,9 @@ struct EventDTO: Decodable, Sendable, Identifiable, Hashable {
         switch kind {
         case "grs": return "GRS on the central meridian"
         case "double-shadow": return (note == "triple" ? "Triple" : "Double") + " shadow transit: " + moons.joined(separator: ", ")
+        case "mutual-occultation", "mutual-eclipse":
+            let verb = kind == "mutual-occultation" ? "occults" : "eclipses"
+            return "\(moons.first ?? "") \(verb) \(moons.last ?? "") (\(note))"
         case "ring-occultation": return "\(moons.first ?? "") \(note.isEmpty ? "behind the rings" : note)"
         case "ring-shadow": return "\(moons.first ?? "") shadow \(note.isEmpty ? "on the rings" : note)"
         default:
@@ -50,6 +55,8 @@ struct EventDTO: Decodable, Sendable, Identifiable, Hashable {
         case "occultation": return "circle.lefthalf.filled"
         case "eclipse": return "moon.fill"
         case "double-shadow": return "circle.grid.2x1.fill"
+        case "mutual-occultation": return "circle.and.line.horizontal"
+        case "mutual-eclipse": return "circlebadge.2.fill"
         case "ring-occultation": return "circle.dashed"
         case "ring-shadow": return "circle.bottomhalf.filled"
         default: return "smallcircle.filled.circle"
@@ -109,7 +116,9 @@ enum EventTint {
         let names = order[planet] ?? []
         if e.kind == "grs" { return 0 }
         if e.kind == "double-shadow" { return Double(names.count + 1) }
-        return Double((names.firstIndex(of: e.moons.first ?? "") ?? names.count) + 1)
+        // a mutual event sits in the lane of the moon that dims
+        let who = e.kind.hasPrefix("mutual") ? e.moons.last : e.moons.first
+        return Double((names.firstIndex(of: who ?? "") ?? names.count) + 1)
     }
 }
 
@@ -273,7 +282,9 @@ struct EventsSection: View {
     static func kinds(_ planet: String) -> [(String, String)] {
         var out = [("transit", "Transits"), ("shadow", "Shadow transits"), ("double-shadow", "Double shadows"),
                    ("occultation", "Occultations"), ("eclipse", "Eclipses")]
-        if planet == "jupiter" { out.append(("grs", "GRS on the CM")) }
+        if planet == "jupiter" {
+            out += [("grs", "GRS on the CM"), ("mutual-occultation", "Moon occults moon"), ("mutual-eclipse", "Moon eclipses moon")]
+        }
         if planet == "saturn" { out += [("ring-occultation", "Behind the rings"), ("ring-shadow", "Shadows on the rings")] }
         return out
     }

@@ -232,3 +232,57 @@ Not done in E4:
 - Moons in the rings' shadow (a moon dimmed by the rings) are not modelled.
 - The strip uses "axis up" offsets for the Camera orientation too.
 - Hyperion and Iapetus are drawn at the strip's edge when they are beyond Titan.
+
+## E5: Jupiter mutual events (2026-12-12)
+
+What was built:
+- **`core/ephem/mutual.py`** finds one Galilean moon occulting another, as seen from Earth, and one
+  eclipsing another, with its shadow on it. It follows IMCCE's PHEMU convention:
+  - Occultation: the event starts and ends when the two discs touch, and greatest is the closest
+    approach.
+  - Eclipse: the event starts and ends when the penumbra touches the eclipsed moon; the umbra
+    decides between total, annular and partial, and an event the umbra misses is "penumbral".
+  - Eclipse geometry is taken at the eclipsed moon's emission time: the Sun as seen from that
+    moon (with light-time), and the eclipsing moon at the same instant.
+- **How events are found:**
+  - The separation over the sum of the radii is sampled on a 5-minute grid.
+  - Every minimum below 3 is refined by golden-section search, and an event exists if the refined
+    minimum is below 1.
+  - Both contacts are then bisected to 1 s. All candidates are processed together, so events
+    shorter than the grid are not missed.
+  - Two dips of one long event are merged into one event.
+  - An eclipse is dropped when the eclipsing moon is in Jupiter's shadow (it casts none), or when
+    the eclipsed moon is in Jupiter's shadow at the peak (Jupiter is in the way).
+  - A contact is marked hidden when the covered or shadowed moon is behind Jupiter or in its
+    shadow at that time.
+- **Event finder:** the kinds `mutual-occultation` and `mutual-eclipse` (moons = front, back; note
+  = the type; `peak` = greatest phase).
+- **CLI:** names them like "Io occults Europa (partial)".
+- **App:** shows them in the list ("Moon occults moon" and "Moon eclipses moon" in the kinds menu),
+  as a diamond at the peak in the lane of the moon that dims, and opens them at their peak.
+
+**Against IMCCE**: opale.imcce.fr satellite phenomena, UTC, IMCCE's own theories. Ten 10-day
+windows from June 2026 to September 2027, Galilean pairs only:
+
+| Check | Result |
+|---|---|
+| IMCCE events found | 59 of 59 (29 occultations, 30 eclipses) |
+| Visible events of ours that IMCCE lacks | 1: a Callisto–Io penumbral eclipse that only grazes the penumbra (ratio 0.997), with no measurable dimming |
+| Greatest, occultations | −14 … +5 s |
+| Greatest, eclipses | −8 … +1 s, except one 150-min partial Io–Ganymede eclipse at −74 s, where the shallow minimum of the separation and IMCCE's deepest dimming differ |
+| Start and end | −36 … +50 s |
+| Type (total / annular / partial / penumbral) | agrees on 57 of 59 |
+
+All 59 are within the design's 2 minutes. Our extra events are hidden ones (a moon behind Jupiter
+or in its shadow), which IMCCE leaves out, plus the graze above.
+
+**Speed**: 90 days of mutual events take 1.2 s. With these added, a full Jupiter search still
+stays within 5 s.
+
+**App fix**: a kind added later (the E4 ring kinds, the E5 mutual kinds) is now saved with the
+user's kind filter. Before this fix it was added only in memory, so it would have vanished on the
+next launch.
+
+Not done in E5:
+- The expected brightness drop. IMCCE gives it; we give only the type and the separation ratio.
+- Saturn's mutual events (the 2024–2026 PHESAT season is over).

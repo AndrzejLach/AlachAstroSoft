@@ -359,6 +359,10 @@ struct NightTimeline: View {
                     if e.kind == "grs" {
                         PointMark(x: .value("GRS", a), y: .value("Lane", row - h * 0.375))
                             .foregroundStyle(EventTint.color(e)).symbolSize(20)
+                    } else if e.kind.hasPrefix("mutual"), let p = e.mid {
+                        // minutes long: a diamond at the greatest phase, in the dimmed moon's lane
+                        PointMark(x: .value("Mutual", p), y: .value("Lane", row - h * 0.375))
+                            .symbol(.diamond).foregroundStyle(EventTint.color(e)).symbolSize(26)
                     } else {
                         RectangleMark(xStart: .value("From", a), xEnd: .value("To", b),
                                       yStart: .value("Low", row - h * 0.75), yEnd: .value("High", row))

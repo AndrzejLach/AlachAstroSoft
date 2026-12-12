@@ -300,6 +300,9 @@ def _event_name(r: dict[str, Any]) -> str:
         "occultation": "occultation",
         "eclipse": "eclipse",
     }
+    if k in ("mutual-occultation", "mutual-eclipse"):  # "Io occults Europa (partial)"
+        verb = "occults" if k == "mutual-occultation" else "eclipses"
+        return f"{r['moons'][0]} {verb} {r['moons'][1]} ({r['note']})"
     if k in ("ring-occultation", "ring-shadow"):  # Saturn: "Mimas behind the B ring"
         return f"{r['moons'][0]}{' shadow' if k == 'ring-shadow' else ''} {r['note']}"
     return f"{r['moons'][0]} {names.get(k, k)}"

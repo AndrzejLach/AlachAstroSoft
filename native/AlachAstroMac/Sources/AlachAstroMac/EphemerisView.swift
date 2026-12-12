@@ -79,9 +79,15 @@ final class EphemerisStore {
     var eventKinds: Set<String> = {
         var k = Set((UserDefaults.standard.string(forKey: "ephemeris.eventKinds")
             ?? "transit,shadow,occultation,eclipse,double-shadow,grs").split(separator: ",").map(String.init))
-        if !UserDefaults.standard.bool(forKey: "ephemeris.eventKinds.rings") {  // E4 added the ring kinds
-            k.formUnion(["ring-occultation", "ring-shadow"])
-            UserDefaults.standard.set(true, forKey: "ephemeris.eventKinds.rings")
+        // kinds added later are shown once (E4 rings, E5 mutual events); the set is saved again,
+        // since didSet does not run for the initial value
+        let d = UserDefaults.standard
+        for (flag, new) in [("ephemeris.eventKinds.rings", ["ring-occultation", "ring-shadow"]),
+                            ("ephemeris.eventKinds.mutual", ["mutual-occultation", "mutual-eclipse"])]
+        where !d.bool(forKey: flag) {
+            k.formUnion(new)
+            d.set(k.sorted().joined(separator: ","), forKey: "ephemeris.eventKinds")
+            d.set(true, forKey: flag)
         }
         return k
     }() {

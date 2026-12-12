@@ -59,6 +59,8 @@ class EventKind(StrEnum):
     GRS = "grs"
     RING_OCCULTATION = "ring-occultation"  # Saturn: the moon behind (or seen through) the rings
     RING_SHADOW = "ring-shadow"  # Saturn: the moon's shadow on the rings
+    MUTUAL_OCCULTATION = "mutual-occultation"  # Jupiter: one moon in front of another
+    MUTUAL_ECLIPSE = "mutual-eclipse"  # Jupiter: one moon's shadow on another
 
 
 # IMCCE's codes (start, end) for the moon events
@@ -70,6 +72,7 @@ IMCCE_CODES = {
 }
 MOON_KINDS = (EventKind.TRANSIT, EventKind.SHADOW, EventKind.OCCULTATION, EventKind.ECLIPSE)
 RING_KINDS = (EventKind.RING_OCCULTATION, EventKind.RING_SHADOW)
+MUTUAL_KINDS = (EventKind.MUTUAL_OCCULTATION, EventKind.MUTUAL_ECLIPSE)
 RING_MIN_OPENING_DEG = 1.0  # rings closer to edge-on (from Earth / the Sun) hide and catch nothing
 
 
@@ -96,6 +99,7 @@ class Event:
     observable: str = "unknown"  # all | part | none | unknown (no site)
     mid_cm_deg: dict[str, float] = field(default_factory=dict)
     note: str = ""
+    peak_jd_utc: float | None = None  # mutual events: greatest phase
 
     @property
     def id(self) -> str:
@@ -619,11 +623,35 @@ def find_events(
     out = [e for e in moon if e.kind in kinds]
     if EventKind.DOUBLE_SHADOW in kinds:
         out += double_shadows(moon)
+    if planet is Planet.JUPITER and kinds & set(MUTUAL_KINDS):
+        out += [e for e in mutual_events(planet, start_utc, end_utc) if e.kind in kinds]
     if planet is Planet.JUPITER and grs is not None and EventKind.GRS in kinds:
         out += grs_transits(grs, start_utc, end_utc)
     if site is not None:
         apply_visibility(out, planet, site, sun_limit, min_alt)
     out.sort(key=lambda e: (e.start.jd_utc, e.kind.value))
+    return out
+
+
+def mutual_events(planet: Planet, start_utc: float, end_utc: float) -> list[Event]:
+    """Mutual occultations and eclipses of the moons (mutual.py), as events: moons = (front,
+    back), note = total / annular / partial / penumbral, peak = greatest phase."""
+    from derot.core.ephem.mutual import mutual_events_tt
+
+    kinds = {"occultation": EventKind.MUTUAL_OCCULTATION, "eclipse": EventKind.MUTUAL_ECLIPSE}
+    out = []
+    for m in mutual_events_tt(planet, _utc_to_tt(start_utc), _utc_to_tt(end_utc)):
+        out.append(
+            Event(
+                planet,
+                kinds[m.kind],
+                (m.front, m.back),
+                EventEnd(_tt_to_utc(m.start_tt), hidden=m.hidden[0]),
+                EventEnd(_tt_to_utc(m.end_tt), hidden=m.hidden[2]),
+                note=m.type,
+                peak_jd_utc=_tt_to_utc(m.peak_tt),
+            )
+        )
     return out
 
 
@@ -648,12 +676,16 @@ def event_dict(e: Event) -> dict[str, Any]:
         "observable": e.observable,
         "mid_cm_deg": e.mid_cm_deg,
         "note": e.note,
+        "peak": None
+        if e.peak_jd_utc is None
+        else Time(e.peak_jd_utc, format="jd", scale="utc").isot[:19] + "Z",
     }
 
 
 __all__ = [
     "IMCCE_CODES",
     "MOON_KINDS",
+    "MUTUAL_KINDS",
     "RING_KINDS",
     "Event",
     "EventEnd",
@@ -670,6 +702,7 @@ __all__ = [
     "mid_cm",
     "moon_events",
     "moon_offsets",
+    "mutual_events",
     "parse_kinds",
     "strip_report",
 ]
