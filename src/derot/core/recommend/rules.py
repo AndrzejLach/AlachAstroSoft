@@ -77,7 +77,7 @@ def resolve_rules(
     sess = session_overrides(folder)
     profile = sess.pop("profile", None) or profile
     if not profile:
-        from derot.core.equipment import session_optics
+        from derot.core.capture.equipment import session_optics
 
         o = session_optics(folder)
         if o is not None and o.setup in (full.get("profiles") or {}):

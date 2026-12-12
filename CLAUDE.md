@@ -567,7 +567,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   @rpath/libusb with no rpath: the app's libusb is dlopen'ed RTLD_GLOBAL first. QHY firmware is built into its SDK
   (OSXInitQHYCCDFirmwareArray), so nothing else is downloaded.
 
-- 2026-12-05: Camera catalog (owner): nominal specs of the supported brands' planetary cameras in core/camera_catalog.json;
+- 2026-12-05: Camera catalog (owner): nominal specs of the supported brands' planetary cameras in core/capture/camera_catalog.json;
   cameras can still be custom. A connected camera's SDK values win over the catalog (a differing saved camera is flagged).
   Collimation is driven by the active setup's scope type (core/collimate/profiles.py): profiles change words, side seen
   from, probe size, turn cap and checklist only; the response is still learned from probes. No setup -> ask to set one up;

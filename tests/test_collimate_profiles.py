@@ -3,11 +3,11 @@
 import numpy as np
 import pytest
 
+from derot.core.capture.equipment import SCOPE_KINDS
 from derot.core.collimate.measure import measure
 from derot.core.collimate.profiles import PROFILES, profile_for
 from derot.core.collimate.session import CollimationSession, SessionOptions
 from derot.core.collimate.synth import random_rig
-from derot.core.equipment import SCOPE_KINDS
 
 SUPPORTED = [(k, e.key) for k, p in PROFILES.items() if p.supported for e in p.elements]
 

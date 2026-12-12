@@ -355,7 +355,7 @@ CTRL = Controller()
 def telescope(folder: Path | None = None) -> dict[str, Any]:
     """The collimation profile of the night's (or the active) setup; ``ready`` False with the
     reason when there is no setup or the telescope type is not supported."""
-    from derot.core.equipment import session_optics
+    from derot.core.capture.equipment import session_optics
 
     o = session_optics(folder)
     if o is None:

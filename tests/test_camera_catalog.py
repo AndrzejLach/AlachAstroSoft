@@ -1,10 +1,10 @@
-"""Camera catalog (core/camera_catalog.json): valid, unique, one entry per supported brand."""
+"""Camera catalog (core/capture/camera_catalog.json): valid, unique, one entry per brand."""
 
 from typer.testing import CliRunner
 
 from derot.cli.main import app
-from derot.core.camera_catalog import brands, catalog, find
-from derot.core.equipment import Equipment, Scope, Setup
+from derot.core.capture.camera_catalog import brands, catalog, find
+from derot.core.capture.equipment import Equipment, Scope, Setup
 
 
 def test_entries_are_valid_cameras():

@@ -3,7 +3,7 @@
 Approved by the owner on 2026-12-03. One place to say what the nights are taken with, so the tools
 can check the data against it.
 
-## Model (`core/equipment.py`)
+## Model (`core/capture/equipment.py`)
 
 - **Scope**: name, type, aperture mm, focal length mm, central obstruction (optional, ratio).
 - **Camera**: name, pixel um, sensor px, colour (Bayer pattern) or mono, bit depth; brand + model when
@@ -40,7 +40,7 @@ Settings (Cmd-,) -> Setups / Scopes / Cameras; setup menu next to the tab picker
 
 ## Camera catalog (2026-12-05)
 
-`core/camera_catalog.json` (+ `camera_catalog.py`): the planetary cameras of the supported brands
+`core/capture/camera_catalog.json` (+ `camera_catalog.py`): the planetary cameras of the supported brands
 (ZWO, Player One, QHY, SVBONY, Altair; 56 models), with sensor, pixel size, sensor px, colour and bit
 depth from the makers' spec pages (checked 2026-12-05). Nominal values: a connected camera's SDK
 values win. Settings -> Cameras -> "+" offers three ways:

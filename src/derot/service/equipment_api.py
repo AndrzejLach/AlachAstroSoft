@@ -4,7 +4,7 @@ GET  /api/equipment          everything + derived optics per setup + measured ba
 POST /api/equipment          {scopes, cameras, setups, active}: save the whole set
 POST /api/equipment/active   {name}: switch the active setup
 GET  /api/equipment/planets  ?setup=: each planet's diameter now and its size in px
-GET  /api/equipment/catalog  ?brand=&q=: cameras to pick from (core/camera_catalog.json)
+GET  /api/equipment/catalog  ?brand=&q=: cameras to pick from (core/capture/camera_catalog.json)
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import Any
 
 from astropy.time import Time
 
-from derot.core.equipment import (
+from derot.core.capture.equipment import (
     COLOURS,
     SCOPE_KINDS,
     Equipment,
@@ -143,7 +143,7 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
     if method == "GET" and path == "/api/equipment":
         return state()
     if method == "GET" and path == "/api/equipment/catalog":
-        from derot.core.camera_catalog import brands, find
+        from derot.core.capture.camera_catalog import brands, find
 
         found = find(q.get("brand"), q.get("q", ""))
         return {"brands": brands(), "cameras": [c.to_json() for c in found]}

@@ -345,7 +345,7 @@ def http(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     """The service with the example setup (8" Classical Cassegrain) saved: collimation needs one."""
     import threading
 
-    from derot.core.equipment import example_equipment, save_equipment
+    from derot.core.capture.equipment import example_equipment, save_equipment
     from derot.service.server import make_server
 
     monkeypatch.setenv("DEROT_SUPPORT_DIR", str(tmp_path / "support"))
@@ -388,7 +388,7 @@ def _wait_for(call: Any, cond: Any, timeout: float = 20.0) -> dict[str, Any]:
 def test_service_needs_a_supported_setup(http: Any, tmp_path: Path) -> None:
     import urllib.error
 
-    from derot.core.equipment import Equipment, example_equipment, save_equipment
+    from derot.core.capture.equipment import Equipment, example_equipment, save_equipment
 
     prof = http("profile")
     assert prof["ready"] and prof["kind"] == "classical-cassegrain" and prof["obstruction"] == 0.33

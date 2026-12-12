@@ -149,7 +149,7 @@ def test_ingest_centres_and_rejects_with_reasons(tmp_path: Path) -> None:
 def test_crops_are_centred_and_bayer_is_debayered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from derot.core.equipment import example_equipment, save_equipment
+    from derot.core.capture.equipment import example_equipment, save_equipment
 
     monkeypatch.setenv("DEROT_SUPPORT_DIR", str(tmp_path / "support"))
     save_equipment(example_equipment())  # the SER header names the active setup's camera
