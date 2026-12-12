@@ -23,9 +23,9 @@ Say = Callable[..., None]
 def night_roots(groups: list[Any]) -> tuple[list[Path], list[Path]]:
     """(night roots with UV + IR, untagged stack folders) for the Venus groups of a night.
     A root is what ``compose.filter_dirs`` takes: a split folder, or a UV folder's parent."""
-    from derot.core import filters as fl
-    from derot.core.compose import filter_dirs
-    from derot.core.ghost import DEGHOST_DIR
+    from derot.core.venus import filters as fl
+    from derot.core.venus.compose import filter_dirs
+    from derot.core.venus.ghost import DEGHOST_DIR
 
     roots: list[Path] = []
     untagged: list[Path] = []
@@ -50,7 +50,7 @@ def night_roots(groups: list[Any]) -> tuple[list[Path], list[Path]]:
 
 
 def suggestion_table(folder: Path) -> list[dict[str, Any]]:
-    from derot.core.filters import classify
+    from derot.core.venus.filters import classify
 
     return [
         {
@@ -66,9 +66,9 @@ def suggestion_table(folder: Path) -> list[dict[str, Any]]:
 
 
 def _deghost_current(root: Path) -> bool:
-    from derot.core.compose import filter_dirs
-    from derot.core.filters import stacks_in
-    from derot.core.ghost import DEGHOST_DIR, DEGHOST_LOG, DEGHOST_VERSION
+    from derot.core.venus.compose import filter_dirs
+    from derot.core.venus.filters import stacks_in
+    from derot.core.venus.ghost import DEGHOST_DIR, DEGHOST_LOG, DEGHOST_VERSION
 
     uv = filter_dirs(root)[0]
     uv = uv.parent if uv.name == DEGHOST_DIR else uv
@@ -94,10 +94,10 @@ def run_uvir_night(
     cancel: threading.Event | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     """(entries for the report, notes, errors)."""
-    from derot.core import filters as fl
-    from derot.core.compose import ComposeOptions, run_compose
-    from derot.core.ghost import deghost_folder
-    from derot.core.mapuvir import run_uvir_maps
+    from derot.core.venus import filters as fl
+    from derot.core.venus.compose import ComposeOptions, run_compose
+    from derot.core.venus.ghost import deghost_folder
+    from derot.core.venus.uvir_maps import run_uvir_maps
 
     entries: list[dict[str, Any]] = []
     notes: list[str] = []

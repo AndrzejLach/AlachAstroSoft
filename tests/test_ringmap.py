@@ -1,4 +1,4 @@
-"""Phase 10d: Saturn's rings as a map (core/ringmap.py) and on the globe, from synthetic
+"""Phase 10d: Saturn's rings as a map (core/maps/ringmap.py) and on the globe, from synthetic
 stacks with a known ring profile rendered in true 3D."""
 
 from __future__ import annotations
@@ -15,10 +15,8 @@ from derot.core.ephem.bodies import Planet
 from derot.core.ephem.geometry import planet_geometry
 from derot.core.ephem.rings import saturn_rings
 from derot.core.ephem.rotation import SATURN_III
-from derot.core.maps import MapFrame
-from derot.core.measure.model import Measurement
-from derot.core.measure.synth import SynthOptions, render_ringed, spotty_texture
-from derot.core.ringmap import (
+from derot.core.maps.build import MapFrame
+from derot.core.maps.ringmap import (
     B_INNER,
     R_INNER,
     R_OUTER,
@@ -27,6 +25,8 @@ from derot.core.ringmap import (
     ray_hits_spheroid,
     ring_points,
 )
+from derot.core.measure.model import Measurement
+from derot.core.measure.synth import SynthOptions, render_ringed, spotty_texture
 
 try:
     kernels.load_planetary()
@@ -100,9 +100,9 @@ def test_ring_map_recovers_the_profile() -> None:
 
 @needs_kernels
 def test_globe_rings_match_the_ephemeris_ellipse(tmp_path: Path) -> None:
-    from derot.core.globe import GlobeView, render_globe
-    from derot.core.maps import MapOptions, build_map
-    from derot.core.ringmap import RING_EXTENT, RingTexture
+    from derot.core.maps.build import MapOptions, build_map
+    from derot.core.maps.globe import GlobeView, render_globe
+    from derot.core.maps.ringmap import RING_EXTENT, RingTexture
 
     frames = [frame(T0)]
     m = build_map(frames, MapOptions(res_deg=1.0))
@@ -135,8 +135,8 @@ def test_globe_rings_match_the_ephemeris_ellipse(tmp_path: Path) -> None:
 def test_rings_only_for_saturn_with_a_ring_map(tmp_path: Path) -> None:
     import tifffile
 
-    from derot.core.globe import find_map, make_globe, rings_for
-    from derot.core.maps_session import run_map
+    from derot.core.maps.globe import find_map, make_globe, rings_for
+    from derot.core.maps.session import run_map
     from derot.core.measure.model import save_sidecar
 
     folder = tmp_path / "night"
@@ -149,7 +149,7 @@ def test_rings_only_for_saturn_with_a_ring_map(tmp_path: Path) -> None:
         f.meas.image = name
         f.meas.fit["sharpness"] = 1.0
         save_sidecar(f.meas, folder / name)
-    from derot.core.maps import MapOptions
+    from derot.core.maps.build import MapOptions
 
     run = run_map([folder], MapOptions(res_deg=1.0), all_frames=True)
     names = {p.name for p in run.paths}
@@ -161,7 +161,7 @@ def test_rings_only_for_saturn_with_a_ring_map(tmp_path: Path) -> None:
     assert find_map(folder) == tif  # never a ring TIFF
     log = json.loads((folder / "maps" / f"{stem}.map.json").read_text())
     assert log["rings"]["seen_pct"] > 30
-    from derot.core.globe import load_map
+    from derot.core.maps.globe import load_map
 
     m = load_map(tif)
     assert rings_for(tif, m, "auto", False) is not None
@@ -186,8 +186,8 @@ def test_rings_only_for_saturn_with_a_ring_map(tmp_path: Path) -> None:
 def test_globe_info_reports_rings(tmp_path: Path) -> None:
     import tifffile
 
-    from derot.core.maps import MapOptions
-    from derot.core.maps_session import run_map
+    from derot.core.maps.build import MapOptions
+    from derot.core.maps.session import run_map
     from derot.core.measure.model import save_sidecar
     from derot.service.map_api import globe_info
 
@@ -213,8 +213,8 @@ def test_globe_info_reports_rings(tmp_path: Path) -> None:
 def _saturn_night(tmp_path: Path) -> Path:
     import tifffile
 
-    from derot.core.maps import MapOptions
-    from derot.core.maps_session import run_map
+    from derot.core.maps.build import MapOptions
+    from derot.core.maps.session import run_map
     from derot.core.measure.model import save_sidecar
 
     folder = tmp_path / "night"
@@ -237,11 +237,11 @@ def test_ring_map_processing(tmp_path: Path) -> None:
     rows); the globe and the previews then use the newest processed ring map."""
     import tifffile
 
-    from derot.core.globe import load_map, rings_for
+    from derot.core.maps.globe import load_map, rings_for
+    from derot.core.maps.ringmap import ring_files
     from derot.core.postprocess import mapmode, ringmode
     from derot.core.postprocess.recipe import builtin
     from derot.core.postprocess.run import list_images, process_file
-    from derot.core.ringmap import ring_files
     from derot.service import process_api
     from derot.service.map_api import globe_info, map_previews, map_versions
 
@@ -307,7 +307,7 @@ def test_rings_turn_with_the_globe(tmp_path: Path) -> None:
     central meridian: turning the globe by half a turn puts it on the far side."""
     import copy
 
-    from derot.core.globe import GlobeView, context_for, load_map, render_globe, rings_for
+    from derot.core.maps.globe import GlobeView, context_for, load_map, render_globe, rings_for
 
     tif = _saturn_night(tmp_path)
     m = load_map(tif)

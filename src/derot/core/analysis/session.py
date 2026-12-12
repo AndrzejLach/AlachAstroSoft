@@ -407,10 +407,10 @@ def _equipment_check(
     """The session against its setup (Settings -> Equipment, or derot.toml [equipment]): image
     scale (and the barlow factor it implies, remembered per setup), and the measured colour
     spread against the atmosphere's dispersion with or without the ADC."""
-    from derot.core.equipment import (
+    from derot.core.capture.equipment import (
         dispersion_check as adc_check,
     )
-    from derot.core.equipment import (
+    from derot.core.capture.equipment import (
         measured_barlow,
         record_scale,
         scale_check,

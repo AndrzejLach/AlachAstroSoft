@@ -335,10 +335,10 @@ def predict(
     from astropy.time import Time, TimeDelta
 
     from derot.core.analysis.context import alt_az
+    from derot.core.capture.equipment import dispersion_arcsec
     from derot.core.config import default_site
     from derot.core.ephem.bodies import Planet
     from derot.core.ephem.geometry import planet_geometry
-    from derot.core.equipment import dispersion_arcsec
 
     site = default_site()
     p = (

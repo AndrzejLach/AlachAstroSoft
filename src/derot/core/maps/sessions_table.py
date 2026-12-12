@@ -126,7 +126,7 @@ def fill_link(pattern: str, date: str, planet: str) -> str:
 
 def table_from_log(log: dict[str, Any], link_pattern: str = "") -> SessionsTable:
     """Sessions of a map from its ``.map.json`` log: frames grouped into nights."""
-    from derot.core.mapsheet import facts_from_log
+    from derot.core.maps.sheet import facts_from_log
 
     planet = str(log.get("planet", "")).capitalize()
     frames = sorted(

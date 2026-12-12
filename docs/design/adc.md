@@ -5,7 +5,7 @@ its correction lies along the atmosphere's dispersion, then open the prisms unti
 of each other. Done live from the camera, with a prediction before you start and a log that learns
 your lever setting per altitude.
 
-## What the atmosphere does (already in core/equipment.py)
+## What the atmosphere does (already in core/capture/equipment.py)
 
 - Dispersion between blue (0.47 µm) and red (0.62 µm): Edlén refractivity scaled by pressure (from the
   site's elevation) and temperature, x tan(zenith distance). E.g. ~0.8" at 45° altitude, ~2.2" at 20°.
@@ -45,7 +45,7 @@ your lever setting per altitude.
 
 - A section in the Capture tab's inspector ("ADC") with a full-size meter that replaces the histogram
   strip while it is open, so exposure, ROI and the planet stay in view.
-- Python: `core/adc.py` (measure, decompose, advice, log); service `/api/adc/push`, `/api/adc/state`,
+- Python: `core/capture/adc.py` (measure, decompose, advice, log); service `/api/adc/push`, `/api/adc/state`,
   `/api/adc/start|record|close`. SimCamera gets a hidden ADC (rotation + separation) and the atmosphere
   for the current altitude, so the whole procedure runs in the self-test.
 

@@ -11,8 +11,8 @@ import pytest
 import tifffile
 
 from derot.core.ephem.bodies import PLANETS, Planet
-from derot.core.globe import find_map, levels, load_map, texture
-from derot.core.maps import MapOptions, graphic_to_centric, map_grid
+from derot.core.maps.build import MapOptions, graphic_to_centric, map_grid
+from derot.core.maps.globe import find_map, levels, load_map, texture
 from derot.core.measure.synth import spotty_texture
 from derot.core.postprocess import mapmode, ops
 from derot.core.postprocess.recipe import Recipe, resolve

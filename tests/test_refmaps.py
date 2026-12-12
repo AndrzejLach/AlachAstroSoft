@@ -15,12 +15,12 @@ import pytest
 import tifffile
 from astropy.time import Time
 
-from derot.core import refmaps
 from derot.core.ephem import kernels
 from derot.core.ephem.bodies import PLANETS, Planet
-from derot.core.globe import load_map
-from derot.core.maps import graphic_to_centric
+from derot.core.maps.build import graphic_to_centric
+from derot.core.maps.globe import load_map
 from derot.core.measure.synth import spotty_texture
+from derot.core.simulate import refmaps
 
 TEX = spotty_texture()
 

@@ -9,7 +9,7 @@ controls is one Saturn radius in ring-map rows (detail in the rings is radial).
 A processed ring map ``<map>_rings_filled_proc[_vN].tif`` gets its flat ring map
 (``<...>_proc.png``) and the rings from above (``<...>_proc_plan.png``) at its own colour and
 levels. Opacity stays the original's (from the radial profile). The globe uses the newest
-processed version when processed maps are wanted (core/globe.py rings_for).
+processed version when processed maps are wanted (core/maps/globe.py rings_for).
 """
 
 from __future__ import annotations
@@ -93,9 +93,8 @@ def write_products(source: Path, target: Path, out: F32) -> list[Path]:
     import tifffile
 
     from derot.core.ephem.bodies import Planet
-    from derot.core.globe import GlobeView, levels, load_map, render_globe, to_bgr8
-    from derot.core.postprocess.mapmode import newest_processed
-    from derot.core.ringmap import (
+    from derot.core.maps.globe import GlobeView, levels, load_map, render_globe, to_bgr8
+    from derot.core.maps.ringmap import (
         RingMap,
         RingOptions,
         plan_picture,
@@ -103,6 +102,7 @@ def write_products(source: Path, target: Path, out: F32) -> list[Path]:
         ring_grid,
         strip_picture,
     )
+    from derot.core.postprocess.mapmode import newest_processed
 
     base = ring_base(source)
     assert base is not None

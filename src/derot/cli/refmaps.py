@@ -6,8 +6,8 @@ from pathlib import Path
 
 import typer
 
-from derot.core import refmaps
 from derot.core.ephem.bodies import Planet
+from derot.core.simulate import refmaps
 
 refmaps_app = typer.Typer(help="Public reference maps for the simulation (downloaded on request).")
 

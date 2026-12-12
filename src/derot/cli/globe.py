@@ -61,8 +61,8 @@ def globe_cmd(
     ] = "auto",
 ) -> None:
     """3D globe from a planet map (make one first with `derot map`)."""
-    from derot.core.globe import GlobeView, find_map, make_globe
-    from derot.core.globe import webp_quality as wq
+    from derot.core.maps.globe import GlobeView, find_map, make_globe
+    from derot.core.maps.globe import webp_quality as wq
 
     try:
         if use not in ("processed", "original"):

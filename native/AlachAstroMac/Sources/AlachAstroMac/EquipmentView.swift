@@ -23,7 +23,7 @@ struct EqCamera: Codable, Hashable, Sendable {
     var model: String? = nil
 }
 
-/// One entry of core/camera_catalog.json (`/api/equipment/catalog`).
+/// One entry of core/capture/camera_catalog.json (`/api/equipment/catalog`).
 struct EqCatalogCamera: Decodable, Hashable, Sendable, Identifiable {
     let brand: String
     let vendor: String

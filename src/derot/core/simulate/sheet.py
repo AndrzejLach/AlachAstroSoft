@@ -16,7 +16,7 @@ from numpy.typing import NDArray
 from PIL import Image, ImageDraw
 
 from derot import __version__
-from derot.core.mapsheet import ACCENT, BG, FAINT, INK, MUTED, font
+from derot.core.maps.sheet import ACCENT, BG, FAINT, INK, MUTED, font
 from derot.core.simulate import SimOptions, SimResult
 
 U8 = NDArray[np.uint8]

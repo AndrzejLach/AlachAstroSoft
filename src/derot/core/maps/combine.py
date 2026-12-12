@@ -34,7 +34,7 @@ from derot.core.derotate.session import (
 from derot.core.ephem.bodies import PLANETS, Planet
 from derot.core.ephem.rotation import LongitudeSystem
 from derot.core.io.pairs import DEFAULT_SUFFIX, conv_suffix
-from derot.core.sessions_table import NIGHT_GAP_H
+from derot.core.maps.sessions_table import NIGHT_GAP_H
 
 COMBINE_FILE = "combine.json"
 COMBINE_VERSION = 1
@@ -131,7 +131,7 @@ def coverage(images: list[MeasuredImage], system: LongitudeSystem) -> NDArray[np
     """Longitudes (one per degree) the stacks show well enough to count in a map: the map's own
     weight (face-on and lit) above 5 % at the equator and +-20 degrees latitude."""
     from derot.core.derotate.project import frame_geometry, lonlat_to_body
-    from derot.core.maps import MapOptions, _smooth, _sun_body, graphic_to_centric
+    from derot.core.maps.build import MapOptions, _smooth, _sun_body, graphic_to_centric
 
     seen = np.zeros(360, dtype=bool)
     if not images:
@@ -195,7 +195,7 @@ def scan_nights(
     if not groups:
         raise ValueError(f"no {planet.value} stacks found")
     if isinstance(system, str):
-        from derot.core.maps_session import system_for
+        from derot.core.maps.session import system_for
 
         system = system_for(planet, system)
     system = system or default_derotation_system(planet)
@@ -403,8 +403,8 @@ def run_combine(
 ) -> CombineRun:
     """Scan, choose (``names`` or the suggestion), build the folder and map it (extra keyword
     arguments go to ``run_map``: balance, rings, annotate, ...)."""
-    from derot.core.maps import MapOptions
-    from derot.core.maps_session import PROJECTIONS, run_map
+    from derot.core.maps.build import MapOptions
+    from derot.core.maps.session import PROJECTIONS, run_map
 
     scan = scan_nights(roots, planet, system, measure, progress)
     if not scan.nights:

@@ -1,4 +1,4 @@
-"""The globe's shading moved to core/render3d.py: its pictures must not change."""
+"""The globe's shading moved to core/maps/render3d.py: its pictures must not change."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ from pathlib import Path
 import numpy as np
 
 from derot.core.ephem.bodies import PLANETS, Planet
-from derot.core.globe import GlobeContext, GlobeView, render_globe
-from derot.core.maps import MapOptions, PlanetMap, graphic_to_centric, map_grid
+from derot.core.maps.build import MapOptions, PlanetMap, graphic_to_centric, map_grid
+from derot.core.maps.globe import GlobeContext, GlobeView, render_globe
+from derot.core.maps.ringmap import RingTexture
 from derot.core.measure.synth import spotty_texture
-from derot.core.ringmap import RingTexture
 
 BASELINE = Path(__file__).parent / "data" / "globe_baseline.npz"
 

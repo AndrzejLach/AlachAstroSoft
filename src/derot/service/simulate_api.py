@@ -111,8 +111,8 @@ def simulate_one(body: dict[str, Any]) -> dict[str, Any]:
     import numpy as np
 
     from derot.core.io.images import read_image
-    from derot.core.simsheet import _json_safe, display_levels, to8
     from derot.core.simulate import find_texture, measurement_for_image, simulate_image
+    from derot.core.simulate.sheet import _json_safe, display_levels, to8
 
     image = _image(body)
     opts = _options(body)
@@ -179,9 +179,9 @@ def simulate_one(body: dict[str, Any]) -> dict[str, Any]:
 def sources(q: dict[str, str]) -> dict[str, Any]:
     """What the tab can show for an image: nothing is rendered or written."""
     from derot.core.io.pairs import image_dims
-    from derot.core.ringmap import has_rings
-    from derot.core.simsheet import _json_safe
+    from derot.core.maps.ringmap import has_rings
     from derot.core.simulate import SimOptions, find_texture, map_candidates, measurement_for_image
+    from derot.core.simulate.sheet import _json_safe
 
     image = _image(q)
     dims = image_dims(image)
@@ -232,8 +232,8 @@ def sources(q: dict[str, str]) -> dict[str, Any]:
 def files(q: dict[str, str]) -> dict[str, Any]:
     """The images of a folder the tab lists: the CLI's choice (sharpened twin of a pair,
     derotated outputs), each with whether a measurement describes it."""
-    from derot.core.simsheet import images_to_simulate
     from derot.core.simulate import measurement_for_image
+    from derot.core.simulate.sheet import images_to_simulate
 
     folder = Path(str(q.get("folder") or ""))
     if not folder.is_dir():
@@ -250,7 +250,7 @@ def files(q: dict[str, str]) -> dict[str, Any]:
 
 
 def _compare(v: Any) -> tuple[str, ...]:
-    from derot.core.simsheet import COMPARES
+    from derot.core.simulate.sheet import COMPARES
 
     if v in (None, ""):
         return COMPARES
@@ -265,8 +265,8 @@ def _compare(v: Any) -> tuple[str, ...]:
 def save(body: dict[str, Any]) -> dict[str, Any]:
     """Write the CLI's files for one image (`<folder>/simulated/` or ``out_dir``)."""
     from derot.core.io.images import read_image
-    from derot.core.simsheet import write_simulation
     from derot.core.simulate import simulate_image
+    from derot.core.simulate.sheet import write_simulation
 
     image = _image(body)
     opts = _options(body)
@@ -309,8 +309,8 @@ def simulate_job(job: Any) -> dict[str, Any]:
     """params: paths (images and/or folders) or folder, source (conv/raw/both), compare,
     out_dir, options (SimOptions fields). Like `derot simulate`."""
     from derot.core.io.images import read_image
-    from derot.core.simsheet import images_to_simulate, write_simulation
     from derot.core.simulate import simulate_image
+    from derot.core.simulate.sheet import images_to_simulate, write_simulation
 
     p = job.params
     raw_paths = p.get("paths") or ([p["folder"]] if p.get("folder") else [])
@@ -359,7 +359,7 @@ def simulate_job(job: Any) -> dict[str, Any]:
 
 def refmaps_list(planet: str | None = None) -> dict[str, Any]:
     """The reference-map catalogue (for one planet) with what is on disk."""
-    from derot.core import refmaps
+    from derot.core.simulate import refmaps
 
     want = Planet.parse(planet) if planet else None
     have = {it.log.get("refmap_id"): it for it in refmaps.installed(want)}
@@ -411,7 +411,7 @@ def refmaps_list(planet: str | None = None) -> dict[str, Any]:
 
 def refmaps_fetch_job(job: Any) -> dict[str, Any]:
     """Job ``refmaps-fetch`` {id}: download, check and convert one catalogue map."""
-    from derot.core import refmaps
+    from derot.core.simulate import refmaps
 
     rid = str(job.params.get("id", ""))
     match = [e for e in refmaps.catalogue() if e.id == rid]
@@ -423,7 +423,7 @@ def refmaps_fetch_job(job: Any) -> dict[str, Any]:
 
 
 def refmaps_remove(body: dict[str, Any]) -> dict[str, Any]:
-    from derot.core import refmaps
+    from derot.core.simulate import refmaps
 
     rid = str(body.get("id", ""))
     if not rid or rid == "all":

@@ -14,7 +14,8 @@ from derot.core.ephem import kernels
 from derot.core.ephem.bodies import PLANETS, Planet
 from derot.core.ephem.geometry import planet_geometry
 from derot.core.ephem.rotation import JUPITER_II
-from derot.core.globe import (
+from derot.core.maps.build import MapOptions, PlanetMap, graphic_to_centric, map_grid
+from derot.core.maps.globe import (
     GlobeContext,
     GlobeView,
     find_map,
@@ -25,7 +26,6 @@ from derot.core.globe import (
     to_bgr8,
     turn_cms,
 )
-from derot.core.maps import MapOptions, PlanetMap, graphic_to_centric, map_grid
 from derot.core.measure.model import Measurement
 from derot.core.measure.synth import SynthOptions, render_textured, spotty_texture
 
@@ -226,7 +226,7 @@ def test_colour_balance_neutral_pictures_true_data(tmp_path: Path) -> None:
     the data keep the tint, and a saved map's globe uses the gains from its .map.json."""
     import tifffile
 
-    from derot.core.maps import colour_balance, to_display
+    from derot.core.maps.build import colour_balance, to_display
 
     grey = perfect_map(res=1.0, seen_lon=(0.0, 200.0))
     tint = np.array([0.82, 1.0, 1.08], np.float32)
@@ -268,7 +268,7 @@ def test_webp_quality_lossy_is_smaller_and_close(tmp_path: Path) -> None:
     """Globe turns default to lossy WebP 90: much smaller than lossless, about 1 level off."""
     import cv2
 
-    from derot.core.globe import webp_quality
+    from derot.core.maps.globe import webp_quality
     from derot.core.postprocess.animate import write_animation
 
     assert webp_quality(90) == 90 and webp_quality("lossless") is None

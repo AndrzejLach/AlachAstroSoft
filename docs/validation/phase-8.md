@@ -49,7 +49,7 @@ Not yet tried on the sky: the seeing trace and expected disc on a real planet.
 
 ## ADC setup helper (2026-12-04)
 
-Design: docs/design/adc.md. Code: core/adc.py, service/adc_api.py, AdcView.swift.
+Design: docs/design/adc.md. Code: core/capture/adc.py, service/adc_api.py, AdcView.swift.
 
 - Measurement (tests/test_adc.py): synthetic banded planets on an RGGB / BGGR mosaic with known R-B
   shifts up to 3.9 px, 1 % noise: within 0.1 px (in practice < 0.01 px); every other cell: within 0.3 px.

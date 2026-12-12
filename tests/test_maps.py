@@ -12,7 +12,7 @@ from derot.core.ephem import kernels
 from derot.core.ephem.bodies import Planet
 from derot.core.ephem.geometry import planet_geometry
 from derot.core.ephem.rotation import JUPITER_II, SATURN_III
-from derot.core.maps import (
+from derot.core.maps.build import (
     MapFrame,
     MapOptions,
     PlanetMap,
@@ -162,7 +162,7 @@ def _night_folder(tmp_path: Path, n: int = 3) -> Path:
 
 @needs_kernels
 def test_run_map_writes_a_night(tmp_path: Path) -> None:
-    from derot.core.maps_session import parse_projections, run_map
+    from derot.core.maps.session import parse_projections, run_map
 
     folder = _night_folder(tmp_path)
     run = run_map([folder], MapOptions(res_deg=1.0), all_frames=True)
@@ -211,7 +211,7 @@ def test_annotated_pictures_grid_and_description() -> None:
     every 30 deg of longitude (dark on a bright map), the header naming the time span."""
     import cv2
 
-    from derot.core.mapsheet import MapFacts, annotate_cylindrical, annotate_polar
+    from derot.core.maps.sheet import MapFacts, annotate_cylindrical, annotate_polar
 
     m = PlanetMap(
         np.full((180, 360), 0.6, np.float32), np.ones((180, 360), np.float32),
@@ -243,7 +243,7 @@ def test_annotated_pictures_grid_and_description() -> None:
 
 
 def test_map_facts_nights_and_span() -> None:
-    from derot.core.mapsheet import facts_from_log
+    from derot.core.maps.sheet import facts_from_log
 
     frames = [{"time": t} for t in ("2026-03-04T20:00:00", "2026-03-04T21:30:00",
                                     "2026-03-05T01:10:00", "2026-03-09T19:40:00")]  # fmt: skip
@@ -257,7 +257,7 @@ def test_map_facts_nights_and_span() -> None:
 
 def test_belts_and_zones_named_from_the_profile() -> None:
     """Dark rows near the NEB and SEB latitudes are named; a belt that is not there is not."""
-    from derot.core.mapfeatures import bands
+    from derot.core.maps.features import bands
 
     lat = 90.0 - (np.arange(720) + 0.5) / 4
     prof = 160 + 0 * lat

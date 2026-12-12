@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from derot.core.equipment import (
+from derot.core.capture.equipment import (
     EquipmentError,
     equipment_path,
     load_equipment,
@@ -117,8 +117,8 @@ def cameras_cmd(
     find: Annotated[str, typer.Option("--find", help="Part of the model or sensor, e.g. 462")] = "",
 ) -> None:
     """Cameras in the catalog (Settings -> Equipment -> Cameras -> Add from the catalog)."""
-    from derot.core.camera_catalog import brands
-    from derot.core.camera_catalog import find as find_cameras
+    from derot.core.capture.camera_catalog import brands
+    from derot.core.capture.camera_catalog import find as find_cameras
 
     rows = find_cameras(brand, find)
     if not rows:

@@ -246,7 +246,7 @@ At 2× zoom, 95 and 90 look the same as lossless; 80 softens the festoons. Globe
 ### Annotated map pictures (2026-12-06)
 
 `derot map` and processed maps now also write `<map>_annotated.png`, `_north_annotated.png` and
-`_south_annotated.png` (core/mapsheet.py), beside the plain PNGs, which are unchanged.
+`_south_annotated.png` (core/maps/sheet.py), beside the plain PNGs, which are unchanged.
 
 - **Map:** title, the time span with the number of images and the longitude coverage, a grid every
   10° of longitude and 10–20° of latitude with labels on all four sides, and a caption naming the
@@ -262,7 +262,7 @@ description text. Real nights: Jupiter 2025-12 and Saturn 2026-08/11.
 ### Annotated map pictures, second look (2026-12-07)
 
 Redesigned with the owner over several mockup rounds (out/compare/annotated-v2), then built into
-core/mapsheet.py with the same file names and callers:
+core/maps/sheet.py with the same file names and callers:
 
 - **Header** in one size: planet in the accent (Mars rust), kind and system; facts line below
   (span, nights grouped by 8 h gaps, stacks, longitude coverage, processed).
@@ -271,7 +271,7 @@ core/mapsheet.py with the same file names and callers:
   of longitude / 20° of latitude, sub lines dashed and fainter every 5°; equator in the accent.
   Polar views: circles every 5° (solid every 20°), meridians every 10° (solid every 30°), no numbers
   on the planet. Unseen parts fade into the sheet.
-- **Belt key** on the right of the cylindrical map (core/mapfeatures.py): the latitude brightness
+- **Belt key** on the right of the cylindrical map (core/maps/features.py): the latitude brightness
   profile's minima/maxima named after the nearest standard band within 5°. Jupiter 2026-03: NPR,
   NNTB, NTB, NTrZ, NEB, EZ, SEB, STrZ, STB, SSTB, SPR, as expected. Saturn's bands are faint and the
   ring shadow hides the NEB, so its names are less certain. Nominal latitudes are approximate
@@ -284,8 +284,8 @@ span, belts named from a synthetic profile and a missing belt left unnamed).
 
 ## Combine nights into one map (2026-12-06)
 
-`derot map-combine` / Derotate tab → Map → **Combine nights…** (core/mapcombine.py) and sessions tables
-(core/sessions_table.py, `derot map-sessions`, Map → **Copy sessions table**).
+`derot map-combine` / Derotate tab → Map → **Combine nights…** (core/maps/combine.py) and sessions tables
+(core/maps/sessions_table.py, `derot map-sessions`, Map → **Copy sessions table**).
 
 ### Coverage estimate vs the real maps
 

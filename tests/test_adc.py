@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from derot.core.adc import (
+from derot.core.capture.adc import (
     AdcSession,
     Reading,
     cells_rgb,
@@ -174,8 +174,8 @@ def test_lever_log_and_suggestion(tmp_path: Path) -> None:
 
 
 def test_predict_with_site(monkeypatch: pytest.MonkeyPatch) -> None:
-    from derot.core.adc import predict
-    from derot.core.equipment import dispersion_arcsec
+    from derot.core.capture.adc import predict
+    from derot.core.capture.equipment import dispersion_arcsec
 
     monkeypatch.setenv("DEROT_SITE", "54.56,18.54,100")
     try:
@@ -192,7 +192,7 @@ def test_predict_with_site(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_predict_without_site(monkeypatch: pytest.MonkeyPatch) -> None:
-    from derot.core.adc import predict
+    from derot.core.capture.adc import predict
 
     monkeypatch.delenv("DEROT_SITE", raising=False)
     monkeypatch.setattr("derot.core.config.default_site", lambda: None)

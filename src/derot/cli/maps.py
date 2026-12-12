@@ -74,8 +74,8 @@ def map_cmd(
         )
         return
     from derot.core.derotate.session import find_measured
-    from derot.core.maps import MapOptions
-    from derot.core.maps_session import parse_projections, run_map, system_for
+    from derot.core.maps.build import MapOptions
+    from derot.core.maps.session import parse_projections, run_map, system_for
 
     try:
         projections = parse_projections(proj)
@@ -127,9 +127,9 @@ def _uvir_maps(
     annotate: bool,
 ) -> None:
     from derot.core.ephem.bodies import Planet
-    from derot.core.maps import MapOptions
-    from derot.core.maps_session import parse_projections, system_for
-    from derot.core.mapuvir import run_uvir_maps
+    from derot.core.maps.build import MapOptions
+    from derot.core.maps.session import parse_projections, system_for
+    from derot.core.venus.uvir_maps import run_uvir_maps
 
     if len(paths) != 1 or not paths[0].is_dir():
         raise typer.BadParameter("--uvir takes one night folder (or its UV folder)")
@@ -207,8 +207,8 @@ def map_combine_cmd(
     longitude coverage, builds a combined session folder (links, never copies of your stacks)
     and maps it, with a sessions table."""
     from derot.core.ephem.bodies import Planet
-    from derot.core.mapcombine import run_combine
-    from derot.core.maps_session import parse_projections
+    from derot.core.maps.combine import run_combine
+    from derot.core.maps.session import parse_projections
 
     try:
         pl = Planet(planet.lower()) if planet else None
@@ -279,7 +279,7 @@ def map_sessions_cmd(
     import json
 
     from derot.core.config import photo_link
-    from derot.core.sessions_table import (
+    from derot.core.maps.sessions_table import (
         table_from_log,
         to_html,
         to_markdown,

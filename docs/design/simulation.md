@@ -23,8 +23,8 @@ downloaded on demand.
 | Piece | Where | Use in the simulation |
 |-------|-------|----------------------|
 | Exact pixel ↔ body projection driven by a `Measurement` | `core/derotate/project.py` (`frame_geometry`, `pixels_to_body`, `body_to_pixels`) | The camera. The same code that derotation and maps use, so the simulated limb sits where the measurement's outline is |
-| Map sampling, Minnaert phase and limb shading, ring texture, ring shadow on the globe, globe shadow on the rings | `core/globe.py` (`render_globe`, `_sample`, `rings_for`), `core/ringmap.py` (`sample_rings`, `ray_hits_spheroid`) | The surface and rings. `render_globe` has its own camera (cm, lat, axis on a square canvas), so its shading part is split out and shared (see "Rendering") |
-| Sun direction in body axes at emission time, μ0 | `core/maps.py` (`_sun_body`, `_mu0`) | Phase and terminator |
+| Map sampling, Minnaert phase and limb shading, ring texture, ring shadow on the globe, globe shadow on the rings | `core/maps/globe.py` (`render_globe`, `_sample`, `rings_for`), `core/maps/ringmap.py` (`sample_rings`, `ray_hits_spheroid`) | The surface and rings. `render_globe` has its own camera (cm, lat, axis on a square canvas), so its shading part is split out and shared (see "Rendering") |
+| Sun direction in body axes at emission time, μ0 | `core/maps/build.py` (`_sun_body`, `_mu0`) | Phase and terminator |
 | Ring geometry (B, B′, edges in radii) | `core/ephem/rings.py`, `SATURN_RINGS` | Nominal rings when there is no ring map |
 | Moon positions, transit / occultation / eclipse flags, shadow position | `core/ephem/moons.py` | Moons and their shadows |
 | Limb darkening fit, limb blur | `core/derotate/engine.py` (`fit_limb_darkening`, `limb_blur_px`) | Match the simulation's look to the image |
@@ -144,19 +144,19 @@ Outlines are sent as polylines in image pixels and drawn by Swift (crisp at any 
 
 ## Where the rendering lives
 
-### Python core: `core/simulate.py` (new), `core/render3d.py` (split out of `globe.py`)
+### Python core: `core/simulate/` (new), `core/maps/render3d.py` (split out of `globe.py`)
 
-`render_globe` mixes its camera with the shading. The shading part moves to `core/render3d.py` and both the
+`render_globe` mixes its camera with the shading. The shading part moves to `core/maps/render3d.py` and both the
 globe and the simulation call it; the globe keeps its camera and its outputs must not change (test below).
 
 As built in S1 (2026-12-10):
 
-- `core/render3d.py`: `Hits` (ray starts, direction, on-globe mask, distance, surface point, normal, mu) from
+- `core/maps/render3d.py`: `Hits` (ray starts, direction, on-globe mask, distance, surface point, normal, mu) from
   `spheroid_hits(p0, d, k)`; `shade(hits, shading, ld_k, sun)`; `ring_shadow_factor`; `sample_map` (moved
   from globe.py); `ring_layer` (ring texture value and opacity along each ray, the globe's shadow on the
   rings, the unlit face); `downsample`. `render_globe` uses them; its pictures are unchanged (largest
   difference 6e-8 against `tests/data/globe_baseline.npz`, rendered before the split).
-- `core/simulate.py`: `SimOptions` (texture auto/none/path, processed map, longitude offset or drift, system,
+- `core/simulate/`: `SimOptions` (texture auto/none/path, processed map, longitude offset or drift, system,
   shading, ld_k fit/map/number, rings auto/map/nominal/off, moons, moon shadows, match levels, blur
   match/sigma, graticule spacing, supersample); `measurement_for_image`; `find_texture` → `TextureChoice`;
   `nominal_rings`; `moon_shadow_factor`; `render` (image, layers disc/seen/rings/moons/shadows, geometry);
@@ -201,7 +201,7 @@ As built in S3 (`service/simulate_api.py`):
   remade map gives a new render. Entries used again are touched, and the oldest go first past 500 MB.
 - `GET /api/simulate/sources` lists every map near the image (`core.simulate.map_candidates`: kind,
   days from the image, system, newest processed version, ring map), plus "auto" and its reason.
-- `images_to_simulate` moved to `core/simsheet.py`, so the CLI and the job pick the same images.
+- `images_to_simulate` moved to `core/simulate/sheet.py`, so the CLI and the job pick the same images.
 
 ### CLI (`cli/simulate.py`)
 
@@ -327,7 +327,7 @@ in `out/compare/simulation/`, and one comparison against WinJUPOS's own simulate
 Nothing is bundled (app size, and maps go stale); the app downloads a public map when the user asks, the way
 QHY/SVBONY SDKs are fetched: one pinned catalogue, a SHA-256 check at download and before every use.
 
-- **Catalogue**: `src/derot/core/refmaps.json`, one entry per map: planet, source, URL, SHA-256, size,
+- **Catalogue**: `src/derot/core/simulate/refmaps.json`, one entry per map: planet, source, URL, SHA-256, size,
   epoch (UTC of the observations), the source's conventions (longitude system and direction, planetocentric
   or planetographic latitude, grid), credit line and licence note. Like the camera SDKs, an entry is added
   only after its terms are read; the credit is shown in the facts and written into saved comparison pictures.
@@ -350,11 +350,11 @@ QHY/SVBONY SDKs are fetched: one pinned catalogue, a SHA-256 check at download a
 - **Interfaces**: `uv run derot refmaps list|fetch [planet|all]|remove`; service `GET /api/refmaps`,
   `POST /api/refmaps/fetch` (a job with progress) and `/remove`; network check of the real URLs like the SDK
   one: `DEROT_REFMAPS_DOWNLOAD=1 uv run pytest tests/test_refmaps.py -k network` (skipped otherwise).
-- **Module**: `core/refmaps.py` (`RefMapEntry`, `catalogue()`, `fetch(entry, dest, progress)`,
+- **Module**: `core/simulate/refmaps.py` (`RefMapEntry`, `catalogue()`, `fetch(entry, dest, progress)`,
   `convert(entry, raw) -> PlanetMap`, `installed(planet)`).
 
 As built in S6:
-- `core/refmaps.py` + `core/refmaps.json`. An entry can be downloaded only when it is `pinned` with
+- `core/simulate/refmaps.py` + `core/simulate/refmaps.json`. An entry can be downloaded only when it is `pinned` with
   its SHA-256, size, epoch and conventions filled in. The download is streamed to a temp file in the
   store folder and checked against the size and SHA-256 (a mismatch keeps nothing). It is then
   converted with bilinear sampling (longitude wraps; a source's sign convention and planetocentric
@@ -398,7 +398,7 @@ As built in S6:
 
 | Step | Work | Done when |
 |------|------|-----------|
-| S1 ✓ | `core/render3d.py` split out of `globe.py`; `core/simulate.py` geometry (globe, phase, limb darkening, nominal rings, ring map, moons, moon shadows), measurement lookup, look matching | Tests 1–13 and 16 pass; ruff, mypy strict on `core/`. Done 2026-12-10 except test 11 (moved to S2 with the validation note); 1000 × 1000 Saturn in 0.61 s |
+| S1 ✓ | `core/maps/render3d.py` split out of `globe.py`; `core/simulate/` geometry (globe, phase, limb darkening, nominal rings, ring map, moons, moon shadows), measurement lookup, look matching | Tests 1–13 and 16 pass; ruff, mypy strict on `core/`. Done 2026-12-10 except test 11 (moved to S2 with the validation note); 1000 × 1000 Saturn in 0.61 s |
 | S2 ✓ | `derot simulate` CLI + comparison pictures; validation note with owner nights | Tests 11 and 15 pass; docs/validation/simulation.md; pictures in `out/compare/simulation/validation/` for the owner's review. Done 2026-12-10 |
 | S3 ✓ | Service routes + cache + `simulate` job | Test 14 passes (tests/test_simulate_service.py). Done 2026-12-10 |
 | S4 ✓ | Simulation tab: sidebar, side by side with synced zoom, inspector, hand-off, loads once | Self-test + snapshot; revisit < 250 ms; app rebuilt with `./scripts/build_native_app.sh`, self-test result reported |

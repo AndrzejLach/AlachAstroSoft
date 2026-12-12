@@ -9,12 +9,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from derot.core import filters as fl
 from derot.core.batch.presets import resolve
-from derot.core.compose import ComposeOptions
 from derot.core.ephem.bodies import Planet
-from derot.core.maps import PlanetMap
-from derot.core.mapuvir import WHITE_PCT, map_white, mix_maps
+from derot.core.maps.build import PlanetMap
+from derot.core.venus import filters as fl
+from derot.core.venus.compose import ComposeOptions
+from derot.core.venus.uvir_maps import WHITE_PCT, map_white, mix_maps
 from tests.test_venus_uvir import NIGHT, _night
 
 
@@ -132,7 +132,7 @@ def test_service_status_table_and_save(tmp_path: Path) -> None:
 def test_service_ghost_picture(tmp_path: Path) -> None:
     import cv2
 
-    from derot.core.ghost import deghost_folder
+    from derot.core.venus.ghost import deghost_folder
     from derot.service import uvir_api as api
     from tests.test_venus_uvir import SKY, _write, ghosted, venus
 

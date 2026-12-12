@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from derot.core.equipment import (
+from derot.core.capture.equipment import (
     Camera,
     Equipment,
     EquipmentError,
@@ -219,7 +219,7 @@ def test_save_site_keeps_other_settings(tmp_path: Path, monkeypatch: pytest.Monk
 
 def test_no_equipment_until_set_up(tmp_path: Path) -> None:
     """A new user starts with no equipment: nothing about anyone's setup is assumed."""
-    from derot.core.equipment import NO_EQUIPMENT
+    from derot.core.capture.equipment import NO_EQUIPMENT
 
     eq = load_equipment(tmp_path / "equipment.toml")
     assert eq.setups == [] and eq.active == ""

@@ -11,8 +11,8 @@ import pytest
 from astropy.time import Time, TimeDelta
 
 from derot.core.ephem.bodies import Planet
-from derot.core.mapcombine import Night, pick, suggest, windows
-from derot.core.sessions_table import (
+from derot.core.maps.combine import Night, pick, suggest, windows
+from derot.core.maps.sessions_table import (
     DASH,
     fill_link,
     lon_text,
@@ -178,7 +178,7 @@ def _night(root: Path, day: str, start: Time, n: int) -> Path:
 
 @needs_kernels
 def test_combine_two_nights_end_to_end(tmp_path: Path) -> None:
-    from derot.core.mapcombine import COMBINE_FILE, run_combine, scan_nights
+    from derot.core.maps.combine import COMBINE_FILE, run_combine, scan_nights
 
     root = tmp_path / "season"
     # 24 h later Jupiter shows longitudes ~150 deg further on (System II, 9 h 55.5 min turns)

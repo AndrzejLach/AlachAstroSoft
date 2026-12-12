@@ -2,7 +2,7 @@
 
 The job forwards every ``process_night`` event (``kind`` night/plan/step/progress/note/
 error/group-done/done) as a progress event with the original under ``event``, plus a
-``fraction`` of groups done, so a client can show the same log as the Qt tab.
+``fraction`` of groups done, so a client can show the log of the run.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def _stack_count(g: Any) -> str:
 def build_plan(
     folders: list[str], preset: str | None, outputs: list[str] | None = None
 ) -> tuple[list[tuple[Path, Any, list[Any]]], dict[str, Any]]:
-    """Resolve the preset per folder and discover its stack groups (as the Qt tab's rescan)."""
+    """Resolve the preset per folder and discover its stack groups."""
     from derot.core.batch import presets as presets_mod
     from derot.core.batch.night import discover
     from derot.core.derotate.session import parse_outputs

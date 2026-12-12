@@ -411,7 +411,7 @@ def write_cropped_ser(result: IngestResult, out: Path, bayer: str | None = None)
         else None
     )
     out.parent.mkdir(parents=True, exist_ok=True)
-    from derot.core.equipment import session_optics
+    from derot.core.capture.equipment import session_optics
 
     o = session_optics(Path(result.path).parent)
     write_ser(

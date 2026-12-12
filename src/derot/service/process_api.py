@@ -1,8 +1,8 @@
-"""Process tab API: recipes, Auto, live rendering, saving (as ``ui/process_tab.py``).
+"""Process tab API: recipes, Auto, live rendering, saving.
 
 The service keeps the opened image (float, its measurement and planet) per path, so a live
 preview only sends the recipe. Rendering uses ``recipe.manual()`` - the numbers already
-resolved by Auto - exactly like the Qt tab. While a slider is dragged the client may ask
+resolved by Auto. While a slider is dragged the client may ask
 for a downscaled render (``scale`` < 1): the image and measurement are shrunk and the
 pixel-sized parameters scaled with them, so it is a close (not exact) preview; the render
 on release is full size and exact.
@@ -313,7 +313,7 @@ def histogram(path: str, which: str = "result", bins: int = 256) -> dict[str, An
 
 
 def original(path: str) -> bytes:
-    """The untouched image, stretched for viewing (as the Qt "Show original")."""
+    """The untouched image, stretched for viewing (the app's "Show original")."""
     s = _session(path)
     a = np.clip(s.img, 0, 1)
     a = np.clip(a / max(float(np.percentile(a, 99.8)), 1e-6), 0, 1)

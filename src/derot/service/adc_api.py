@@ -25,14 +25,14 @@ from typing import Any
 
 import numpy as np
 
-from derot.core.adc import AdcSession, log_setting, measure_bayer, predict, suggest_lever
+from derot.core.capture.adc import AdcSession, log_setting, measure_bayer, predict, suggest_lever
 from derot.service.api import ApiError
 
 PREDICT_EVERY_S = 300.0
 
 
 def _scale(setup: str | None) -> tuple[str | None, float | None]:
-    from derot.core.equipment import EquipmentError, load_equipment
+    from derot.core.capture.equipment import EquipmentError, load_equipment
 
     try:
         o = load_equipment().optics(setup or None)

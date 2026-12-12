@@ -27,7 +27,7 @@ the IR ghost in the UV images, make the colour image from both, and carry it int
 ## Plan
 
 - **V1 Filters + ghost** (built 2026-12-07, docs/validation/venus-uvir.md)
-  - `core/filters.py`: a filter tag per stack from, in order: derot.toml `[filters]` (lists of
+  - `core/venus/filters.py`: a filter tag per stack from, in order: derot.toml `[filters]` (lists of
     frame tags `HHMM_T`, UT ranges `HH:MM-HH:MM` or `*` per filter), the file name (`_UV`,
     `-IR685`, `CH4`), the folder name or its parent's (`uv`, `venusUV2`, `UVenus`, `IrPass`;
     `UvIrCut` = L; `UVIR` / `IRRGB` composites are no filter). Untagged stacks get a suggestion
@@ -45,7 +45,7 @@ the IR ghost in the UV images, make the colour image from both, and carry it int
     filter, source); `--write` stores `[filters]` in derot.toml and links the stacks into
     `<folder>/filters/UV/` and `.../IR/` (raw + `_conv`, copies of their measurement sidecars,
     the folder's derot.toml without `[filters]`), the same layout the owner makes by hand.
-  - `core/ghost.py`, with an IR stack of the night (the usual case): the UV stack is fitted as
+  - `core/venus/ghost.py`, with an IR stack of the night (the usual case): the UV stack is fitted as
     two copies of the IR stack nearest in time, the planet and the ghost, plus a wider halo of
     the planet's own and the sky:
     `seen = b + a0 G_s0(T(x - p)) + h G_sh(T(x - p)) + a1 G_s1(T(x - p - d))`. The ghost's shape,
@@ -62,7 +62,7 @@ the IR ghost in the UV images, make the colour image from both, and carry it int
   - Night discovery: a folder split by `[filters]` is replaced by its `filters/<TAG>` folders, a
     folder with `deghost/deghost.json` by that folder; nothing is counted twice.
 - **V2 Filter set derotation + colour mix** (built 2026-12-07, docs/validation/venus-uvir.md)
-  - `core/compose.py`, `derot compose <night | filters/UV | uv folder> [--ref] [--window --every]
+  - `core/venus/compose.py`, `derot compose <night | filters/UV | uv folder> [--ref] [--window --every]
     [--g-ir 0.5] [--lum uv|none] [--source proc|derot] [--colour-glow] [--rederotate]`.
   - Folders: `filters/UV` (its `deghost/` when cleaned) + `filters/IR`, or a UV folder with an
     IR sibling. Stacks without a measurement are measured first (as `derot night` does).
@@ -89,7 +89,7 @@ the IR ghost in the UV images, make the colour image from both, and carry it int
     correlation).
   - Per-channel recipes in the Process tab: later, with V3's app work.
 - **V3 Maps, night preset, app** (built 2026-12-08, docs/validation/venus-uvir.md)
-  - Colour map (`core/mapuvir.py`, `derot map <night> --uvir`): a map of each filter from all its
+  - Colour map (`core/venus/uvir_maps.py`, `derot map <night> --uvir`): a map of each filter from all its
     stacks (`<UV folder>/maps`, `filters/IR/maps`, same grid and system), then mixed like V2:
     each map to white = its p99.5 (maps carry no sky: black 0), R = IR, G = g IR + (1 - g) UV,
     B = UV, brightness = UV. Where only UV was seen: UV in grey (the colour fades in over

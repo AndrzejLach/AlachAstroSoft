@@ -22,10 +22,10 @@ from derot.core.ephem.geometry import planet_geometry
 from derot.core.ephem.moons import moon_positions
 from derot.core.ephem.rings import saturn_rings
 from derot.core.ephem.rotation import IAU, JUPITER_II, SATURN_III
-from derot.core.maps import MapOptions, PlanetMap, graphic_to_centric, map_grid
+from derot.core.maps.build import MapOptions, PlanetMap, graphic_to_centric, map_grid
+from derot.core.maps.ringmap import R_INNER, R_OUTER, RingTexture
 from derot.core.measure.model import Measurement, save_sidecar
 from derot.core.measure.synth import SynthOptions, render_ringed, render_textured, spotty_texture
-from derot.core.ringmap import R_INNER, R_OUTER, RingTexture
 from derot.core.simulate import (
     SimOptions,
     find_texture,
@@ -455,7 +455,7 @@ def test_speed_of_a_large_stack() -> None:
 def test_round_trip_through_a_map_of_the_night() -> None:
     from astropy.time import TimeDelta
 
-    from derot.core.maps import build_map
+    from derot.core.maps.build import build_map
     from tests.test_maps import frame
 
     frames = [
@@ -530,7 +530,7 @@ def test_cli_simulates_a_folder_into_out(tmp_path: Path) -> None:
 
 def test_simulation_outputs_are_never_stacks() -> None:
     from derot.core.io.pairs import is_derived
-    from derot.core.simsheet import is_simulation_output
+    from derot.core.simulate.sheet import is_simulation_output
 
     assert is_derived(Path("x_conv_sim.tif"))
     assert is_derived(Path("x_compare_side.png"))
@@ -539,7 +539,7 @@ def test_simulation_outputs_are_never_stacks() -> None:
 
 
 def test_overlay_draws_the_outlines() -> None:
-    from derot.core.simsheet import draw_outlines
+    from derot.core.simulate.sheet import draw_outlines
 
     m = meas(Planet.JUPITER, T0, size=120)
     res = simulate(m, plain())
@@ -678,8 +678,8 @@ def test_image_colour_takes_the_brightness_from_the_map() -> None:
 
 
 def test_offset_fit_finds_a_turned_map(tmp_path: Path) -> None:
-    from derot.core.refmaps import write_converted
     from derot.core.simulate import fit_lon_offset
+    from derot.core.simulate.refmaps import write_converted
 
     m = meas(Planet.JUPITER, T0, size=200)
     img = render_textured(
@@ -705,7 +705,7 @@ def test_offset_fit_finds_a_turned_map(tmp_path: Path) -> None:
 def test_export_puts_the_outlines_on_the_chosen_pictures(tmp_path: Path) -> None:
     from PIL import Image
 
-    from derot.core.simsheet import write_simulation
+    from derot.core.simulate.sheet import write_simulation
 
     folder, m = _night(tmp_path)
     img_path = folder / "2026-11-08-2030_0-Jupiter_conv.tif"

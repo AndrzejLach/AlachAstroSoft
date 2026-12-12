@@ -13,7 +13,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from derot.core.equipment import Camera
+from derot.core.capture.equipment import Camera
 
 CATALOG = Path(__file__).with_name("camera_catalog.json")
 

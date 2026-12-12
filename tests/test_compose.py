@@ -1,4 +1,4 @@
-"""Venus UV + IR colour (V2, core/compose.py): shared moment, nudge, levels, mix
+"""Venus UV + IR colour (V2, core/venus/compose.py): shared moment, nudge, levels, mix
 (docs/design/venus-uvir.md)."""
 
 from __future__ import annotations
@@ -12,11 +12,11 @@ import pytest
 import tifffile
 from astropy.time import Time
 
-from derot.core import compose as cp
 from derot.core.derotate.session import MeasuredImage
 from derot.core.ephem.bodies import Planet
-from derot.core.ghost import DEGHOST_DIR, DEGHOST_LOG
 from derot.core.measure.model import Measurement
+from derot.core.venus import compose as cp
+from derot.core.venus.ghost import DEGHOST_DIR, DEGHOST_LOG
 
 H, CX, CY, R = 200, 100.0, 100.0, 40.0
 
@@ -186,7 +186,7 @@ def test_options_are_checked() -> None:
 def test_split_folders_keep_the_session_settings(tmp_path: Path) -> None:
     import tomllib
 
-    from derot.core.filters import inherited_config
+    from derot.core.venus.filters import inherited_config
 
     (tmp_path / "derot.toml").write_text(
         'planet = "venus"\nmirrored = true\n[pairing]\nmeasure = "raw"\n'

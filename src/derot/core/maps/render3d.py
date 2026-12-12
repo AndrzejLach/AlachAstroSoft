@@ -1,5 +1,5 @@
-"""Shared ray-tracing pieces of the planet renderers: the globe (core/globe.py, its own camera)
-and the simulation (core/simulate.py, the camera of a measured image).
+"""Shared ray-tracing pieces of the planet renderers: the globe (core/maps/globe.py, its own camera)
+and the simulation (core/simulate/, the camera of a measured image).
 
 Rays are given as a start point in a plane through the planet's centre (body axes, equatorial
 radii) and one common direction toward the observer, ``d``. The surface is the spheroid
@@ -17,8 +17,8 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from derot.core.maps import PlanetMap
-from derot.core.ringmap import RingTexture, ray_hits_spheroid, sample_rings
+from derot.core.maps.build import PlanetMap
+from derot.core.maps.ringmap import RingTexture, ray_hits_spheroid, sample_rings
 
 Arr = NDArray[np.float64]
 F32 = NDArray[np.float32]

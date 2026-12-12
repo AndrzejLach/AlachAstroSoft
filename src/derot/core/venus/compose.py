@@ -99,8 +99,8 @@ def filter_dirs(folder: Path) -> tuple[Path, Path, Path]:
     (``filters/UV`` - its ``deghost/`` when cleaned - and ``filters/IR``), a ``filters/UV``
     folder, or a UV folder with an IR sibling (the owner's ``raw/uv`` + ``raw/ir``); an IR
     folder stands for its UV sibling."""
-    from derot.core import filters as fl
-    from derot.core.ghost import DEGHOST_DIR, DEGHOST_LOG
+    from derot.core.venus import filters as fl
+    from derot.core.venus.ghost import DEGHOST_DIR, DEGHOST_LOG
 
     def cleaned(uv: Path) -> Path:
         return uv / DEGHOST_DIR if (uv / DEGHOST_DIR / DEGHOST_LOG).exists() else uv
@@ -123,11 +123,11 @@ def filter_dirs(folder: Path) -> tuple[Path, Path, Path]:
 def ensure_measured(folder: Path, progress: Callable[[str], None] | None = None) -> list[str]:
     """Measure the stacks of ``folder`` that have no measurement yet (as ``derot night`` does)."""
     from derot.core.ephem.table import guess_planet
-    from derot.core.filters import stacks_in
     from derot.core.measure.batch import measure_session
     from derot.core.measure.model import save_sidecar
     from derot.core.measure.pairing import pair_jobs, transfer_to_raw
     from derot.core.measure.session import SessionSettings
+    from derot.core.venus.filters import stacks_in
 
     todo = [
         pr
