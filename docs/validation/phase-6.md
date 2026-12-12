@@ -90,7 +90,7 @@ onto ours, reports the offset and the app's sharpness score of both, writes side
 
 - Reference = best ~10 % of the kept frames registered by phase correlation and averaged; global shift per frame
   by phase correlation; AP grid auto (~18 % of the planet's extent, 24-96 px, spacing half the size, kept where the
-  reference is bright and structured); local shift per AP by normalised cross-correlation (+-size/6), sub-pixel;
+  reference is bright and structured; since 2026-12-12 ~12 % plus 1.5x and 3x grids, see below); local shift per AP by normalised cross-correlation (+-size/6), sub-pixel;
   warp field by Gaussian interpolation (sigma = spacing); weights = local sharpness per AP (power 1); optional
   drizzle; RGB aligned on the stack; scaled to 70 % (AS!3's normalisation on these nights); `_conv` twin.
 - Output: `<capture folder>/stacks/AS_P<pct>/` (`AS_F<n>/` for a frame count, since 2026-12-07) `<mid UT>-<Planet>_lapl<k>_ap<n>[_Drizzle15][_conv].tif` + `.stack.json`
@@ -284,3 +284,39 @@ sharpness 1.01 / 1.01 / 0.94 x AS!3 on 1901_7 / 1912_9 / 1914_6; images in `out/
 Keep: any percentage or frame count (`--keep 12.5%|800`, service `keep`, night preset `stack_keep`, rules
 `keep_pct` / `keep_frames`, Stack tab Rules / Percent / Frames). Frame counts stack into `AS_F<n>/` like AS!3;
 percentages into `AS_P<pct>/` (whole numbers unchanged, else up to two decimals, never `AS_P0`).
+
+## AP layout: smaller boxes plus AS!3's three sizes (2026-12-12)
+
+Owner's question: AS!3 shows APs of several sizes that overlap; ours looked like one size without overlap.
+- **What AS!3 does** (AP lists in the owner's 3,200 `.as3` session files, read as data): three grids on top of each
+  other, the set size, ~1.5x and 3x (Saturn 48 / 72 / 144 px, Jupiter 88 / 128 / 264 px; "double AP grid" on in every
+  file); within a size the centres sit ~0.55 box apart, so boxes overlap.
+- **Ours before**: one size (~18 % of the planet's extent), centres half a box apart - the same overlap, but equal
+  squares on a regular half-box grid look like tiles in the overlay.
+- **Now**: auto size ~12 % (`StackOptions.ap_share`), plus 1.5x and 3x grids (`ap_scales`), matched largest first
+  ("pyramid"): each smaller size is searched around the field so far and adds its residual, and where it fails the
+  larger boxes' field stands instead of the global shift. One kernel over all sizes ("blend") was tried and lost
+  0.5-3 % of fine detail. The Stack tab draws each size in its own shade (rust, pale blue, dashed white) and lists
+  APs per size.
+
+Test without a reference stack (`out/jupiter-cloudy-test`, `out/saturn-cloudy-test`, high-quality SER; kept frames
+split into odd and even halves, each stacked; per band, real detail = power common to both halves, noise = power of
+their difference; relative to the old default, 64 px on Jupiter / 72 px on Saturn):
+
+| Layout | Detail 1-2 px | 2-4 px | 4-8 px | 8-16 px | Noise 1-2 px | Dropped | Time |
+|---|---|---|---|---|---|---|---|
+| Jupiter: global alignment only | 0.89 | 0.95 | 0.98 | 0.99 | 0.83 | - | 0.1x |
+| Jupiter: 48 px, one size | 1.025 | 1.010 | 1.001 | 0.998 | 1.17 | 1.8 % | 1.6x |
+| **Jupiter: 48 px + 72 + 144 (new)** | **1.025** | **1.009** | **1.000** | **0.996** | 1.17 | 1.6 % | 2.6x |
+| Saturn: global alignment only | 0.96 | 0.97 | 0.97 | 0.99 | 1.17 | - | 0.3x |
+| Saturn: 48 px, one size | 1.027 | 1.018 | 1.011 | 1.004 | 1.08 | 4.1 % | 1.4x |
+| **Saturn: 48 px + 72 + 144 (new)** | **1.034** | **1.023** | **1.012** | **1.003** | 1.08 | 2.5 % | 2.4x |
+| Three sizes at the old size | 1.004-1.008 | 1.001-1.003 | 1.000 | 1.000 | 1.00 | 0 | 1.6x |
+| 32 px + three sizes, blended | 1.016-1.018 | 1.004-1.013 | 1.0 | 1.0 | 1.08-1.17 | 16 % | 5x |
+
+- Smaller APs gain 1-3 % of fine detail; the extra sizes add ~0.5 % by themselves but catch the small boxes' misses.
+  The higher noise is in the finest band only (S/N there is still ~20); the coarser bands' noise is equal or lower.
+- Saturn 2026-12-03 vs AS!3 (soft seeing, auto now 32 px, 11 % of AP matches dropped): sharpness 0.95 / 1.09 / 1.07 x
+  AS!3 on 1901_7 / 1912_9 / 1914_6 (was 1.01 / 1.01 / 0.94); sky noise 0.73-0.81 x AS!3.
+- Cost: stacking takes ~2.5x as long (more and larger boxes per frame).
+- The layout was never the big difference to AS!3: APs as such give 5-9 % over global alignment, the layout 1-3 %.

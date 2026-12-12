@@ -88,7 +88,7 @@ def test_stack_cli_and_stack_only_night(tmp_path: Path) -> None:
     r = CliRunner().invoke(app, ["night", str(tmp_path / "n"), "--preset", "stack-only"])
     assert r.exit_code == 0, r.output
     assert "capture  2026-11-27-2010_0-Saturn.AVI" in r.output and "stack (2)" in r.output
-    raw = tifffile.imread(next((tmp_path / "n" / "stacks").glob("AS_P*/*_ap??.tif")))
+    raw = tifffile.imread(next((tmp_path / "n" / "stacks").glob("AS_P*/*_ap[0-9]*[0-9].tif")))
     assert raw.dtype == np.uint16
 
 
