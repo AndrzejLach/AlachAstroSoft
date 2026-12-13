@@ -157,6 +157,7 @@ struct StackView: View {
     @Environment(StackStore.self) private var store
     @Environment(AppModel.self) private var app
     @State private var showInspector = true
+    static let accept = OpenAccept(folders: true, types: OpenAccept.captures)
 
     var body: some View {
         @Bindable var store = store
@@ -173,11 +174,18 @@ struct StackView: View {
                     } description: {
                         Text("Open a night's folder of SER/AVI captures. Stacking replaces PIPP + AutoStakkert!3.")
                     } actions: {
-                        Button("Open Session…") { app.openSession() }
+                        Button("Open…") { if let p = StackView.accept.choose(prompt: "Open") { Task { await app.openSession(p) } } }
                             .buttonStyle(.glassProminent).alachTint()
                     }
                 }
             }
+            .sidebarTop {
+                OpenControl(title: "Open captures…", accept: Self.accept, current: store.folder,
+                            hint: "A night's folder of SER/AVI captures, or one capture. You can also drop it on this panel.") { p in
+                    Task { await app.openSession(p) }
+                }
+            }
+            .openDrop(Self.accept) { p in Task { await app.openSession(p) } }
             .sidebarColumn()
         } detail: {
             VStack(spacing: 0) {
@@ -223,10 +231,6 @@ struct StackView: View {
         }
         .navigationSubtitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "")
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
-                    .hint("Open a night's folder of captures (⌘O)")
-            }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
                 Toggle(isOn: Binding(get: { store.showStack }, set: { store.showStack = $0; Task { await store.loadImage() } })) {

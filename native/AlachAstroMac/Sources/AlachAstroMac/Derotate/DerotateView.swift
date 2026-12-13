@@ -14,6 +14,13 @@ struct DerotateView: View {
         @Bindable var store = store
         NavigationSplitView {
             DerotateFrameList()
+                .sidebarTop {
+                    OpenControl(title: "Open stacks…", accept: OpenAccept(folders: true), current: store.folder,
+                                hint: "A folder of measured stacks (the night): derotation combines several, so it opens folders only. You can also drop it on this panel.") { p in
+                        Task { await app.openSession(p) }
+                    }
+                }
+                .openDrop(OpenAccept(folders: true)) { p in Task { await app.openSession(p) } }
                 .sidebarColumn()
         } detail: {
             VStack(spacing: 0) {
@@ -31,10 +38,6 @@ struct DerotateView: View {
         .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Derotate")
         .navigationSubtitle(store.folder == nil ? "Derotate" : "\(store.inUse) of \(store.frames.count) frames in use")
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
-                    .hint("Open a night's folder (⌘O)")
-            }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
                 Toggle(isOn: $store.showRaw) { Label("Show raw", systemImage: "square.on.square") }

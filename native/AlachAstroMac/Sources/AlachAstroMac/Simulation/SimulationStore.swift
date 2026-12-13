@@ -119,6 +119,16 @@ final class SimulationStore {
 
     // MARK: loading
 
+    static let accept = OpenAccept(folders: true, types: OpenAccept.images)
+
+    /// The left panel's open control: a folder, or one image (its folder is listed, the image
+    /// simulated even when the folder's list prefers its twin).
+    func openInput(_ p: String) async {
+        if isDirectory(p) { await openFolder(p); return }
+        await openFolder(URL(fileURLWithPath: p).deletingLastPathComponent().path, select: p)
+        if path != p { await open(p) }
+    }
+
     func openFolder(_ d: String, select: String? = nil) async {
         struct F: Decodable { let folder: String; let files: [SimFile] }
         do {

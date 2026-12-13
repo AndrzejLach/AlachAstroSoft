@@ -82,6 +82,18 @@ final class MeasureStore {
 
     // MARK: loading
 
+    static let accept = OpenAccept(folders: true, types: OpenAccept.images)
+
+    /// The left panel's open control: a folder opens as the night; one image opens its folder
+    /// (the service lists folders only) with that image selected, and the folder becomes the session.
+    func openInput(_ p: String, app: AppModel) async {
+        guard !isDirectory(p) else { await app.openSession(p); return }
+        let dir = URL(fileURLWithPath: p).deletingLastPathComponent().path
+        await open(dir)
+        if let f = frames.first(where: { $0.path == p || $0.raw == p || $0.conv == p }) { selection = f.id }
+        await app.session.adopt(dir, by: .measure)
+    }
+
     func open(_ path: String) async {
         folder = path
         error = nil
@@ -322,14 +334,6 @@ final class MeasureStore {
     func cancelJob() {
         guard let j = job else { return }
         Task { try? await service.cancelJob(j.id) }
-    }
-
-    func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.prompt = "Open Session"
-        if panel.runModal() == .OK, let url = panel.url { Task { await open(url.path) } }
     }
 
     // MARK: keyboard (same keys as the Qt editor)

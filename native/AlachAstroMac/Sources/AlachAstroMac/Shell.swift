@@ -325,14 +325,7 @@ func chooseFolder(prompt: String = "Open") -> String? {
 }
 
 /// A night's folder, or one SER/AVI capture (its folder becomes the session, Stack selects it).
-func chooseSession() -> String? {
-    let panel = NSOpenPanel()
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = true
-    panel.allowedContentTypes = [.folder] + captureExtensions.compactMap { .init(filenameExtension: $0) }
-    panel.prompt = "Open Session"
-    return panel.runModal() == .OK ? panel.url?.path : nil
-}
+func chooseSession() -> String? { OpenAccept.session.choose(prompt: "Open Session") }
 
 let captureExtensions = ["ser", "avi"]
 

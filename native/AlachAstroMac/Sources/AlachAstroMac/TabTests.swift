@@ -3,7 +3,7 @@ import AppKit
 /// Self-test checks for the tabs after Measure (run by `SelfTest` on the measured session).
 @MainActor enum TabTests {
     typealias Test = @MainActor (AppModel, String) async -> Void
-    static var all: [(AppTab, Test)] { [(.ephemeris, firstRun), (.capture, cameraContract), (.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.capture, captureFocus), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.derotate, venus), (.process, process), (.simulation, simulation), (.stack, stack), (.collimate, collimate)] }
+    static var all: [(AppTab, Test)] { [(.ephemeris, firstRun), (.capture, cameraContract), (.capture, capture), (.capture, capturePlan), (.capture, captureRecord), (.capture, captureADC), (.capture, captureFocus), (.collimate, collimateCamera), (.ephemeris, ephemeris), (.ephemeris, equipment), (.night, night), (.derotate, derotate), (.derotate, venus), (.process, process), (.simulation, simulation), (.stack, stack), (.collimate, collimate), (.maps, openInputs)] }
 
     static func check(_ c: Bool, _ what: String) { SelfTest.check(c, what) }
 
@@ -1290,5 +1290,43 @@ extension TabTests {
             }
         default: break
         }
+    }
+}
+
+extension TabTests {
+    /// The left panels' open controls (owner, 2026-12-13): a single file opens wherever the view can
+    /// work on one, through the same calls the control and a drop make.
+    static func openInputs(_ app: AppModel, _ folder: String) async {
+        let fm = FileManager.default
+        let caps = folder + "/captures"
+        let cap = ((try? fm.contentsOfDirectory(atPath: caps)) ?? []).first { isCapture(URL(fileURLWithPath: $0)) }.map { caps + "/" + $0 }
+        check(OpenAccept.session.accepts(URL(fileURLWithPath: folder)) && cap.map { StackView.accept.accepts(URL(fileURLWithPath: $0)) } != false
+              && !OpenAccept(folders: true).accepts(URL(fileURLWithPath: cap ?? folder + "/x.ser"))
+              && MeasureStore.accept.accepts(URL(fileURLWithPath: folder + "/a.tif")) && !MeasureStore.accept.accepts(URL(fileURLWithPath: folder + "/a.ser")),
+              "open control: folders and the view's file types accepted, others refused")
+        let m = app.measure
+        await m.open(folder)
+        guard let img = m.frames.dropFirst().first?.path ?? m.frames.first?.path else { check(false, "open control: no image in the session"); return }
+        let dir = URL(fileURLWithPath: img).deletingLastPathComponent().path
+        await m.openInput(img, app: app)
+        check(m.folder == dir && m.selection == img, "measure: one image opens its folder, that image selected (\(URL(fileURLWithPath: m.selection ?? "none").lastPathComponent))")
+        let p = app.process
+        await p.openInput(img)
+        check(p.path == img && p.files == [img] && p.folder == nil && p.error == nil, "process: one image opens on its own (\(p.error ?? "ok"))")
+        let s = app.simulation
+        await s.openInput(img)
+        check(s.path == img && s.folder == dir && s.error == nil, "simulation: one image opens with its folder listed (\(s.error ?? "ok"))")
+        let d = app.derotate
+        if let tif = d.mapTif {
+            d.mapTif = nil; d.mapOnStage = nil; d.mapImage = nil
+            await d.openMap(tif)
+            check(d.mapTif == tif && d.mapOnStage == "cyl" && d.mapImage != nil && d.error == nil, "maps: one map .tif opens on the stage (\(d.mapStatus))")
+        } else { check(false, "maps: no map to open") }
+        let c = app.collimate
+        if c.isOpen { await c.close() }
+        await c.openInput(img)
+        await waitFor(10) { (c.state?.seq ?? 0) > 0 || !(c.state?.errors.isEmpty ?? true) }
+        check(c.state?.source == "folder" && c.state?.folder == dir, "collimate: one frame watches its folder and is measured (\(c.state?.seq ?? 0) reading)")
+        await c.close()
     }
 }

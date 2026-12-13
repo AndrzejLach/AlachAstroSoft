@@ -20,7 +20,7 @@ struct ProcessFileList: View {
                 } description: {
                     Text("Open an image or a folder of derotated images.")
                 } actions: {
-                    Button("Open folder…") { if let d = chooseFolder() { Task { await store.openFolder(d) } } }
+                    Button("Open…") { if let p = ProcessStore.accept.choose(prompt: "Open") { Task { await store.openInput(p) } } }
                         .buttonStyle(.glassProminent).alachTint()
                 }
             }

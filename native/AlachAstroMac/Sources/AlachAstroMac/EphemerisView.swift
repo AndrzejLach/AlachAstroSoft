@@ -203,14 +203,6 @@ struct EphemerisView: View {
         .navigationTitle("Ephemeris")
         .toolbar {
             ToolbarItem(placement: .principal) { TabPicker() }
-            ToolbarItem(placement: .navigation) {
-                Picker("View", selection: $store.mode) {
-                    Text("Planner").tag("planner")
-                    Text("Table").tag("table")
-                }
-                .pickerStyle(.segmented)
-                .hint("Planner: one night at your site. Table: geometry and moons over any time range.")
-            }
             if store.mode == "table" {
                 ToolbarItem(placement: .primaryAction) {
                     Picker("Table", selection: $store.which) {
@@ -255,9 +247,21 @@ struct EphemerisView: View {
         .task(id: store.mode) { if store.mode == "planner" { await store.loadNight(tonight: store.loadedNightKey.isEmpty) } }
     }
 
+    /// Planner | Table at the top of the left panel (owner, 2026-12-13: view switches live there).
+    private var modeSwitch: some View {
+        @Bindable var store = store
+        return Picker("View", selection: $store.mode) {
+            Text("Planner").tag("planner")
+            Text("Table").tag("table")
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .hint("Planner: one night at your site. Table: geometry and moons over any time range.")
+    }
+
     private var planner: some View {
         NavigationSplitView {
-            PlannerSidebar().sidebarColumn()
+            PlannerSidebar().sidebarTop { modeSwitch }.sidebarColumn()
         } detail: {
             PlannerStage()
                 .viewBar(.ephemeris)
@@ -297,6 +301,7 @@ struct EphemerisView: View {
                 }
             }
             .formStyle(.grouped)
+            .sidebarTop { modeSwitch }
             .sidebarColumn()
         } detail: {
             VStack(spacing: 0) {

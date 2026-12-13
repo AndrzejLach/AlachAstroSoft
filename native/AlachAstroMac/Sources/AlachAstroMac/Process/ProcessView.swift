@@ -13,6 +13,13 @@ struct ProcessView: View {
         @Bindable var store = store
         NavigationSplitView {
             ProcessFileList()
+                .sidebarTop {
+                    OpenControl(title: "Open images…", accept: ProcessStore.accept, current: store.folder ?? store.path,
+                                hint: "One image, or a folder of images (derotated results, maps). You can also drop it on this panel.") { p in
+                        Task { await store.openInput(p) }
+                    }
+                }
+                .openDrop(ProcessStore.accept) { p in Task { await store.openInput(p) } }
                 .sidebarColumn()
         } detail: {
             ProcessStage()
@@ -24,13 +31,6 @@ struct ProcessView: View {
         .navigationTitle(store.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Process")
         .navigationSubtitle(store.path == nil ? "" : store.unchanged ? "Original — no step on" : "Recipe: \(store.recipeName)")
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Menu {
-                    Button("Open image…") { if let f = chooseFile(types: ["tif", "tiff", "png", "fits", "fit"]) { store.folder = nil; store.files = [f]; Task { await store.openImage(f) } } }
-                    Button("Open folder…") { if let d = chooseFolder() { Task { await store.openFolder(d) } } }
-                } label: { Label("Open", systemImage: "folder") }
-                .hint("Open", "Open an image or a whole folder of images.")
-            }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
                 Menu {
