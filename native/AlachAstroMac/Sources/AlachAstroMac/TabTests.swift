@@ -172,6 +172,18 @@ import AppKit
         e.plannerSite = "geo"
         await e.loadNight(force: true)
         check(e.plan?.needsSite == true, "planner: asks for a site without one")
+        // saving a site in Settings loads the planner at once (only where no site is set: never touches a real one)
+        if let st: SiteState = try? await app.service.getJSON("api/site"), st.lat == nil {
+            e.plannerSite = "default"
+            await e.loadNight(force: true)
+            let _: SiteState? = try? await app.service.postJSON("api/site", ["lat": .number(50), "lon": .number(10), "elevation_m": .number(0)])
+            await e.siteChanged()
+            check(e.plan?.needsSite == false && e.verdict != nil, "planner: loads when the site is saved (\(e.plan?.note ?? "ok"))")
+            let _: SiteState? = try? await app.service.postJSON("api/site", ["clear": .bool(true)])
+            await e.siteChanged()
+            check(e.plan?.needsSite == true, "planner: asks again when the site is cleared")
+            e.plannerSite = "geo"
+        }
         e.plannerSite = "50,10,0"
         e.night = utc("2027-01-18T00:00:00")
         await e.loadNight(force: true)
@@ -231,6 +243,20 @@ import AppKit
         check(e.cursor == e.nightRange?.upperBound, "planner: the moment stays inside the night")
         await e.shiftNight(1)
         check(e.plan?.night == "2027-01-19", "planner: next night (\(e.plan?.night ?? "nil"))")
+        // the verdict first (ephemeris-audit): a good night says how long and when, a bad one why,
+        // and its moment stays out of daylight
+        let good = e.verdict
+        check(good?.observable == true && good?.title.hasSuffix("h observable") == true && good?.line.contains(" UT · ") == true,
+              "planner: verdict on a good night (\(good?.title ?? "nil"), \(good?.line ?? ""))")
+        e.night = utc("2032-02-01T00:00:00")
+        await e.loadNight(force: true)
+        let bad = e.verdict
+        let cursorSun = e.plannerPoints.min { abs($0.t.timeIntervalSince(e.cursor)) < abs($1.t.timeIntervalSince(e.cursor)) }?.sunAlt ?? 99
+        check(bad?.observable == false && bad?.line.contains("daylight") == true && cursorSun < -0.8333,
+              "planner: not observable on 2032-02-01, moment out of daylight (\(bad?.line ?? "nil"); Sun \(cursorSun)°)")
+        await e.loadMoment()
+        check(e.momentWarning != nil && e.momentWarning?.hasPrefix("Daylight") == false,
+              "planner: poor moment flagged (\(e.momentWarning ?? "none"))")
         // E3: the events of the coming nights, on the timeline, and going to one
         let kinds = e.eventKinds, only = e.observableOnly, nights = e.eventNights
         defer { e.eventKinds = kinds; e.observableOnly = only; e.eventNights = nights }

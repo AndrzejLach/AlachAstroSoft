@@ -100,6 +100,14 @@ struct SeasonStrip: View {
     private var shown: Date { store.night }
 
     /// English month names like the rest of the app (the chart's own labels follow the system language)
+    static let dayMonth: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "EEE d MMM yyyy"
+        return f
+    }()
+
     static let month: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_GB_POSIX")
@@ -108,10 +116,28 @@ struct SeasonStrip: View {
         return f
     }()
 
+    /// Hovering: that night's values. Otherwise, on a night with nothing observable, the next one that has
+    /// some, as a link (audit F14, F15); the values of the shown night are already on the rows.
     @ViewBuilder
     private func readout(_ ns: [(Date, SeasonNightDTO)]) -> some View {
-        let at = hover ?? shown
-        if let n = ns.min(by: { abs($0.0.timeIntervalSince(at)) < abs($1.0.timeIntervalSince(at)) }) {
+        if hover == nil {
+            if (store.plan?.observableMinutes ?? 1) <= 0 {
+                if let n = store.nextObservableNight, let d = PlannerTime.day.date(from: n.night) {
+                    Button {
+                        store.night = d
+                        Task { await store.loadNight() }
+                    } label: {
+                        Text("Next observable night: \(Self.dayMonth.string(from: d))\(String(format: " (%.1f h)", n.observableH))")
+                            .font(.caption.weight(.medium)).foregroundStyle(Theme.run)
+                    }
+                    .buttonStyle(.plain)
+                    .hint("Open that night")
+                } else {
+                    Text("Not observable in the coming year").font(.caption.weight(.medium)).foregroundStyle(Theme.run)
+                }
+            }
+        } else if let at = hover,
+                  let n = ns.min(by: { abs($0.0.timeIntervalSince(at)) < abs($1.0.timeIntervalSince(at)) }) {
             let opp = abs(n.1.elongationDeg) > 170 ? " · near opposition" : ""
             Text("\(PlannerTime.day.string(from: n.0)): \(String(format: "%.1f″", n.1.diameterArcsec)), "
                  + "\(String(format: "%.1f h", n.1.observableH)) observable, transit \(String(format: "%.0f°", n.1.transitAltDeg ?? 0))\(opp)")
@@ -182,6 +208,7 @@ struct SeasonStrip: View {
                 }
             }
         }
+        .hint("A year around this night. Click a date to open that night")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title) over the season")
     }

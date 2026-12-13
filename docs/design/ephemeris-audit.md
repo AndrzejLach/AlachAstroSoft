@@ -77,3 +77,26 @@ the CM moves into the cursor pill ("00:22 UT · 52° · CM II 8°"); legend name
 ## 4. Out of scope here
 Table mode; Simulation; the service API (everything above is computed from data the app already has, except
 "next observable night", which the season strip already carries per night).
+
+## 5. Implemented (2026-12-13, owner: "all six")
+- Verdict header (`PlannerVerdict.swift`: `EphemerisStore.verdict`, `VerdictHeader`) replaces `NightSummary`.
+  Times on one line, local beside UT; the facts row drops local times when the stage is narrow.
+- Moment on a night with nothing observable: highest in darkness, else in twilight (`bestUnobservable`), never
+  daylight while there is a choice. On 2032-02-01 Jupiter rises after dark ends, so the moment goes to twilight.
+  `momentWarning` puts an amber badge on the disc (below the horizon / daylight / low / twilight).
+- Sidebar: Target, Night, Events, Season, Limits (folded to one line). The events' empty state explains itself
+  inside the Events section. Season: values only on hover; "Next observable night: …" (a link) or
+  "Not observable in the coming year" when the shown night has none.
+- Inspector: "At hh:mm UT" heading; Sky with units in the values (altitude and airmass amber below the limit,
+  azimuth with a compass point, Sun with day / twilight / dark); Next (two events, "in 2 h 16 m" / "until …",
+  click to show); Central meridian I / II / III; Moons tonight (strip 260 pt, positions folded); Disc folded to
+  a summary line, values rounded with units.
+- Timeline: event marks labelled (Io, Eu→Ga, GRS, Eu+Io) in taller lanes; ticks UT + local only; the CM moved
+  into the moment's label.
+- Disc: the orientation caption is gone (the badge takes its place); "Map: <reference map title>"; the Names
+  toggle is graphite when on.
+- No site (owner): one empty state in the middle, "Where do you observe from?" with "Set the site…" (the view bar
+  stays at the top); the sidebar and inspector no longer repeat it. Saving or clearing the site in Settings reloads
+  the planner at once (`EphemerisStore.siteChanged`). `out/compare/ephem-after-nosite.png`.
+Before / after: `out/compare/ephem-before-after-2032-02-01.png`, `out/compare/ephem-before-after-2027-01-18.png`.
+Self-test: verdict on a good night, the 2032-02-01 verdict and its moment out of daylight, the badge.

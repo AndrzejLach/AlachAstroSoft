@@ -260,6 +260,7 @@ struct EventsSection: View {
                 if store.eventsBusy { ProgressView().controlSize(.mini) }
             }
             if let e = store.eventsError { Text(e).font(.caption).foregroundStyle(Theme.err) }
+            if let why = emptyReason { Text(why).foregroundStyle(.secondary) }
             if let g = store.events?.grs, store.planet == "jupiter", store.eventKinds.contains("grs") {
                 Text(String(format: "GRS at L2 %.0f° on %@, %+.2f°/month", g.grsLonIi, g.grsEpoch, g.grsDriftDegPerMonth))
                     .font(.caption).foregroundStyle(.secondary)
@@ -274,9 +275,17 @@ struct EventsSection: View {
                 ForEach(groups[n] ?? []) { e in EventRow(event: e) }
             }
         }
-        if store.events != nil && store.shownEvents.isEmpty {
-            Section { Text("No events to show.").foregroundStyle(.secondary) }
-        }
+    }
+
+    /// Why the list is empty, in the Events section itself (no card of its own; audit F4).
+    private var emptyReason: String? {
+        guard let ev = store.events, store.shownEvents.isEmpty else { return nil }
+        let n = "the next \(ev.nights) nights"
+        let all = ev.events
+        if all.isEmpty { return "No events in \(n)." }
+        let kinds = all.filter { store.eventKinds.contains($0.kind) }
+        if kinds.isEmpty { return "None of the chosen kinds in \(n) (Show)." }
+        return "Nothing observable in \(n) (\(kinds.count) hidden: Show → Only what can be seen)."
     }
 
     static func kinds(_ planet: String) -> [(String, String)] {

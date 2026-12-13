@@ -824,6 +824,11 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   longitude: Settings value seeded from Sky & Telescope's published L2 + drift, "Set from a map" on the owner's own
   maps, never downloaded (no source states reuse terms). The satellite-kernel segment wrapper takes time arrays spanning
   several segments (event scans need it).
+- 2026-12-13: Ephemeris planner layout (owner approved docs/design/ephemeris-audit.md): verdict first ("9.7 h observable" /
+  "Not observable this night" in amber, with the window or the reason), the night's times on one line (local beside UT);
+  on a night with nothing observable the moment goes to the highest point in darkness, else twilight, never daylight,
+  and a badge on the disc flags a poor moment. Sidebar: night, events, season (next observable night), limits last.
+  Inspector: the moment ("At hh:mm UT"), sky, next events, CM, moons, disc folded. Event marks on the timeline are named.
 - 2026-12-13: A Jupiter map from another date (Hubble OPAL, System III) is turned so the GRS stays where the GRS setting
   puts it: (its system's rate − System II's + the GRS drift) × days since the map's mid time; an offset set by hand or
   fitted replaces it. Without it the 2025-12-11 map drew the GRS ~30° off on 2026-03-09. Sharpening in Process fades
