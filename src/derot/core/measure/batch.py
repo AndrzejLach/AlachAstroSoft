@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -234,8 +234,26 @@ def measure_session(
     if len(groups) == 1:
         return _measure_group(jobs, settings, fix_radius, radius_px, progress, workers, cancel)
     out = SessionResult()
+    main: tuple[dict[str, Any], float, float] | None = None  # orientation, first, last time (jd)
     for shape, gjobs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
         r = _measure_group(gjobs, settings, fix_radius, radius_px, progress, workers, cancel)
+        if main is None:
+            jds = [j.time.jd for j in gjobs]
+            main = (r.orientation, min(jds), max(jds))
+        elif _adopt_orientation(r.orientation, main, gjobs):
+            # a few stacks cropped differently in the same night (same camera, minutes apart)
+            # turned upside down when their small group decided alone from surface motion
+            # (Jupiter 2026-03-05: 10 wide stacks at -5 deg among 46 at 176 deg)
+            o = main[0]
+            s2 = replace(
+                settings or SessionSettings(),
+                mirrored=o["mirrored"],
+                rotation_deg=o["rotation_deg"],
+            )
+            r = _measure_group(gjobs, s2, fix_radius, radius_px, progress, workers, cancel)
+            r.orientation = {**o, "source": f"{o.get('source')} (night's main image size)"}
+            for m in r.measurements.values():
+                m.fit["orientation_source"] = r.orientation["source"]
         out.measurements.update(r.measurements)
         out.failures.update(r.failures)
         if out.px_per_arcsec is None:  # the largest group is the session's headline
@@ -249,6 +267,25 @@ def measure_session(
             }
         )
     return out
+
+
+STRONG_ORIENTATION = ("moons", "ring shadow", "derot.toml")
+SAME_NIGHT_H = 6.0  # an extra image size within this many hours of the main group's stacks
+
+
+def _adopt_orientation(
+    own: dict[str, Any], main: tuple[dict[str, Any], float, float], jobs: list[ImageJob]
+) -> bool:
+    """Whether a smaller image-size group takes the main group's orientation: the main one is
+    known, the group's own came from weaker evidence (surface motion, the sunlit side or
+    nothing) and its stacks were taken during the same night."""
+    o, first, last = main
+    if o.get("source") in (None, "unknown") or o.get("mirrored") is None:
+        return False
+    if own.get("source") in STRONG_ORIENTATION:
+        return False
+    gap = SAME_NIGHT_H / 24
+    return all(first - gap <= j.time.jd <= last + gap for j in jobs)
 
 
 def _measure_group(
