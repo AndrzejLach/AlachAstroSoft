@@ -107,6 +107,11 @@ import AppKit
         let moons = Set(e.disc?.outlines.moons.map(\.name) ?? [])
         check(e.disc?.width == 520 && e.discImage != nil && moons == ["Io", "Europa", "Ganymede", "Callisto"],
               "planner: disc at the moment (\(e.discError ?? "\(e.disc?.width ?? 0) px, \(moons.sorted())"))")
+        // every planet has a public map: with none on this Mac the disc offers one to download
+        if e.disc?.facts["texture"]?.string == nil {
+            let offer = (e.disc?.refmaps ?? []).first { $0.available && !$0.installed }
+            check(offer != nil, "planner: disc offers a reference map download (\(offer?.title ?? "none"))")
+        }
         e.orientation = "sky"
         e.momentTask?.cancel()
         await e.loadDisc()

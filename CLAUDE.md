@@ -357,6 +357,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     at download and before use, conversion to the map convention), `derot refmaps`, auto after the night's own maps;
     Hubble OPAL Jupiter/Saturn/Uranus/Neptune pinned 2026-12-11 (conventions from their READMEs; Jupiter checked on
     2026-01-03: GRS where it is, offset +6.5 deg vs +6.2 predicted; Saturn's ~1 deg is one belt edge, not geometry)
+  - [x] Maps of every planet (2026-12-12): Mercury, Venus (illustrative clouds), Mars from Solar System Scope (CC BY 4.0,
+    stylised, layout checked on Olympus Mons / Kuiper / Debussy); one-filter maps (Uranus) coloured from the NASA palette,
+    Uranus trusted from 8 N; download button on the Ephemeris disc (docs/validation/simulation.md)
 - [x] Visual Ephemeris + event finder (design docs/design/ephemeris-visual.md; owner's answers in §9)
   - [x] E1 (2026-12-12): night planner (`core/ephem/sky.py`, `night.py`), `/api/ephem/night|moment`, `/api/observing`,
     `derot ephem --night`, Ephemeris → Planner (timeline, facts at a moment); altitudes within 0.0012 deg, twilight and

@@ -207,6 +207,22 @@ extension EphemerisStore {
         }
     }
 
+    /// Download a public reference map for the disc (the Simulation tab's job), then draw again.
+    func fetchDiscMap(_ id: String) async {
+        guard discFetching == nil else { return }
+        discFetching = "Starting…"
+        defer { discFetching = nil }
+        let job = JobState(title: "Reference map")
+        do {
+            try await service.runJob("refmaps-fetch", params: ["id": .string(id)], into: job) { [weak self] ev in
+                if let t = ev.text { self?.discFetching = t }
+            }
+            if job.finished != "done" { discError = job.text; return }
+            discKey = ""
+            await loadDisc()
+        } catch { discError = error.localizedDescription }
+    }
+
     func loadMoment() async {
         guard plan?.needsSite == false else { moment = nil; return }
         let q = ["planet": planet, "time": PlannerTime.string(cursor), "site": plannerSite]
@@ -722,9 +738,22 @@ struct MomentDisc: View {
             if let w = store.disc?.facts["texture"]?.string {
                 Text(URL(fileURLWithPath: w).deletingPathExtension().lastPathComponent)
                     .font(.caption2).foregroundStyle(Theme.skyInk.opacity(0.6)).lineLimit(1).padding(10)
-            } else if store.disc != nil {
-                Text("No map: plain disc (download a reference map in Simulation)")
-                    .font(.caption2).foregroundStyle(Theme.skyInk.opacity(0.6)).padding(10)
+            } else if let d = store.disc {
+                let offer = (d.refmaps ?? []).first { $0.available && !$0.installed }
+                HStack(spacing: 8) {
+                    Text(offer == nil ? "No map: plain disc" : "No map yet")
+                        .font(.caption2).foregroundStyle(Theme.skyInk.opacity(0.6))
+                    if let f = store.discFetching {
+                        ProgressView().controlSize(.mini)
+                        Text(f).font(.caption2).foregroundStyle(Theme.skyInk.opacity(0.6)).lineLimit(1)
+                    } else if let r = offer {
+                        Button("Download \(r.title)\(r.size.map { String(format: " (%.1f MB)", Double($0) / 1e6) } ?? "")",
+                               systemImage: "arrow.down.circle") { Task { await store.fetchDiscMap(r.id) } }
+                            .buttonStyle(.glass).tint(nil).controlSize(.small)
+                            .hint("\(r.source). \(r.licence). Downloaded once, checked against its checksum, then used offline, also in Simulation")
+                    }
+                }
+                .padding(10)
             }
         }
     }

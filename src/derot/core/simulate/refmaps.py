@@ -74,6 +74,7 @@ class RefMapEntry:
     epoch: str | None = None  # UTC of the observations (ISO)
     convention: SourceConvention | None = None
     notes: str = ""
+    static: bool = False  # an undated composite (albedo map, illustration): no epoch
 
     def problems(self) -> list[str]:
         """Why this entry cannot be downloaded (empty: it can)."""
@@ -81,6 +82,8 @@ class RefMapEntry:
         if not self.pinned:
             out.append("not pinned yet (terms, checksum and conventions not checked)")
         for name in ("sha256", "size", "epoch", "convention"):
+            if name == "epoch" and self.static:
+                continue
             if getattr(self, name) in (None, ""):
                 out.append(f"no {name}")
         return out
@@ -103,6 +106,7 @@ def _entry(d: dict[str, Any]) -> RefMapEntry:
         epoch=d.get("epoch"),
         convention=SourceConvention(**conv) if conv else None,
         notes=str(d.get("notes", "")),
+        static=bool(d.get("static", False)),
     )
 
 
@@ -214,6 +218,51 @@ def convert(
     seen = row_ok & (lum > 0)
     out[~seen] = 0.0
     return PlanetMap(out, seen.astype(np.float32), lon_t, lat_t, conv.system, planet, {})
+
+
+def planet_tint(planet: Planet) -> NDArray[np.float32] | None:
+    """RGB gains (max 1) of the planet's colour, from its NASA true-colour palette (median
+    brightness rank), for maps taken through one filter; None when there is no palette."""
+    import cv2
+
+    from derot.core.postprocess.palette import builtin_palettes
+
+    pal = builtin_palettes().get(planet.value)
+    if not pal:
+        return None
+    levels = pal["levels"]
+    _, a, b = levels[len(levels) // 2]
+    lab = np.array([[[50.0, a, b], [50.0, 0.0, 0.0]]], np.float32)
+    rgb = cv2.cvtColor(lab, cv2.COLOR_Lab2RGB)[0]  # sRGB 0..1
+    lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    g = lin[0] / max(float(lin[1].mean()), 1e-6)
+    out: NDArray[np.float32] = (g / g.max()).astype(np.float32)
+    return out
+
+
+def loaded_fixups(m: PlanetMap) -> PlanetMap:
+    """A downloaded reference map as the catalogue wants it now (maps converted before a fix need
+    no new download): rows outside the trusted latitudes are blanked, and a map taken through one
+    filter gets the planet's colour."""
+    entry = next((e for e in catalogue() if e.id == m.log.get("refmap_id")), None)
+    img = np.asarray(m.image, np.float32)
+    cov = np.asarray(m.coverage, np.float32)
+    if entry is not None and entry.convention is not None:
+        lo, hi = entry.convention.lat_valid_min, entry.convention.lat_valid_max
+        bad = (np.asarray(m.lat) < lo) | (np.asarray(m.lat) > hi)
+        if bad.any():
+            img = img.copy()
+            img[bad] = 0.0
+            cov = cov.copy()
+            cov[bad] = 0.0
+    if entry is not None and (img.ndim == 2 or (img.ndim == 3 and img.shape[2] == 1)):
+        tint = planet_tint(m.planet)
+        if tint is not None:
+            grey = img if img.ndim == 2 else img[..., 0]
+            img = (grey[..., None] * tint[None, None, :]).astype(np.float32)
+            m.log = {**m.log, "tinted": [round(float(t), 4) for t in tint]}
+    m.image, m.coverage = img, cov
+    return m
 
 
 def _sha256(path: Path) -> str:

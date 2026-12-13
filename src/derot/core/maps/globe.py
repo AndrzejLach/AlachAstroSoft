@@ -263,6 +263,11 @@ def load_map(tif: Path, balance: bool = False) -> PlanetMap:
     m = PlanetMap(
         img, seen.astype(np.float32), lon, lat, str(log["system"]), Planet.parse(log["planet"]), log
     )
+    if "refmap_id" in log:  # a public reference map: the catalogue's current limits and colour
+        from derot.core.simulate.refmaps import loaded_fixups
+
+        m = loaded_fixups(m)
+        img = m.image
     if balance and img.ndim == 3:
         from derot.core.maps.build import colour_balance
 

@@ -31,7 +31,7 @@ from typing import Any
 from derot.core.ephem.bodies import Planet
 from derot.service.api import ApiError
 
-CACHE_VERSION = 2  # 2: lon0 outline, colour, scale
+CACHE_VERSION = 3  # 2: lon0 outline, colour, scale; 3: reference maps follow the catalogue
 CACHE_LIMIT_BYTES = 500 * 1024 * 1024
 # body keys that are not SimOptions
 _NOT_OPTIONS = {
@@ -80,6 +80,9 @@ def cache_key(image: Path, meas: Any, texture: Path | None, opts: Any) -> str:
     if texture is not None:
         stem = texture.name.removesuffix(".tif")
         tex = [_stamp(f) for f in sorted(texture.parent.glob(stem + "*"))]
+        from derot.core.simulate.refmaps import CATALOGUE
+
+        tex.append(_stamp(CATALOGUE))  # reference maps follow the catalogue's limits and colour
     blob = json.dumps(
         [CACHE_VERSION, __version__, _stamp(image), meas.to_json(), tex, asdict(opts)],
         sort_keys=True,

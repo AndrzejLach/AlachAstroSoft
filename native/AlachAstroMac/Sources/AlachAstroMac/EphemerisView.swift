@@ -67,6 +67,7 @@ final class EphemerisStore {
     var discError: String?
     var discBusy = false
     @ObservationIgnored var discKey = ""
+    var discFetching: String?   // a reference map downloading for the disc
     @ObservationIgnored var sessionRoot: () -> String? = { nil }
     // events of the nights from the shown one (E3)
     var events: EventsDTO?

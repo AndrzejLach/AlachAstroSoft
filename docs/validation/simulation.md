@@ -105,3 +105,38 @@ of the limb-fitted centre, and the two ansae of one stack by different amounts (
 11-27 is within about 1 px. A rigid centre error can't move the two ansae differently, so this looks like
 the stacks themselves (multi-point alignment warping the rings against the globe). The simulation's ring
 outline therefore sits up to a few pixels off the rings in those stacks. Not investigated further.
+
+## Maps of every planet (2026-12-12)
+
+Every planet from Mercury to Neptune now has a public map in the catalogue
+(`core/simulate/refmaps.json`). The Ephemeris planner's disc offers to download it in one click
+("Download … (0.9 MB)", the same checked job as Simulation's), and Simulation shows the same
+offer.
+
+- **New maps: Mercury, Venus, Mars.** Solar System Scope 2k textures (CC BY 4.0, "based on NASA
+  elevation and imagery data"), pinned with SHA-256 and size. They are stylised: the maker says
+  colours are made more saturated and some gaps are filled with invented terrain. They have no
+  date (`static` entries).
+- **Their layout.** Left edge 180° W, east longitude growing to the right. Checked on known
+  features:
+
+  | Planet | Feature | Where it landed |
+  |---|---|---|
+  | Mars | Olympus Mons | 133.8° W, within 0.5° |
+  | Mars | Syrtis Major | in the middle of the disc at CM 286° |
+  | Mercury | Kuiper | column 149.4° (148.5° expected) |
+  | Mercury | Debussy | column 192.7° (192.5° expected) |
+
+- **Venus.** Its "clouds" texture is an illustration: real cloud tops change within days, so its
+  longitudes mean nothing. Your own UV map (`derot map --uvir`) stays the real thing and is used
+  first when it exists.
+- **Uranus fix** (owner's report: a grey, almost white disc with dark streaks at the bottom limb).
+  - The OPAL 2026a map is one filter (F547M) with ~13 % contrast, so it rendered grey.
+  - Maps taken through one filter now get the planet's colour from its NASA true-colour palette
+    (`refmaps.planet_tint`; Uranus gains R 0.47, G 0.95, B 1).
+  - The map's limb streaks reach ~6° N, so Uranus is trusted from 8° N (was 0°).
+  - Both fixes apply when a downloaded map is loaded (`refmaps.loaded_fixups`), so maps
+    downloaded before need no new download. The Simulation cache key includes the catalogue.
+
+USGS maps (Mars Viking MDIM, TES albedo; MESSENGER MDIS) remain the calibrated choice. They could
+not be read from here (HTTP 403) and can replace the stylised entries once pinned.
