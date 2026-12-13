@@ -5,11 +5,19 @@ struct MeasureView: View {
     @Environment(MeasureStore.self) private var store
     @Environment(AppModel.self) private var app
     @State private var showInspector = true
+    private func openInput(_ p: String) async { await store.openInput(p, app: app) }
 
     var body: some View {
         @Bindable var store = store
         NavigationSplitView {
             FrameList()
+                .sidebarTop {
+                    OpenControl(title: "Open stacks…", accept: MeasureStore.accept, current: store.folder,
+                                hint: "A folder of stacks (the night), or one image: its folder opens with it selected. You can also drop it on this panel.") { p in
+                        Task { await openInput(p) }
+                    }
+                }
+                .openDrop(MeasureStore.accept) { p in Task { await openInput(p) } }
                 .sidebarColumn()
         } detail: {
             MeasureStage()
@@ -47,10 +55,6 @@ struct MeasureView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
-                    .hint("Open a night's folder (⌘O)")
-            }
             ToolbarItem(placement: .principal) { TabPicker() }
             if app.uvir.venus {
                 ToolbarItem(placement: .primaryAction) {

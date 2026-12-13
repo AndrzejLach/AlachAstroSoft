@@ -11,6 +11,25 @@ struct SimulationView: View {
     var body: some View {
         NavigationSplitView {
             SimFileList()
+            .sidebarTop {
+                @Bindable var store = store
+                Picker("Compare", selection: $store.mode) {
+                    Label("Side by side", systemImage: "square.split.2x1").tag("side")
+                    Label("Blink", systemImage: "eye").tag("blink")
+                    Label("Swipe", systemImage: "rectangle.split.2x1.slash").tag("swipe")
+                    Label("Overlay", systemImage: "circle.dashed.rectangle").tag("overlay")
+                }
+                .pickerStyle(.segmented)
+                .labelStyle(.iconOnly)
+                .labelsHidden()
+                .disabled(store.moment != nil)
+                .hint("Compare", store.moment != nil ? "A moment has no image to compare with: open a measured image to compare" : "Side by side · Blink (hold Space for the simulation) · Swipe (drag the divider, ← →) · Overlay (outlines on the image)")
+                OpenControl(title: "Open images…", accept: SimulationStore.accept, current: store.folder,
+                            hint: "A folder of measured images, or one measured image. You can also drop it on this panel.") { p in
+                    Task { await store.openInput(p) }
+                }
+            }
+            .openDrop(SimulationStore.accept) { p in Task { await store.openInput(p) } }
             .sidebarColumn()
         } detail: {
             SimStage()
@@ -27,22 +46,9 @@ struct SimulationView: View {
                          ?? store.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Simulation")
         .navigationSubtitle(store.sources?.time.map { String($0.prefix(19)).replacingOccurrences(of: "T", with: " ") + " UT" } ?? "")
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button { if let d = chooseFolder() { Task { await store.openFolder(d) } } } label: { Label("Open folder", systemImage: "folder") }
-                    .hint("Open folder", "Open a folder of measured images to compare with the simulation.")
-            }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
                 @Bindable var store = store
-                Picker("Compare", selection: $store.mode) {
-                    Label("Side by side", systemImage: "square.split.2x1").tag("side")
-                    Label("Blink", systemImage: "eye").tag("blink")
-                    Label("Swipe", systemImage: "rectangle.split.2x1.slash").tag("swipe")
-                    Label("Overlay", systemImage: "circle.dashed.rectangle").tag("overlay")
-                }
-                .pickerStyle(.segmented)
-                .disabled(store.moment != nil)
-                .hint(store.moment != nil ? "A moment has no image to compare with: open a measured image to compare" : "Side by side · Blink (hold Space for the simulation) · Swipe (drag the divider, ← →) · Overlay (outlines on the image)")
                 if store.mode == "side" && store.moment == nil {
                     Button { store.swapped.toggle() } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }
                         .hint("Put the simulation on the left")

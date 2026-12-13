@@ -9,9 +9,21 @@ struct MapsView: View {
     @Environment(AppModel.self) private var app
     @State private var showInspector = true
 
+    private func openInput(_ p: String) async {
+        if isDirectory(p) { await app.openSession(p) } else { await store.openMap(p) }
+    }
+
     var body: some View {
         NavigationSplitView {
-            MapsList().sidebarColumn()
+            MapsList()
+                .sidebarTop {
+                    OpenControl(title: "Open night or map…", accept: DerotateStore.mapAccept, current: store.mapTif ?? store.folder,
+                                hint: "A night's folder (its newest map shows), or one map .tif made by Make map. You can also drop it on this panel.") { p in
+                        Task { await openInput(p) }
+                    }
+                }
+                .openDrop(DerotateStore.mapAccept) { p in Task { await openInput(p) } }
+                .sidebarColumn()
         } detail: {
             MapsStage()
                 .viewBar(.maps)
@@ -26,10 +38,6 @@ struct MapsView: View {
         .navigationTitle(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Maps")
         .navigationSubtitle(store.mapTif == nil ? "No map yet" : (DerotateStore.mapNames[store.mapOnStage ?? ""] ?? "Map"))
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
-                    .hint("Open a night (⌘O)")
-            }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItem(placement: .primaryAction) {
                 Button { Task { await store.makeMap() } } label: { Label("Make map", systemImage: "globe.americas") }

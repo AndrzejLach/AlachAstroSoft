@@ -102,6 +102,17 @@ final class CollimateStore {
         return CGRect(x: r.cx - 1.5 * r.radius, y: r.cy - 1.5 * r.radius, width: 3 * r.radius, height: 3 * r.radius)
     }
 
+    static let accept = OpenAccept(folders: true, types: OpenAccept.images + OpenAccept.captures)
+
+    /// The left panel's open control: a folder is watched; one frame or short SER/AVI is measured
+    /// now (with no source open yet, its folder becomes the watched one).
+    func openInput(_ p: String) async {
+        if isDirectory(p) { await openFolder(p); return }
+        let dir = URL(fileURLWithPath: p).deletingLastPathComponent().path
+        if state?.source.isEmpty ?? true { await openFolder(dir) }
+        await analyse(p)
+    }
+
     func openFolder(_ folder: String, includeExisting: Bool = false) async {
         await open(["source": .string("folder"), "folder": .string(folder), "include_existing": .bool(includeExisting)])
     }

@@ -40,7 +40,7 @@ struct CollimateStage: View {
                             .hint("Read the camera directly (close ASICap first)")
                         Button("Live window…") { Task { await store.chooseWindow() } }
                             .buttonStyle(.glass).tint(nil)
-                        Button("Watch folder…") { if let d = chooseFolder(prompt: "Watch") { Task { await store.openFolder(d) } } }
+                        Button("Watch folder…") { if let p = CollimateStore.accept.choose(prompt: "Open") { Task { await store.openInput(p) } } }
                             .buttonStyle(.glass).tint(nil)
                         Button("Simulator") { Task { await store.openSimulator() } }.buttonStyle(.glass).tint(nil)
                     }

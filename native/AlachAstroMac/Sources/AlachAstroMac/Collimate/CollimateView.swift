@@ -12,7 +12,10 @@ struct CollimateView: View {
 
     var body: some View {
         NavigationSplitView {
-            CollimateSidebar().sidebarColumn()
+            CollimateSidebar()
+                .sidebarTop { CollimateSources() }
+                .openDrop(CollimateStore.accept) { p in Task { await store.openInput(p) } }
+                .sidebarColumn()
         } detail: {
             VStack(spacing: 0) {
                 CollimateStage()
@@ -38,36 +41,12 @@ struct CollimateView: View {
             await store.setupChanged(revision: app.equipment.revision)
         }
         .toolbar {
-            ToolbarItemGroup(placement: .navigation) {
-                Button { Task { await store.startCamera() } } label: {
-                    Label("Camera", systemImage: "camera.aperture")
-                }
-                .hint("Read the camera directly (the Capture tab's camera; close ASICap first)")
-                Button { Task { await store.chooseWindow() } } label: {
-                    Label("Live window", systemImage: "macwindow.badge.plus")
-                }
-                .hint("Read the capture program's preview window live (ASICap keeps the camera)")
-                Button { if let d = chooseFolder(prompt: "Watch") { Task { await store.openFolder(d) } } } label: {
-                    Label("Watch folder", systemImage: "folder.badge.gearshape")
-                }
-                .hint("Watch the folder your capture software saves snapshots to (ASICap, FireCapture)")
-            }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { if let f = chooseFile(types: ["png", "tif", "tiff", "fits", "fit", "jpg", "ser", "avi"]) { Task { await store.analyse(f) } } } label: {
-                    Label("Add frame", systemImage: "photo.badge.plus")
-                }
-                .hint("Measure one saved frame or a short SER/AVI capture now")
-                .disabled(store.state?.source.isEmpty ?? true)
-                Button { Task { await store.openSimulator() } } label: { Label("Simulator", systemImage: "cube.transparent") }
-                    .hint("Practise on a simulated telescope with a hidden, random rig")
                 Toggle(isOn: Binding(get: { app.nightVision }, set: { app.nightVision = $0 })) {
                     Label("Night vision", systemImage: "moon.stars")
                 }
                 .hint("Red-on-black display that keeps your dark adaptation")
-                Button { Task { await store.close() } } label: { Label("Stop", systemImage: "stop.circle") }
-                    .hint("Stop watching (the session log stays in <folder>/collimation)")
-                    .disabled(!store.isOpen)
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
@@ -85,5 +64,36 @@ struct CollimateView: View {
             return store.liveWindow.map { "Live · \($0.app)" } ?? "Live"
         }
         return s.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
+    }
+}
+
+/// Collimate's sources at the top of the left panel: the camera, a live window, the simulator, and the
+/// shared open control (a folder to watch, or one frame / short SER/AVI to measure now).
+struct CollimateSources: View {
+    @Environment(CollimateStore.self) private var store
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { Task { await store.startCamera() } } label: { Label("Camera", systemImage: "camera.aperture").frame(maxWidth: .infinity) }
+                .hint("Camera", "Read the camera directly (the Capture tab's camera; close ASICap first)")
+            Button { Task { await store.chooseWindow() } } label: { Label("Live", systemImage: "macwindow.badge.plus").frame(maxWidth: .infinity) }
+                .hint("Live window", "Read the capture program's preview window live (ASICap keeps the camera)")
+            Button { Task { await store.openSimulator() } } label: { Label("Sim", systemImage: "cube.transparent").frame(maxWidth: .infinity) }
+                .hint("Simulator", "Practise on a simulated telescope with a hidden, random rig")
+        }
+        .buttonStyle(.glass).tint(nil)
+        .labelStyle(.titleAndIcon)
+        .font(.callout)
+        .controlSize(.regular)
+        OpenControl(title: "Watch folder or open frame…", accept: CollimateStore.accept,
+                    current: store.state?.source == "folder" ? store.state?.folder : nil,
+                    hint: "A folder: watch where your capture software saves snapshots (ASICap, FireCapture). A frame or short SER/AVI: measure it now. You can also drop it on this panel.") { p in
+            Task { await store.openInput(p) }
+        }
+        if store.isOpen {
+            Button { Task { await store.close() } } label: { Label("Stop", systemImage: "stop.circle").frame(maxWidth: .infinity) }
+                .buttonStyle(.glass).tint(nil)
+                .hint("Stop", "Stop watching (the session log stays in <folder>/collimation)")
+        }
     }
 }

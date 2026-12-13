@@ -188,6 +188,9 @@ struct NightView: View {
 
     var body: some View {
         @Bindable var store = store
+        NavigationSplitView {
+            SessionSidebar().sidebarColumn()
+        } detail: {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if app.session.root == nil && store.folders.isEmpty {
@@ -225,13 +228,10 @@ struct NightView: View {
             }
             .inspectorColumn()
         }
+        }
         .navigationTitle(app.session.name ?? "Night")
         .navigationSubtitle(store.groups.isEmpty ? "Session" : "Session · \(store.groups.count) group\(store.groups.count == 1 ? "" : "s") · \(store.presetTitle)")
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button { app.openSession() } label: { Label("Open Session", systemImage: "folder") }
-                    .hint("Open a night's folder (⌘O)")
-            }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItem(placement: .primaryAction) {
                 Button { store.reveal() } label: { Label("Reveal in Finder", systemImage: "folder") }
@@ -521,5 +521,46 @@ struct NightView: View {
             }
             .padding(.top, 8)
         }
+    }
+}
+
+/// Session's left panel: open a night (folder, one SER/AVI, or an image: its folder), what is open,
+/// and the recent nights.
+struct SessionSidebar: View {
+    @Environment(AppModel.self) private var app
+    static let accept = OpenAccept(folders: true, types: OpenAccept.captures + OpenAccept.images)
+
+    private func open(_ p: String) {
+        let ext = URL(fileURLWithPath: p).pathExtension.lowercased()
+        let path = isDirectory(p) || OpenAccept.captures.contains(ext) ? p : URL(fileURLWithPath: p).deletingLastPathComponent().path
+        Task { await app.openSession(path) }
+    }
+
+    var body: some View {
+        List {
+            if let s = app.session.status {
+                Section("Night") {
+                    Label(s.name, systemImage: "moon.stars").lineLimit(1).hint(s.root)
+                    Text(s.kind == "captures" ? "Captures (SER / AVI)" : s.kind == "stacks" ? "Stacks" : "Nothing to work on found")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if !app.session.recent.isEmpty {
+                Section("Recent") {
+                    ForEach(app.session.recent.prefix(8), id: \.self) { r in
+                        Button { Task { await app.session.open(r) } } label: {
+                            Label(URL(fileURLWithPath: r).lastPathComponent, systemImage: "clock.arrow.circlepath").lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                        .hint(r)
+                    }
+                }
+            }
+        }
+        .sidebarTop {
+            OpenControl(title: "Open night…", accept: Self.accept, current: app.session.root,
+                        hint: "A night's folder, one SER/AVI capture, or an image (its folder opens). ⌘O. You can also drop it on this panel.") { open($0) }
+        }
+        .openDrop(Self.accept) { open($0) }
     }
 }

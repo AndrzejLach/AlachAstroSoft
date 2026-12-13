@@ -68,6 +68,26 @@ extension DerotateStore {
 
     /// The night's newest saved map (`<folder>/maps/*_map_<system>.tif`), so Maps shows what is there
     /// instead of "No map yet" (ux-audit-2 I5). Venus UV + IR nights are left to Make map.
+    static let mapAccept = OpenAccept(folders: true, types: ["tif", "tiff"])
+
+    /// One map .tif opened by hand (Maps' left panel): its previews, coverage and globe.
+    func openMap(_ tif: String) async {
+        let url = URL(fileURLWithPath: tif)
+        mapTif = tif
+        mapShown = nil
+        mapKind = "colour"
+        mapKindTifs = ["colour": tif]
+        mapPreviews = [:]
+        let cov = url.deletingPathExtension().path + "_coverage.png"
+        mapCoverage = FileManager.default.fileExists(atPath: cov) ? cov : nil
+        mapOutDir = url.deletingLastPathComponent().path
+        mapStatus = "Opened map: \(url.lastPathComponent)"
+        await refreshMapVersion()
+        mapOnStage = nil
+        if let first = ["cyl", "north", "south"].first(where: { mapPreviews[$0] != nil }) { showMap(first) }
+        else if mapPreviews.isEmpty { error = "No map pictures beside \(url.lastPathComponent): open a map .tif made by Make map" }
+    }
+
     func loadExistingMap() async {
         guard mapTif == nil, uvirRoot == nil, let f = folder else { return }
         let dir = URL(fileURLWithPath: f).appendingPathComponent("maps")

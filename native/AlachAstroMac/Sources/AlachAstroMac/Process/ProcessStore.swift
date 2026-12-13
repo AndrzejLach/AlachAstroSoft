@@ -163,6 +163,16 @@ final class ProcessStore {
         } catch { self.error = error.localizedDescription }
     }
 
+    static let accept = OpenAccept(folders: true, types: OpenAccept.images)
+
+    /// The left panel's open control: a folder lists its images, one image opens on its own.
+    func openInput(_ p: String) async {
+        if isDirectory(p) { await openFolder(p); return }
+        folder = nil
+        files = [p]
+        await openImage(p)
+    }
+
     func openFolder(_ d: String, select: String? = nil) async {
         struct F: Decodable { let folder: String; let files: [String] }
         do {

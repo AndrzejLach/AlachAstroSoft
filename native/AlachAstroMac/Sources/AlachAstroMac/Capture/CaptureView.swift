@@ -11,7 +11,15 @@ struct CaptureView: View {
 
     var body: some View {
         NavigationSplitView {
-            CaptureSidebar().sidebarColumn()
+            CaptureSidebar()
+                .sidebarTop {
+                    Button { Task { await store.refresh() } } label: {
+                        Label("Find cameras", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass).tint(nil).controlSize(.large)
+                    .hint("Find cameras", "Look for cameras again (plug in, or close ASICap)")
+                }
+                .sidebarColumn()
         } detail: {
             VStack(spacing: 0) {
                 CaptureStage()
@@ -52,10 +60,6 @@ struct CaptureView: View {
         .navigationTitle("Capture")
         .navigationSubtitle(store.info.map { $0.name } ?? "")
         .toolbar {
-            ToolbarItemGroup(placement: .navigation) {
-                Button { Task { await store.refresh() } } label: { Label("Find cameras", systemImage: "arrow.clockwise") }
-                    .hint("Look for cameras again (plug in, or close ASICap)")
-            }
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
                 if store.isRecording {
