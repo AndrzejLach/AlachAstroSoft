@@ -224,15 +224,38 @@ def make_animation(
         imgs.append(_to_bgr8(f))
         if progress:
             progress(f"read {i + 1}/{len(frames)} {f.name}")
-    sizes = {im.shape for im in imgs}
-    if len(sizes) > 1:
-        raise ValueError("processed images differ in size: " + ", ".join(map(str, sizes)))
+    imgs = same_size(imgs)  # a few odd-sized images are centred on the common size
     order = sequence(len(imgs), reverse)
     rate = f"{fps:g}".replace(".", "_")
     stem = f"{name}-{rate}fps" + ("-reverse" if reverse else "")
     return write_animation(
         [imgs[i] for i in order], out_dir, stem, formats, fps, progress, stem_has_rate=True
     )
+
+
+def same_size(frames: list[NDArray[np.uint8]]) -> list[NDArray[np.uint8]]:
+    """Frames brought to the size most of them have: others centred on it, padded with black or
+    cropped (derotated images have the planet in the middle, so it stays put). Older derotations
+    took each batch's reference stack's size and left a few odd-sized images in a series."""
+    from collections import Counter
+
+    shapes = Counter(f.shape[:2] for f in frames)
+    if len(shapes) == 1:
+        return frames
+    h, w = shapes.most_common(1)[0][0]
+    out = []
+    for f in frames:
+        fh, fw = f.shape[:2]
+        if (fh, fw) == (h, w):
+            out.append(f)
+            continue
+        g = np.zeros((h, w, *f.shape[2:]), np.uint8)
+        sy, sx = max(0, (fh - h) // 2), max(0, (fw - w) // 2)  # crop from the source
+        ty, tx = max(0, (h - fh) // 2), max(0, (w - fw) // 2)  # place in the frame
+        ch, cw = min(h, fh), min(w, fw)
+        g[ty : ty + ch, tx : tx + cw] = f[sy : sy + ch, sx : sx + cw]
+        out.append(g)
+    return out
 
 
 def write_animation(
@@ -259,8 +282,7 @@ def write_animation(
         raise ValueError("an animation needs at least 2 frames")
     if webp_quality is not None and not 1 <= webp_quality <= 100:
         raise ValueError("WebP quality must be 1-100 (or lossless)")
-    if len({f.shape for f in frames}) > 1:
-        raise ValueError("animation frames differ in size")
+    frames = same_size(frames)
     if not stem_has_rate:
         stem = f"{stem}-{f'{fps:g}'.replace('.', '_')}fps"
     anim = cv2.Animation()

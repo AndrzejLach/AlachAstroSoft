@@ -122,6 +122,14 @@ def process_file(
     return target, resolved, facts
 
 
+def _process_task(args: tuple[Path, dict[str, Any], Path | None, bool]) -> Path:
+    path, recipe, out_dir, png = args
+    import cv2
+
+    cv2.setNumThreads(1)  # one image per process: the processes share the cores
+    return process_file(path, Recipe.from_dict(recipe), out_dir, png)[0]
+
+
 def process_files(
     paths: list[Path],
     recipe: Recipe,
@@ -129,20 +137,48 @@ def process_files(
     png: bool = False,
     progress: Callable[[str], None] | None = None,
     overwrite: bool = False,
+    workers: int | None = None,
+    cancel: Any = None,
 ) -> list[Path]:
+    """Process images (folders expanded), several at a time in separate processes; each output
+    is the same as processing that image alone. Returns the outputs in input order."""
+    import os
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
     files: list[Path] = []
     for p in paths:
         if p.is_dir():
             files += list_images(p)
         else:
             files.append(p)
-    out = []
-    for i, f in enumerate(files):
+    out: dict[Path, Path] = {}
+    todo = []
+    for f in files:
         target = output_path(f, out_dir)
         if target.exists() and not overwrite:
-            out.append(target)
-            continue
-        if progress:
-            progress(f"[{i + 1}/{len(files)}] {f.name}")
-        out.append(process_file(f, recipe, out_dir, png)[0])
-    return out
+            out[f] = target
+        else:
+            todo.append(f)
+    n = len(files)
+    w = workers if workers is not None else max(1, (os.cpu_count() or 2) - 1)
+    if w <= 1 or len(todo) < 3:
+        for f in todo:
+            if cancel is not None and cancel.is_set():
+                break
+            if progress:
+                progress(f"[{len(out) + 1}/{n}] {f.name}")
+            out[f] = process_file(f, recipe, out_dir, png)[0]
+    else:
+        rd = recipe.to_dict()
+        with ProcessPoolExecutor(max_workers=min(w, len(todo))) as ex:
+            futures = {ex.submit(_process_task, (f, rd, out_dir, png)): f for f in todo}
+            for fut in as_completed(futures):
+                f = futures[fut]
+                out[f] = fut.result()
+                if progress:
+                    progress(f"[{len(out)}/{n}] {f.name}")
+                if cancel is not None and cancel.is_set():
+                    for other in futures:
+                        other.cancel()
+                    break
+    return [out[f] for f in files if f in out]

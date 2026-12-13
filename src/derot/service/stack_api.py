@@ -163,10 +163,10 @@ def result_png(path: str, kind: str = "raw") -> bytes:
 
 
 def stack_job(job: Any) -> dict[str, Any]:
-    """Analyse (ingest + grade) the given captures one after another (each on every core), or
-    stack them, several captures at once (``workers``, default up to STACK_WORKERS)."""
-    from derot.core.stack.pipeline import StackJob, ingested, run_many
-    from derot.core.stack.quality import GradeOptions, grade
+    """Analyse (ingest + grade) or stack the given captures, several at once (``workers``,
+    default up to STACK_WORKERS, each with its share of the cores)."""
+    from derot.core.stack.pipeline import StackJob, run_many
+    from derot.core.stack.quality import GradeOptions
     from derot.core.stack.stack import StackOptions
 
     p = job.params
@@ -185,34 +185,28 @@ def stack_job(job: Any) -> dict[str, Any]:
         conv_blend=min(max(float(p.get("conv_blend_pct", 0) or 0), 0.0), 100.0) / 100,
     )
     analyse_only = bool(p.get("analyse_only", False))
-    out: list[dict[str, Any]] = []
-    if analyse_only:
-        for i, cap in enumerate(caps):
-            job.check()
-            job.progress(f"{cap.name} ({i + 1}/{len(caps)})", i / len(caps))
-            sj = StackJob(cap, grade=g, stack=so)
-            ing = ingested(sj)
-            gr = grade(ing, g, cancel=job.cancel)
-            gr.save(sj.root / "ingest" / f"{cap.name}.grade.json")
-            out.append({"capture": str(cap), "ok": True})
-    else:  # captures in parallel processes (cores shared), like `derot stack`
-        job.progress(f"stacking {len(caps)} captures", 0.0)
-        done = 0
+    # captures in parallel processes (cores shared), like `derot stack`; analysing alone ran
+    # one capture at a time and used about one core
+    verb_ing = "analysed" if analyse_only else "stacked"
+    job.progress(f"{'analysing' if analyse_only else 'stacking'} {len(caps)} captures", 0.0)
+    done = 0
 
-        def finished(r: Any) -> None:
-            nonlocal done
-            done += 1
-            state = "stacked" if r.ok else f"failed ({r.error})"
-            job.progress(f"{Path(r.capture).name}: {state} ({done}/{len(caps)})", done / len(caps))
+    def finished(r: Any) -> None:
+        nonlocal done
+        done += 1
+        state = verb_ing if r.ok else f"failed ({r.error})"
+        job.progress(f"{Path(r.capture).name}: {state} ({done}/{len(caps)})", done / len(caps))
 
-        workers = int(p.get("workers") or min(STACK_WORKERS, len(caps)))
-        results = run_many(
-            [StackJob(c, grade=g, stack=so) for c in caps], workers,
-            progress=(lambda t: job.progress(t)) if workers <= 1 else None,
-            on_done=finished, cancel=job.cancel,
-        )  # fmt: skip
-        job.check()
-        out = [{"capture": r.capture, "ok": r.ok, "error": r.error} for r in results]
+    workers = int(p.get("workers") or min(STACK_WORKERS, len(caps)))
+    results = run_many(
+        [StackJob(c, grade=g, stack=so) for c in caps], workers,
+        progress=(lambda t: job.progress(t)) if workers <= 1 else None,
+        on_done=finished, cancel=job.cancel, analyse_only=analyse_only,
+    )  # fmt: skip
+    job.check()
+    out: list[dict[str, Any]] = [
+        {"capture": r.capture, "ok": r.ok, "error": r.error} for r in results
+    ]
     job.progress("done", 1.0)
     ok = sum(1 for o in out if o["ok"])
     verb = "Analysed" if analyse_only else "Stacked"

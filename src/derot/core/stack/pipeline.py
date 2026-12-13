@@ -99,6 +99,20 @@ def run_one(job: StackJob, progress: Callable[[str], None] | None = None) -> Cap
         return CaptureOutcome(str(job.capture), False, error=f"{type(exc).__name__}: {exc}")
 
 
+def analyse_one(job: StackJob, progress: Callable[[str], None] | None = None) -> CaptureOutcome:
+    """Ingest (or reuse) and grade one capture, no stack (the Stack view's "Analyse")."""
+    try:
+        ing = ingested(job)
+        g: GradeResult = grade(ing, job.grade, progress=progress)
+        g.save(job.root / "ingest" / f"{job.capture.name}.grade.json")
+        return CaptureOutcome(
+            str(job.capture), True, None, len(ing.frames), len(ing.used),
+            ing.rejected_counts, len(g.keep), g.reason,
+        )  # fmt: skip
+    except Exception as exc:  # one bad capture must not stop the others
+        return CaptureOutcome(str(job.capture), False, error=f"{type(exc).__name__}: {exc}")
+
+
 def _set_threads(n: int) -> None:
     os.environ["DEROT_THREADS"] = str(n)
 
@@ -109,16 +123,18 @@ def run_many(
     progress: Callable[[str], None] | None = None,
     on_done: Callable[[CaptureOutcome], None] | None = None,
     cancel: Any = None,
+    analyse_only: bool = False,
 ) -> list[CaptureOutcome]:
     """Run jobs, captures in parallel (``workers`` processes, the cores shared between them for
     the frame threads, core/stack/parallel.py); results in job order. One worker: one capture at
-    a time with every core."""
+    a time with every core. ``analyse_only``: ingest + grade, no stack."""
+    one = analyse_one if analyse_only else run_one
     results: dict[int, CaptureOutcome] = {}
     if workers <= 1 or len(jobs) <= 1:
         for i, j in enumerate(jobs):
             if cancel is not None and cancel.is_set():
                 break
-            results[i] = run_one(j, progress)
+            results[i] = one(j, progress)
             if on_done:
                 on_done(results[i])
     else:
@@ -126,7 +142,7 @@ def run_many(
         with ProcessPoolExecutor(  # each process gets its share of the cores for its frame threads
             max_workers=nproc, initializer=_set_threads, initargs=(share_threads(nproc),)
         ) as pool:
-            futs = {pool.submit(run_one, j): i for i, j in enumerate(jobs)}
+            futs = {pool.submit(one, j): i for i, j in enumerate(jobs)}
             for fut in as_completed(futs):
                 i = futs[fut]
                 results[i] = fut.result()

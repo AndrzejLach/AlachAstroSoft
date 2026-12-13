@@ -246,6 +246,30 @@ def choose_frames(
     return sorted(chosen, key=lambda mi: mi.meas.time.jd)
 
 
+def session_size(images: list[MeasuredImage]) -> tuple[int, int] | None:
+    """The (width, height) most of a session's stacks have. Every output of a session gets it
+    (corrected view: the planet is centred), so a series, rolling batches and their animation
+    share one size even when a few stacks were cropped differently (each output used to take
+    its reference stack's size: 480x2552 and 1096x1936 outputs among 480x480 ones)."""
+    from collections import Counter
+
+    sizes = Counter(
+        tuple(mi.meas.image_size) for mi in images if min(mi.meas.image_size or (0, 0)) > 0
+    )
+    if not sizes:
+        return None
+    (w, h), _ = sizes.most_common(1)[0]
+    return int(w), int(h)
+
+
+def one_size(opts: DerotateOptions, images: list[MeasuredImage]) -> DerotateOptions:
+    """``opts`` with the session's common output size (unless a size is set or the view keeps
+    the reference frame's own framing)."""
+    if opts.size is None and opts.view != "captured":
+        opts.size = session_size(images)
+    return opts
+
+
 def series_epochs(images: list[MeasuredImage], window_min: float, every_min: float) -> list[Time]:
     t0, t1 = images[0].meas.time, images[-1].meas.time
     span = (t1 - t0).sec / 60.0
@@ -559,6 +583,7 @@ def run_rolling(
     ``rolling-N<n>/raw/``, the sharpened (_conv) ones into ``rolling-N<n>/conv/``. Animations
     are made later from processed images (core.postprocess.animate)."""
     batches = rolling_batches(images, size, step)
+    opts = one_size(opts, images)
     folder = rolling_folder(out_root, size, step)
     res = RollingResult(folder)
     if not batches:

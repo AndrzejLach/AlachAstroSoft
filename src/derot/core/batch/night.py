@@ -31,6 +31,7 @@ from derot.core.derotate.session import (
     apply_selection,
     choose_frames,
     find_measured,
+    one_size,
     parse_reference,
     preview_name,
     run_derotation,
@@ -341,7 +342,9 @@ def process_night(
                 entry["left_out"] = [f"{mi.tag}: {mi.why}" for mi in images if not mi.selected]
                 if len(images) >= 2:
                     out_dir = g.folder / "derotated"
-                    opts = DerotateOptions(view=preset.view, align_rgb=preset.align_rgb)
+                    opts = one_size(
+                        DerotateOptions(view=preset.view, align_rgb=preset.align_rgb), images
+                    )
                     if preset.system:
                         opts.system = next(
                             (

@@ -217,8 +217,9 @@ def auto(path: str | None, recipe: dict[str, Any], keep_manual: bool) -> dict[st
     for step, a in autos.items():
         getattr(resolved, step).auto = a
     status = (
-        f"Auto: S/N {facts['snr']:.0f}, seeing {facts['seeing_sigma_px']:.1f} px"
-        f"{', ' + str(facts['planet']) if facts['planet'] else ''}"
+        f"Auto: S/N {facts['snr']:.0f}"
+        + (f", seeing {facts['seeing_sigma_px']:.1f} px" if "seeing_sigma_px" in facts else "")
+        + f"{', ' + str(facts['planet']) if facts['planet'] else ''}"
     )
     return {
         "recipe": resolved.to_dict(),
@@ -363,7 +364,12 @@ def folder_job(job: Any) -> dict[str, Any]:
     if not folder.is_absolute() or not folder.is_dir():
         raise ApiError(404, f"not a folder: {folder}")
     done = process_files(
-        [folder], _recipe(job.params.get("recipe")), png=True, overwrite=True, progress=job.progress
+        [folder],
+        _recipe(job.params.get("recipe")),
+        png=True,
+        overwrite=True,
+        progress=job.progress,
+        cancel=job.cancel,
     )
     return {
         "done": [str(p) for p in done],
