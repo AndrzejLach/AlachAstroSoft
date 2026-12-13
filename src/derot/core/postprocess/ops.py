@@ -80,11 +80,15 @@ def luminance(img: F32) -> F32:
 
 
 def planet_mask(
-    img: F32, m: Measurement | None = None, rings: bool = True, inner: bool = False
+    img: F32,
+    m: Measurement | None = None,
+    rings: bool = True,
+    inner: bool = False,
+    fade_px: float = 0.0,
 ) -> F32:
     """Soft mask (0..1) of the planet (globe, plus Saturn's rings when rings=True).
-    inner=True fades to 0 just inside the limb (0.95-0.99 R), for operations that must not
-    touch the sky (sharpening)."""
+    inner=True fades to 0 just inside the limb (from 0.99 R inward over 0.04 R, or over
+    ``fade_px`` when that is wider), for operations that must not touch the sky (sharpening)."""
     h, w = img.shape[:2]
     fm = _FIXED.get()
     if fm is not None and fm.mask.shape == (h, w):
@@ -93,7 +97,8 @@ def planet_mask(
         ys, xs = np.mgrid[0:h, 0:w].astype(float)
         px, py = m.image_to_planet(xs, ys)
         r = np.sqrt(px**2 + (py / (1 - m.apparent_flattening)) ** 2)
-        globe = np.clip((0.99 - r) / 0.04, 0, 1) if inner else np.clip((1.02 - r) / 0.04, 0, 1)
+        fade = max(0.04, fade_px / max(m.eq_radius_px, 1.0))
+        globe = np.clip((0.99 - r) / fade, 0, 1) if inner else np.clip((1.02 - r) / 0.04, 0, 1)
         out = globe
         if rings and m.target is Planet.SATURN:
             from derot.core.ephem.geometry import planet_geometry

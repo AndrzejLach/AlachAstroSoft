@@ -124,7 +124,7 @@ import AppKit
         let r1 = radius()
         e.stepDiscZoom(1)
         await e.loadDisc()
-        check(e.discZoom == 1.4 && abs(radius() / max(r1, 1) - 1.4) < 0.01 && e.disc?.width == 560,
+        check(e.discZoom == 1.4 && abs(radius() / max(r1, 1) - 1.4) < 0.01 && e.disc?.width == 784,
               "planner: disc zoom 1.4x (radius \(Int(r1)) -> \(Int(radius())) px)")
         e.discZoom = 1
         e.orientation = "sky"

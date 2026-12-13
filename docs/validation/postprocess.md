@@ -91,3 +91,22 @@ Brightness only removes the colour fringes along the shadow and halves the colou
 Edge-aware layers take most of the halo and keep the shadow from being crushed to black; 0.15 keeps 96 % of the belt
 detail. Deringing still cleans up what remains. Comparison: out/compare/wavelets-edge-aware-saturn-2026-11-08.png.
 
+
+## Sharpening fade at the limb (2026-12-13)
+
+Owner's report: a double edge on Jupiter's right limb after Process (2026-03-09 19:22:54, 15 AS!3
+`_conv` stacks, deconvolution RL Gaussian FWHM 3.1 px + wavelets). Findings:
+
+- Not from derotation: the reference stack alone gives the same limb. The right limb is the sunlit
+  one at phase 9.8°, a hard edge; the terminator side is a soft ramp and shows nothing.
+- AS!3's `_conv` already leaves a slight flattening ~6-7 px inside that limb in every stack.
+- The visible line came from Process: sharpening faded out over a fixed 0.95-0.99 R (1.3-6.7 px on
+  a 135 px disc), which cut the dark undershoot of deconvolution + wavelets off from the limb.
+  Deringing does not reach it (it works on the outline). Telescope diffraction (203 mm, 34 %
+  obstruction) and a reflection ghost were ruled out by simulation and by the edge all round the limb.
+- Fix: the fade starts at 0.99 R and is `6 x deconvolution sigma + 0.6 x wavelet boost` px wide
+  (boost = sum of (gain - 1) x 2**layer px), at least 0.04 R (`recipe.sharpen_fade_px`). Dark line
+  inside the limb (dip below the line between +-3 px, relative to the disc): owner-like settings
+  0.026 -> 0, default wavelets + deconvolution 0.015 -> 0, Auto 0.0008. Cost: the outer ~10 % of
+  the radius is sharpened less with strong settings.
+- Best practice stays: derotate the unsharpened stacks (main output) and sharpen once.

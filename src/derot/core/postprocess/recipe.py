@@ -423,6 +423,26 @@ def apply(
     return _render(recipe, img, m, planet, source)
 
 
+# Sharpening fades out toward the limb over a width that follows its reach. A fixed 0.95-0.99 R
+# fade cut the dark undershoot that deconvolution + wavelets leave inside a hard (sunlit) limb
+# off from the limb, which showed as a second edge 1-7 px inside it (Jupiter 2026-03-09,
+# R 135 px). Fitted there: the line is gone from about 6 sigma of the deconvolution PSF plus
+# 0.6 x the wavelet boost (each layer's gain above 1 x its scale, 2**i px).
+FADE_PER_PSF_SIGMA = 6.0
+FADE_PER_WAVELET_PX = 0.6
+
+
+def sharpen_fade_px(r: Recipe) -> float:
+    """Width (px) over which deconvolution and wavelets fade out inside the limb."""
+    px = 0.0
+    if r.deconv.enabled and (r.deconv.method == "wiener" or r.deconv.iterations > 0):
+        px += FADE_PER_PSF_SIGMA * max(r.deconv.sigma, 0.0)
+    if r.wavelets.enabled:
+        boost = sum(max(g - 1.0, 0.0) * 2.0**i for i, g in enumerate(r.wavelets.gains))
+        px += FADE_PER_WAVELET_PX * boost
+    return px
+
+
 def _render(
     recipe: Recipe,
     img: ops.F32,
@@ -436,7 +456,7 @@ def _render(
         disc_only(recipe)
     pl = planet or (m.target if m else None)
     mask = ops.planet_mask(img, m)
-    sharp_mask = ops.planet_mask(img, m, inner=True)
+    sharp_mask = ops.planet_mask(img, m, inner=True, fade_px=sharpen_fade_px(recipe))
     surface = ops.surface_mask(img, m)  # globe minus Saturn's rings in front of it
     out = img
     if recipe.background.enabled:  # linear corrections of the stacked data come first

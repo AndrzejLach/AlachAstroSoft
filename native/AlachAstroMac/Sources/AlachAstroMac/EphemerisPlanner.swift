@@ -157,6 +157,10 @@ extension EphemerisStore {
         }
     }
 
+    static let discBase = 560
+    /// Picture size for a zoom: grows with zoom in (up to 2000 px, then the view scales it).
+    static func discPicture(_ zoom: Double) -> Int { min(Int((Double(discBase) * max(zoom, 1)).rounded()), 2000) }
+
     func stepDiscZoom(_ dir: Int) {
         let z = Self.discZooms
         let i = z.firstIndex { $0 >= discZoom - 1e-9 } ?? z.count - 1
@@ -208,7 +212,9 @@ extension EphemerisStore {
         defer { if discKey == key { discBusy = false } }
         var body: [String: JSONValue] = [
             "planet": .string(m.planet), "time": .string(m.time), "orientation": .string(m.orientation),
-            "size": .number(560), "zoom": .number(discZoom), "texture": .string("auto"), "rings": .string("auto"), "moons": .bool(true),
+            // zoom in = a bigger picture (the view shows it larger, cropped only by the view);
+            // zoom out = the planet smaller in the same picture (room for the moons' orbits)
+            "size": .number(Double(Self.discPicture(discZoom))), "zoom": .number(min(discZoom, 1)), "texture": .string("auto"), "rings": .string("auto"), "moons": .bool(true),
         ]
         if let r = sessionRoot() { body["session"] = .string(r) }
         do {
@@ -764,6 +770,43 @@ struct DiscControls: View {
     }
 }
 
+/// Mouse wheel (or trackpad scroll) over the view: zoom by steps. A local event monitor, so
+/// clicks, drags and the controls on top keep working.
+struct WheelZoom: NSViewRepresentable {
+    let zoom: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> WheelView { WheelView() }
+    func updateNSView(_ v: WheelView, context: Context) { v.zoom = zoom }
+
+    final class WheelView: NSView {
+        var zoom: ((CGFloat) -> Void)?
+        private var monitor: Any?
+        private var acc: CGFloat = 0
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+                guard let self, let w = self.window, e.window === w,
+                      self.bounds.contains(self.convert(e.locationInWindow, from: nil)) else { return e }
+                // a wheel click is one step; a trackpad's small deltas add up to one
+                self.acc += e.hasPreciseScrollingDeltas ? e.scrollingDeltaY / 40 : e.scrollingDeltaY
+                if abs(self.acc) >= 1 {
+                    self.zoom?(self.acc > 0 ? 1.3 : 1 / 1.3)
+                    self.acc = 0
+                }
+                return nil
+            }
+        }
+
+        override func removeFromSuperview() {
+            if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
+            super.removeFromSuperview()
+        }
+    }
+}
+
 /// A feature name on the disc: a dot for points, plain text for regions and bands.
 struct FeatureLabel: View {
     let feature: DiscFeature
@@ -795,7 +838,10 @@ struct MomentDisc: View {
             Color.black
             if let img = store.discImage, let d = store.disc {
                 GeometryReader { geo in
-                    let side = min(geo.size.width, geo.size.height)
+                    // the picture's own zoom: a 560 px picture fills the view's short side
+                    let want = store.discZoom >= 1 ? store.discZoom : 1
+                    let shown = d.width >= 2000 ? want : Double(d.width) / Double(EphemerisStore.discBase)
+                    let side = min(geo.size.width, geo.size.height) * CGFloat(shown)
                     let k = side / CGFloat(max(d.width, 1))
                     let ox = (geo.size.width - side) / 2, oy = (geo.size.height - side) / 2
                     Image(nsImage: img).resizable().interpolation(.high)
@@ -828,6 +874,8 @@ struct MomentDisc: View {
         .overlay(alignment: .topLeading) {
             Text(caption).font(.caption).foregroundStyle(Theme.skyInk.opacity(0.8)).padding(10)
         }
+        .clipped()
+        .background(WheelZoom { store.zoomDisc(by: $0) })
         .overlay(alignment: .topTrailing) { DiscControls().padding(10) }
         .gesture(MagnifyGesture().onEnded { v in store.zoomDisc(by: v.magnification) })
         .overlay(alignment: .bottomTrailing) {

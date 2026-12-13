@@ -407,3 +407,23 @@ def test_brightness_only_sharpening_keeps_colour() -> None:
     )
     assert float(np.abs(d).max()) > 0.01  # it did sharpen
     assert np.allclose(ops.wavelet_sharpen(img, [1] * 6, [0] * 6, luminance=True), img, atol=1e-6)
+
+
+def test_sharpening_fades_out_over_its_own_reach_inside_the_limb() -> None:
+    """A fixed 0.95-0.99 R fade cut the dark undershoot of strong sharpening off from a hard
+    limb: a second edge inside it (Jupiter 2026-03-09). The fade now widens with the reach."""
+    from derot.core.postprocess.recipe import sharpen_fade_px
+
+    m = _meas(Time("2026-11-08T20:00:00", scale="utc"))  # R 60 px
+    img = planet_image()
+    narrow = ops.planet_mask(img, m, inner=True)
+    wide = ops.planet_mask(img, m, inner=True, fade_px=12.0)
+    row = 100  # through the centre: limb at x = 160
+    assert narrow[row, 100 + 56] > 0.99 and narrow[row, 100 + 60] < 0.01  # 0.95-0.99 R
+    assert 0.3 < wide[row, 100 + 53] < 0.7 and wide[row, 100 + 47] > 0.99  # 0.79-0.99 R
+    assert np.array_equal(ops.planet_mask(img, m, inner=True, fade_px=1.0), narrow)  # floor
+    r = Recipe.neutral()
+    assert sharpen_fade_px(r) == 0.0
+    r.deconv.enabled, r.deconv.sigma, r.deconv.iterations = True, 1.3, 12
+    r.wavelets.enabled, r.wavelets.gains = True, [1.0, 2.2, 2.0, 1.5, 1.2, 1.0]
+    assert sharpen_fade_px(r) == pytest.approx(6 * 1.3 + 0.6 * (2.4 + 4 + 4 + 3.2))
