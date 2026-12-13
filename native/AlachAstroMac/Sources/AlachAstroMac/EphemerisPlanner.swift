@@ -205,7 +205,8 @@ extension EphemerisStore {
     func loadDisc() async {
         guard plan?.needsSite == false else { disc = nil; discImage = nil; return }
         let m = simMoment
-        let key = "\(m.planet)|\(m.time)|\(m.orientation)|\(discZoom)|\(sessionRoot() ?? "")"
+        let zoom = discZoom
+        let key = "\(m.planet)|\(m.time)|\(m.orientation)|\(zoom)|\(sessionRoot() ?? "")"
         guard key != discKey else { return }
         discKey = key
         discBusy = true
@@ -214,7 +215,7 @@ extension EphemerisStore {
             "planet": .string(m.planet), "time": .string(m.time), "orientation": .string(m.orientation),
             // zoom in = a bigger picture (the view shows it larger, cropped only by the view);
             // zoom out = the planet smaller in the same picture (room for the moons' orbits)
-            "size": .number(Double(Self.discPicture(discZoom))), "zoom": .number(min(discZoom, 1)), "texture": .string("auto"), "rings": .string("auto"), "moons": .bool(true),
+            "size": .number(Double(Self.discPicture(zoom))), "zoom": .number(min(zoom, 1)), "texture": .string("auto"), "rings": .string("auto"), "moons": .bool(true),
         ]
         if let r = sessionRoot() { body["session"] = .string(r) }
         do {
@@ -222,6 +223,7 @@ extension EphemerisStore {
             guard discKey == key else { return }
             disc = r
             discImage = NSImage(contentsOfFile: r.simPng)
+            discPictureZoom = zoom
             discError = nil
         } catch {
             guard discKey == key else { return }
@@ -839,9 +841,9 @@ struct MomentDisc: View {
             if let img = store.discImage, let d = store.disc {
                 GeometryReader { geo in
                     // the picture's own zoom: a 560 px picture fills the view's short side
-                    let want = store.discZoom >= 1 ? store.discZoom : 1
-                    let shown = d.width >= 2000 ? want : Double(d.width) / Double(EphemerisStore.discBase)
-                    let side = min(geo.size.width, geo.size.height) * CGFloat(shown)
+                    // drawn at discPictureZoom; scaled to the zoom asked for until the new one comes
+                    let pz = store.discPictureZoom
+                    let side = min(geo.size.width, geo.size.height) * CGFloat(store.discZoom / min(pz, 1))
                     let k = side / CGFloat(max(d.width, 1))
                     let ox = (geo.size.width - side) / 2, oy = (geo.size.height - side) / 2
                     Image(nsImage: img).resizable().interpolation(.high)

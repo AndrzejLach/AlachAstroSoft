@@ -65,8 +65,20 @@ final class EphemerisStore {
     var disc: SimMomentReply?
     /// Disc zoom: the planet's size against the default framing (0.25 shows the moons' orbits).
     var discZoom = UserDefaults.standard.object(forKey: "ephemeris.discZoom") as? Double ?? 1.0 {
-        didSet { UserDefaults.standard.set(discZoom, forKey: "ephemeris.discZoom"); Task { await loadDisc() } }
+        didSet {
+            UserDefaults.standard.set(discZoom, forKey: "ephemeris.discZoom")
+            // the shown picture is scaled at once; the sharp one is drawn when zooming stops
+            discZoomTask?.cancel()
+            discZoomTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+                await self?.loadDisc()
+            }
+        }
     }
+    @ObservationIgnored var discZoomTask: Task<Void, Never>?
+    /// The zoom the shown picture was drawn at (the view scales it to discZoom meanwhile).
+    var discPictureZoom = 1.0
     /// Names of features (belts, zones, GRS, Mars and Mercury landmarks, poles) on the disc.
     var discNames = UserDefaults.standard.object(forKey: "ephemeris.discNames") as? Bool ?? true {
         didSet { UserDefaults.standard.set(discNames, forKey: "ephemeris.discNames") }
