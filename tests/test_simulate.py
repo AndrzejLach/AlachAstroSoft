@@ -728,6 +728,11 @@ def test_export_puts_the_outlines_on_the_chosen_pictures(tmp_path: Path) -> None
     assert np.abs(only_limb.astype(int) - none).sum() < np.abs(every.astype(int) - none).sum()
     with pytest.raises(ValueError):
         write_simulation(res, img_path, data, tmp_path / "x", ("side",), outlines_on="left")
+    # every picture with outlines on both (the owner's Save failed: the swipe line was drawn
+    # into the read-only outlined picture)
+    every_kind = ("side", "overlay", "swipe", "blink")
+    files = write_simulation(res, img_path, data, tmp_path / "all", every_kind, outlines_on="both")
+    assert any(f.name.endswith("_compare_swipe.png") for f in files)
     # a finer render is saved at the image's size
     big = simulate(m, plain(scale=2), data)
     files = write_simulation(big, img_path, data, tmp_path / "big", ("side",))

@@ -127,7 +127,8 @@ def draw_outlines(
                 ty = y + r + 2 if below else y - r - 16
                 tx = min(max(2.0, x - tw / 2), width - tw - 2)
                 d.text((tx, ty), name, font=f, fill=(*ink, 230))
-    return np.asarray(Image.alpha_composite(img, layer).convert("RGB"), np.uint8)
+    # a copy: np.asarray of a Pillow image is read-only (the swipe line is drawn into it after)
+    return np.array(Image.alpha_composite(img, layer).convert("RGB"), np.uint8)
 
 
 def _sheet(panels: list[tuple[str, U8]], title: str, facts: str, footer: list[str]) -> U8:
