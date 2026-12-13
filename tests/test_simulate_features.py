@@ -10,6 +10,13 @@ from derot.core.ephem.bodies import Planet
 from derot.core.simulate.features import catalogue, on_disc
 from derot.core.simulate.moment import MomentSpec, moment_measurement
 
+try:
+    from derot.core.ephem import kernels
+
+    kernels.load_planetary()
+except kernels.KernelMissing:  # CI runs without the JPL kernels
+    pytest.skip("kernels missing", allow_module_level=True)
+
 
 def _geo(planet: Planet, iso: str, system: str | None = None) -> tuple[object, dict[str, object]]:
     from derot.core.derotate.project import frame_geometry
