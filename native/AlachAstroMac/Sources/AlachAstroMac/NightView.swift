@@ -185,15 +185,20 @@ struct NightView: View {
     @State private var showInspector = false
     @AppStorage("overviewAdvanced") private var advanced = false
     @State private var savePreset = false
+    /// No night open: the drop zone has the open button and recent nights, so no left panel (owner).
+    @State private var columns: NavigationSplitViewVisibility = .detailOnly
+
+    private var empty: Bool { app.session.root == nil && store.folders.isEmpty }
 
     var body: some View {
         @Bindable var store = store
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             SessionSidebar().sidebarColumn()
+                .toolbar(removing: empty ? .sidebarToggle : nil)
         } detail: {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if app.session.root == nil && store.folders.isEmpty {
+                if empty {
                     dropZone
                 } else {
                     foundCard
@@ -256,6 +261,9 @@ struct NightView: View {
                 Button { showInspector.toggle() } label: { Label("Summary", systemImage: "sidebar.trailing") }
                     .hint("Summary", "Show or hide the panel on the right.")
             }
+        }
+        .onChange(of: empty, initial: true) { _, e in
+            withAnimation(e ? nil : .default) { columns = e ? .detailOnly : .all }
         }
         .task { await store.loadPresets() }
         .task(id: app.session.rev) {
