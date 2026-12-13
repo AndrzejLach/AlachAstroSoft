@@ -133,7 +133,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - `uv run derot kernels download` — DE440s + 1990–2040 moon kernels (~110 MB, outside the repo)
   - `uv run derot ephem saturn --time 2026-11-08T20:45:50 [--moons] [--site lat,lon] [-f csv]`
   - `uv run derot ephem --files <folder>` — geometry at each file's capture time
-  - disc at a moment (no image): service `POST /api/simulate/moment {planet, time, size, orientation axis|sky|camera, session}`;
+  - disc at a moment (no image): service `POST /api/simulate/moment {planet, time, size, zoom, orientation axis|sky|camera, session}`
+    (reply `features`: named belts/zones, GRS, Mars/Mercury landmarks, poles in picture px, core/simulate/features.py);
     snapshots `DEROT_SNAPSHOT_ORIENT=sky` (ephemeris), `DEROT_SNAPSHOT_SIM_MOMENT=jupiter,2026-01-18T20:47:00[,axis]` (simulation)
   - `uv run derot events jupiter [--from 2027-01-01|tonight] [--nights 30] [--kinds shadow,double-shadow,grs] [--site lat,lon] [--all] [-f csv|json]`
     — moon events + GRS transits by night ([hh:mm] hidden contact, (hh:mm) not observable; Saturn adds ring-occultation,

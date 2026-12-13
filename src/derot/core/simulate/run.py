@@ -120,6 +120,10 @@ def simulate(
     facts["warnings"] = warnings
     if sc > 1:
         sim, layers = sim_hi, layers_hi
+    from derot.core.simulate.features import on_disc
+
+    # named features in picture pixels (the Ephemeris disc labels them on request)
+    facts["features"] = on_disc(meas, geo, float(meas.time.utc.jd))
     return SimResult(sim, layers, outlines(meas, geo, opts), facts)
 
 

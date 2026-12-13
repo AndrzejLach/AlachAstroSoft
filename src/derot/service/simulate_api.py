@@ -31,12 +31,14 @@ from typing import Any
 from derot.core.ephem.bodies import Planet
 from derot.service.api import ApiError
 
-CACHE_VERSION = 3  # 2: lon0 outline, colour, scale; 3: reference maps follow the catalogue
+CACHE_VERSION = (
+    4  # 2: lon0 outline, colour, scale; 3: reference maps follow the catalogue; 4: features
+)
 CACHE_LIMIT_BYTES = 500 * 1024 * 1024
 # body keys that are not SimOptions
 _NOT_OPTIONS = {
     "image", "compare", "out_dir", "options", "paths", "folder", "source", "outlines_on",
-    "layers", "planet", "time", "size", "orientation", "session",
+    "layers", "planet", "time", "size", "zoom", "orientation", "session",
 }  # fmt: skip
 
 
@@ -219,8 +221,9 @@ def simulate_moment_api(body: dict[str, Any]) -> dict[str, Any]:
         planet = Planet.parse(str(body.get("planet") or ""))
         time_ = Time(str(body.get("time") or ""), scale="utc")
         size = int(body.get("size") or 600)
+        zoom = float(body.get("zoom") or 1.0)
     except (ValueError, TypeError) as exc:
-        raise ApiError(400, f"planet, time (ISO UTC), size: {exc}") from exc
+        raise ApiError(400, f"planet, time (ISO UTC), size, zoom: {exc}") from exc
     orientation = str(body.get("orientation") or "axis")
     session = Path(str(body["session"])) if body.get("session") else None
     if session is not None and not session.is_dir():
@@ -228,7 +231,7 @@ def simulate_moment_api(body: dict[str, Any]) -> dict[str, Any]:
     opts = _options(body)
     try:
         like = camera_measurement(planet, session) if orientation == "camera" and session else None
-        spec = MomentSpec(planet, time_, size, orientation, like)
+        spec = MomentSpec(planet, time_, size, orientation, like, zoom)
         meas = moment_measurement(spec)
         choice = moment_texture(meas, opts, session)
     except ValueError as exc:
@@ -241,6 +244,9 @@ def simulate_moment_api(body: dict[str, Any]) -> dict[str, Any]:
     if choice.path is not None:
         stem = choice.path.name.removesuffix(".tif")
         tex = [_stamp(f) for f in sorted(choice.path.parent.glob(stem + "*"))]
+        from derot.core.simulate.refmaps import CATALOGUE
+
+        tex.append(_stamp(CATALOGUE))
     blob = json.dumps(
         [CACHE_VERSION, __version__, "moment", meas.to_json(), tex, asdict(opts)],
         sort_keys=True,
@@ -292,6 +298,7 @@ def simulate_moment_api(body: dict[str, Any]) -> dict[str, Any]:
             "width": size,
             "height": size,
             "outlines": res.outlines,
+            "features": res.facts.get("features", []),
             "facts": res.facts,
             "warnings": res.facts.get("warnings", []),
             "measurement": meas.to_json(),

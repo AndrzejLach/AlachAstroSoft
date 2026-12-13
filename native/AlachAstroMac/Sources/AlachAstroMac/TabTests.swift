@@ -101,23 +101,39 @@ import AppKit
         check(abs(alt - 36.34) < 0.05 && e.moment?.moons.count == 4, "planner: facts at 22:00 UT (alt \(alt))")
         // E2: the disc at the moment, in each orientation, and the hand-over to Simulation
         e.orientation = "axis"
+        let zoomBefore = e.discZoom, namesBefore = e.discNames
+        e.discZoom = 1
         e.momentTask?.cancel()
         e.discKey = ""
         await e.loadDisc()
         let moons = Set(e.disc?.outlines.moons.map(\.name) ?? [])
-        check(e.disc?.width == 520 && e.discImage != nil && moons == ["Io", "Europa", "Ganymede", "Callisto"],
+        let names = Set(e.disc?.features?.map(\.name) ?? [])
+        check(names.isSuperset(of: ["NEB", "SEB", "EZ"]), "planner: disc names belts and zones (\(names.sorted()))")
+        check(e.disc?.width == 560 && e.discImage != nil && moons == ["Io", "Europa", "Ganymede", "Callisto"],
               "planner: disc at the moment (\(e.discError ?? "\(e.disc?.width ?? 0) px, \(moons.sorted())"))")
         // every planet has a public map: with none on this Mac the disc offers one to download
         if e.disc?.facts["texture"]?.string == nil {
             let offer = (e.disc?.refmaps ?? []).first { $0.available && !$0.installed }
             check(offer != nil, "planner: disc offers a reference map download (\(offer?.title ?? "none"))")
         }
+        // zoom: the planet's radius follows the zoom in the same picture size
+        func radius() -> Double {
+            if case .object(let o)? = e.disc?.measurement, case .number(let r)? = o["eq_radius_px"] { return r }
+            return 0
+        }
+        let r1 = radius()
+        e.stepDiscZoom(1)
+        await e.loadDisc()
+        check(e.discZoom == 1.4 && abs(radius() / max(r1, 1) - 1.4) < 0.01 && e.disc?.width == 560,
+              "planner: disc zoom 1.4x (radius \(Int(r1)) -> \(Int(radius())) px)")
+        e.discZoom = 1
         e.orientation = "sky"
         e.momentTask?.cancel()
         await e.loadDisc()
         var rot: Double?
         if case .object(let o)? = e.disc?.measurement, case .number(let r)? = o["rotation_deg"] { rot = r }
         check(e.disc?.orientation == "sky" && rot == 0, "planner: disc north up (rotation \(rot ?? -1))")
+        e.discZoom = zoomBefore; e.discNames = namesBefore  // the owner's settings (UserDefaults are shared)
         let sim = app.simulation
         let before = sim.path
         await sim.openMoment(e.simMoment)

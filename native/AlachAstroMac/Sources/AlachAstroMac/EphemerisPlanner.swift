@@ -157,6 +157,25 @@ extension EphemerisStore {
         }
     }
 
+    func stepDiscZoom(_ dir: Int) {
+        let z = Self.discZooms
+        let i = z.firstIndex { $0 >= discZoom - 1e-9 } ?? z.count - 1
+        let cur = abs(z[i] - discZoom) < 1e-9 ? i : (dir > 0 ? i - 1 : i)
+        discZoom = z[min(max(cur + dir, 0), z.count - 1)]
+    }
+
+    /// Pinch: to the nearest zoom step of the new size.
+    func zoomDisc(by m: CGFloat) {
+        let want = discZoom * Double(m)
+        discZoom = Self.discZooms.min { abs(log($0 / want)) < abs(log($1 / want)) } ?? 1
+    }
+
+    /// Tonight's night, the moment at the current time when that lies in it.
+    func goToNow() async {
+        if !(nightRange?.contains(Date()) ?? false) { await loadNight(force: true, tonight: true) }
+        if nightRange?.contains(Date()) ?? false { cursor = Date(); scheduleMoment() }
+    }
+
     func moveCursor(minutes: Double) {
         var t = cursor.addingTimeInterval(minutes * 60)
         if let r = nightRange { t = min(max(t, r.lowerBound), r.upperBound) }
@@ -182,14 +201,14 @@ extension EphemerisStore {
     func loadDisc() async {
         guard plan?.needsSite == false else { disc = nil; discImage = nil; return }
         let m = simMoment
-        let key = "\(m.planet)|\(m.time)|\(m.orientation)|\(sessionRoot() ?? "")"
+        let key = "\(m.planet)|\(m.time)|\(m.orientation)|\(discZoom)|\(sessionRoot() ?? "")"
         guard key != discKey else { return }
         discKey = key
         discBusy = true
         defer { if discKey == key { discBusy = false } }
         var body: [String: JSONValue] = [
             "planet": .string(m.planet), "time": .string(m.time), "orientation": .string(m.orientation),
-            "size": .number(520), "texture": .string("auto"), "rings": .string("auto"), "moons": .bool(true),
+            "size": .number(560), "zoom": .number(discZoom), "texture": .string("auto"), "rings": .string("auto"), "moons": .bool(true),
         ]
         if let r = sessionRoot() { body["session"] = .string(r) }
         do {
@@ -595,8 +614,9 @@ struct PlannerSidebar: View {
                 HStack {
                     Button { Task { await store.shiftNight(-1) } } label: { Image(systemName: "chevron.left") }
                         .hint("Previous night")
-                    Button("Tonight") { Task { await store.loadNight(force: true, tonight: true) } }
-                        .hint("The night that is now, or the coming one")
+                    Button("Tonight") { Task { await store.goToNow() } }
+                        .hint("The night that is now, or the coming one, with the moment at the current time when it is in that night (⌘T)")
+                        .keyboardShortcut("t", modifiers: .command)
                     Button { Task { await store.shiftNight(1) } } label: { Image(systemName: "chevron.right") }
                         .hint("Next night")
                 }
@@ -675,6 +695,13 @@ struct PlannerStage: View {
                                        description: Text(store.plannerError ?? store.plan?.note ?? "Pick a planet and a night."))
             }
         }
+        .background {  // ⌘← / ⌘→ move the moment (the toolbar buttons that did it are gone)
+            Group {
+                Button("Earlier") { store.moveCursor(minutes: -15) }.keyboardShortcut(.leftArrow, modifiers: .command)
+                Button("Later") { store.moveCursor(minutes: 15) }.keyboardShortcut(.rightArrow, modifiers: .command)
+            }
+            .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+        }
         .overlay(alignment: .top) {
             if let e = store.plannerError, store.plan?.needsSite == false {
                 ErrorBanner(text: e) { store.plannerError = nil }
@@ -694,6 +721,70 @@ struct PlannerStage: View {
 
 // MARK: - the disc at the moment (E2)
 
+/// Orientation, names and zoom of the disc, on the disc (they used to sit in the toolbar).
+struct DiscControls: View {
+    @Environment(EphemerisStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        VStack(alignment: .trailing, spacing: 8) {
+            Picker("Orientation", selection: $store.orientation) {
+                Text("Axis up").tag("axis")
+                Text("Sky").tag("sky")
+                Text("Camera").tag("camera")
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .hint("Disc orientation. Axis up: the planet's north up, as maps. Sky: north up, east left. Camera: as the open session's measured images")
+            HStack(spacing: 6) {
+                Toggle(isOn: $store.discNames) { Label("Names", systemImage: "textformat") }
+                    .toggleStyle(.button).buttonStyle(.glass).tint(nil)
+                    .hint("Names of belts and zones, the Great Red Spot, Mars' and Mercury's landmarks, the poles (⇧⌘N)")
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                GlassEffectContainer {
+                    HStack(spacing: 0) {
+                        ZoomButton(symbol: "minus.magnifyingglass", help: "Zoom out: the moons' orbits (⌘−)",
+                                   enabled: store.discZoom > EphemerisStore.discZooms.first!) { store.stepDiscZoom(-1) }
+                            .keyboardShortcut("-", modifiers: .command)
+                        Button { store.discZoom = 1 } label: {
+                            Text(store.discZoom == 1 ? "1×" : String(format: "%g×", store.discZoom))
+                                .font(.caption.monospacedDigit()).frame(minWidth: 34, minHeight: 30)
+                        }
+                        .hint("Default size (⌘0)")
+                        .keyboardShortcut("0", modifiers: .command)
+                        ZoomButton(symbol: "plus.magnifyingglass", help: "Zoom in on the planet (⌘+)",
+                                   enabled: store.discZoom < EphemerisStore.discZooms.last!) { store.stepDiscZoom(1) }
+                            .keyboardShortcut("=", modifiers: .command)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular, in: .capsule)
+                }
+            }
+        }
+        .controlSize(.small)
+    }
+}
+
+/// A feature name on the disc: a dot for points, plain text for regions and bands.
+struct FeatureLabel: View {
+    let feature: DiscFeature
+
+    var body: some View {
+        let point = feature.kind == "point"
+        HStack(spacing: 3) {
+            if point { Circle().fill(Theme.astroOnPlate).frame(width: 4, height: 4) }
+            Text(feature.name)
+                .font(feature.kind == "band" ? .caption2.weight(.medium) : .caption2)
+                .foregroundStyle(feature.kind == "region" ? Theme.skyInk.opacity(0.85) : Theme.astroOnPlate)
+        }
+        .shadow(color: .black, radius: 2)
+        .fixedSize()
+        // the dot sits on the feature, the name to its right
+        .offset(x: point ? textWidth / 2 - 2 : 0)
+    }
+
+    private var textWidth: CGFloat { CGFloat(feature.name.count) * 5.5 + 7 }
+}
+
 /// The simulated planet at the cursor: map, phase, rings, moons and their shadows (no image).
 struct MomentDisc: View {
     @Environment(EphemerisStore.self) private var store
@@ -709,6 +800,16 @@ struct MomentDisc: View {
                     let ox = (geo.size.width - side) / 2, oy = (geo.size.height - side) / 2
                     Image(nsImage: img).resizable().interpolation(.high)
                         .frame(width: side, height: side).position(x: geo.size.width / 2, y: geo.size.height / 2)
+                    if store.discNames {
+                        let r = CGFloat(discCentre(d).2) * k
+                        ForEach(d.features ?? [], id: \.self) { f in
+                            let x = ox + CGFloat(f.x + 0.5) * k, y = oy + CGFloat(f.y + 0.5) * k
+                            // bands stack up on a small disc: names only when there is room for them
+                            if (f.kind != "band" || r > 110), x > 4, x < geo.size.width - 4, y > 4, y < geo.size.height - 4 {
+                                FeatureLabel(feature: f).position(x: x, y: y)
+                            }
+                        }
+                    }
                     ForEach(d.outlines.moons, id: \.name) { m in
                         let x = ox + CGFloat(m.x + 0.5) * k, y = oy + CGFloat(m.y + 0.5) * k
                         // a moon behind the disc is not drawn, so it gets no name
@@ -727,6 +828,8 @@ struct MomentDisc: View {
         .overlay(alignment: .topLeading) {
             Text(caption).font(.caption).foregroundStyle(Theme.skyInk.opacity(0.8)).padding(10)
         }
+        .overlay(alignment: .topTrailing) { DiscControls().padding(10) }
+        .gesture(MagnifyGesture().onEnded { v in store.zoomDisc(by: v.magnification) })
         .overlay(alignment: .bottomTrailing) {
             Button("Open in Simulation", systemImage: "circle.lefthalf.filled") { openInSimulation() }
                 .buttonStyle(.glassProminent).alachTint()

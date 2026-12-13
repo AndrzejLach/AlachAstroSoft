@@ -126,6 +126,15 @@ struct SimMoment: Equatable {
     }
 }
 
+/// A named feature on the moment's disc: a point (Olympus Mons, GRS), a region, a band on the
+/// central meridian (NEB) or a pole.
+struct DiscFeature: Decodable, Hashable {
+    let name: String
+    let x: Double
+    let y: Double
+    let kind: String
+}
+
 struct SimMomentReply: Decodable {
     let cacheKey: String
     let planet: String
@@ -143,8 +152,10 @@ struct SimMomentReply: Decodable {
     let ringMap: Bool
     let refmaps: [SimRefMap]?
     let cached: Bool
+    let features: [DiscFeature]?   // named features on the visible face (picture px)
     enum CodingKeys: String, CodingKey {
         case planet, time, orientation, width, height, outlines, facts, warnings, measurement, maps, auto, refmaps, cached
+        case features
         case cacheKey = "cache_key", simPng = "sim_png", ringMap = "ring_map"
     }
 
