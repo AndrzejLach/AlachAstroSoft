@@ -1140,6 +1140,22 @@ extension TabTests {
             if let r = c.recordings.first {
                 print("recorded: \(r.path) frames \(r.frames) dropped \(r.dropped) seconds \(String(format: "%.2f", r.seconds)) \(String(format: "%.1f", r.mbPerSecond)) MB/s \(r.error ?? "ok")"); fflush(stdout)
             }
+        case .maps:   // DEROT_SNAPSHOT_GLOBE=<map.tif>: that map on the 3D globe in the Maps view
+            let d = app.derotate
+            if let tif = env["DEROT_SNAPSHOT_GLOBE"] {
+                d.mapTif = tif
+                await d.showGlobe()
+                if let cm = env["DEROT_SNAPSHOT_GLOBE_CM"].flatMap(Double.init) { d.globe.cm = cm }
+                if let z = env["DEROT_SNAPSHOT_GLOBE_ZOOM"].flatMap(Double.init) { d.globe.zoom(by: z) }
+            }
+        case .stack:   // DEROT_SNAPSHOT_APS=0 hides the AP grid; DEROT_SNAPSHOT_STACK_ZOOM=2 zooms on the centre
+            let st = app.stack
+            await SelfTest.waitFor(20) { st.image != nil }
+            if env["DEROT_SNAPSHOT_APS"] == "0" { st.showAPs = false }
+            if let z = env["DEROT_SNAPSHOT_STACK_ZOOM"].flatMap(Double.init), z > 0 {
+                let w = st.imageSize.width / z, h = st.imageSize.height / z
+                st.camera.show(CGRect(x: (st.imageSize.width - w) / 2, y: (st.imageSize.height - h) / 2, width: w, height: h))
+            }
         case .ephemeris:
             let e = app.ephemeris
             await e.loadDefaults()
