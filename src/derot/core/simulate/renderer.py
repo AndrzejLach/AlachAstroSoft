@@ -79,11 +79,41 @@ def _map_level_now(m: PlanetMap) -> Arr:
     return np.maximum(out, 1e-6)
 
 
+JUPITER_III_RATE = 870.536  # deg/day, IAU 2015
+
+
+def auto_drift(meas: Measurement, m: PlanetMap) -> float:
+    """Jupiter: degrees per day a map from another date is turned so the Great Red Spot stays
+    where the GRS setting puts it: the map system's rate against System II (clouds follow
+    System II; III gains 0.266 deg/day on it) plus the GRS's own drift in System II. The Hubble
+    map of 2025-12-11 drew the GRS ~30 deg off on 2026-03-09 without it. Other planets: 0."""
+    if meas.target is not Planet.JUPITER:
+        return 0.0
+    from derot.core.ephem.events import grs_from_config
+    from derot.core.ephem.rotation import JUPITER_II
+
+    rate = {s.name.upper(): s.rate_deg_per_day for s in default_systems(Planet.JUPITER)}
+    own = rate.get(m.system.upper()) if m.system else None
+    if own is None:  # System III = IAU (Archinal et al. 2018: W = 284.95 + 870.536 d)
+        own = JUPITER_III_RATE
+    if JUPITER_II.rate_deg_per_day is None:
+        return 0.0
+    grs = grs_from_config().drift_deg_per_month / (365.25 / 12)
+    return float(own - JUPITER_II.rate_deg_per_day + grs)
+
+
 def _lon_shift(meas: Measurement, opts: SimOptions, m: PlanetMap | None) -> float:
+    """Map longitude shift: the offset given, plus a drift since the map's mid time. With no
+    drift given and no offset set (by hand or fitted), Jupiter's automatic drift applies."""
     shift = float(opts.lon_offset_deg)
-    if m is not None and opts.drift_deg_per_day and m.log.get("mid_time"):
+    if m is None or not m.log.get("mid_time"):
+        return shift
+    drift = opts.drift_deg_per_day
+    if drift is None:
+        drift = auto_drift(meas, m) if opts.lon_offset_deg == 0 else 0.0
+    if drift:
         dt = (meas.time - Time(m.log["mid_time"], scale="utc")).to_value("day")
-        shift += float(opts.drift_deg_per_day) * float(dt)
+        shift += float(drift) * float(dt)
     return shift
 
 

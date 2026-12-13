@@ -824,3 +824,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   longitude: Settings value seeded from Sky & Telescope's published L2 + drift, "Set from a map" on the owner's own
   maps, never downloaded (no source states reuse terms). The satellite-kernel segment wrapper takes time arrays spanning
   several segments (event scans need it).
+- 2026-12-13: A Jupiter map from another date (Hubble OPAL, System III) is turned so the GRS stays where the GRS setting
+  puts it: (its system's rate − System II's + the GRS drift) × days since the map's mid time; an offset set by hand or
+  fitted replaces it. Without it the 2025-12-11 map drew the GRS ~30° off on 2026-03-09. Sharpening in Process fades
+  out inside the limb over 6 × PSF sigma + 0.6 × wavelet boost (was a fixed 0.95-0.99 R that left a second edge).

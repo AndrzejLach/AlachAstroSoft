@@ -185,7 +185,8 @@ def fit_lon_offset(
     )
     if resolve_colour(opts, tex, choice) == "image":
         tex = grey_map(tex)
-    base = replace(opts, scale=1, supersample=1, moons=False, drift_deg_per_day=None, colour="map")
+    # the offset found is absolute (no automatic drift under it): sent back, it replaces the drift
+    base = replace(opts, scale=1, supersample=1, moons=False, drift_deg_per_day=0.0, colour="map")
     first = simulate(m2, replace(base, lon_offset_deg=0.0), small, tex, rt, choice)
     blur = float(first.facts.get("blur_px", 0.0))
     base = replace(base, blur=blur, ld_k=float(first.facts["ld_k"]))

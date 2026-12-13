@@ -78,3 +78,47 @@ def test_zoom_scales_the_planet_in_the_same_picture() -> None:
     assert b.eq_radius_px == pytest.approx(a.eq_radius_px * 0.25) and b.image_size == (560, 560)
     with pytest.raises(ValueError):
         moment_measurement(MomentSpec(Planet.JUPITER, Time("2026-03-09T19:42:00"), 560, zoom=50))
+
+
+def test_a_jupiter_map_from_another_date_keeps_the_grs_where_the_setting_puts_it() -> None:
+    """System III gains 0.266 deg/day on System II, plus the GRS's own drift; a longitude offset
+    set by hand (or fitted) replaces the automatic drift; other planets get none."""
+    from types import SimpleNamespace
+
+    from derot.core.ephem.events import grs_from_config
+    from derot.core.simulate.options import SimOptions
+    from derot.core.simulate.renderer import _lon_shift, auto_drift
+
+    grs = grs_from_config().drift_deg_per_month / (365.25 / 12)
+    m3 = SimpleNamespace(system="III", log={"mid_time": "2025-12-11T11:19:33"})
+    m2 = SimpleNamespace(system="II", log={"mid_time": "2025-12-11T11:19:33"})
+    when = SimpleNamespace(target=Planet.JUPITER, time=Time("2026-03-09T11:19:33", scale="utc"))
+    assert auto_drift(when, m3) == pytest.approx(0.266 + grs)  # type: ignore[arg-type]
+    assert auto_drift(when, m2) == pytest.approx(grs)  # type: ignore[arg-type]
+    days = 88.0
+    assert _lon_shift(when, SimOptions(), m3) == pytest.approx((0.266 + grs) * days)  # type: ignore[arg-type]
+    assert _lon_shift(when, SimOptions(lon_offset_deg=12.0), m3) == 12.0  # type: ignore[arg-type]
+    assert _lon_shift(when, SimOptions(drift_deg_per_day=0.0), m3) == 0.0  # type: ignore[arg-type]
+    sat = SimpleNamespace(target=Planet.SATURN, time=when.time)
+    assert auto_drift(sat, m3) == 0.0  # type: ignore[arg-type]
+
+
+def test_the_grs_on_the_hubble_map_lands_on_its_label() -> None:
+    """2026-03-09: the Hubble map of 2025-12-11 drew the GRS ~120 px (30 deg) off its label."""
+    import cv2
+
+    from derot.core.simulate.moment import simulate_moment
+
+    meas, choice, res = simulate_moment(
+        MomentSpec(Planet.JUPITER, Time("2026-03-09T19:42:00"), 600)
+    )
+    if choice.path is None or "opal-jupiter" not in choice.path.name:
+        pytest.skip("Hubble Jupiter map not installed")
+    im = res.image.astype(np.float32)
+    red = cv2.GaussianBlur((im[..., 0] - im[..., 2]) / (im.sum(axis=2) + 1e-3), (0, 0), 6)
+    yy, xx = np.mgrid[0:600, 0:600]
+    cx, cy, r = meas.center_x, meas.center_y, meas.eq_radius_px
+    band = (np.hypot(xx - cx, yy - cy) < 0.85 * r) & (yy > cy + 0.2 * r) & (yy < cy + 0.55 * r)
+    y, x = np.unravel_index(np.argmax(np.where(band, red, -9)), red.shape)
+    label = next(f for f in res.facts["features"] if f["name"] == "GRS")
+    assert abs(x - label["x"]) < 15 and abs(y - label["y"]) < 15

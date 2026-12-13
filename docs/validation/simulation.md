@@ -140,3 +140,17 @@ offer.
 
 USGS maps (Mars Viking MDIM, TES albedo; MESSENGER MDIS) remain the calibrated choice. They could
 not be read from here (HTTP 403) and can replace the stylised entries once pinned.
+
+## Jupiter reference maps follow the GRS (2026-12-13)
+
+Owner's report: on 2026-03-09 the planner disc drew the GRS about 30° from its label. The Hubble OPAL map
+(2025-12-11) is in System III; Jupiter's clouds follow System II, which System III gains 0.266°/day on,
+and the GRS drifts in System II on top (1.75°/month in the GRS setting). A map from another date is now
+turned by (rate of its system − System II + GRS drift) × days since its mid time (`renderer.auto_drift`).
+A longitude offset set by hand or fitted ("best map longitude offset", now searched with no drift
+under it) replaces the automatic drift; other planets get none.
+
+| Date | GRS on the disc vs its label (600 px, R 252 px) |
+|---|---|
+| 2026-01-03 | 30 px → 7 px (the earlier check measured +6.5°, predicted +6.2° from System II alone) |
+| 2026-03-09 | 121 px → 6 px |
