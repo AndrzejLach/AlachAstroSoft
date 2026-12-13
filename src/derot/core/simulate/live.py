@@ -153,4 +153,80 @@ def live_globe(
     }
 
 
-__all__ = ["body_to_picture", "live_globe", "spin_deg_per_day"]
+TRACK_HOURS = 12.0
+TRACK_STEP_S = 900  # 15 min: Io moves ~0.2 R; linear steps are within ~0.001 R of its orbit
+# (planet, unix second) -> per moon: east, north, hidden, shadow east, shadow north (arcsec)
+_TRACK: dict[tuple[str, int], list[tuple[float, float, bool, float | None, float | None]]] = {}
+
+
+def _track_at(
+    planet: Planet, ts: int
+) -> list[tuple[float, float, bool, float | None, float | None]]:
+    from astropy.time import Time
+
+    from derot.core.ephem.moons import moon_positions
+
+    hit = _TRACK.get((planet.value, ts))
+    if hit is not None:
+        return hit
+    _g, pos = moon_positions(planet, Time(ts, format="unix", scale="utc"))
+    out = [
+        (
+            mp.offset.east_arcsec,
+            mp.offset.north_arcsec,
+            bool(mp.occulted or mp.eclipsed),
+            mp.shadow.east_arcsec if mp.shadow is not None else None,
+            mp.shadow.north_arcsec if mp.shadow is not None else None,
+        )
+        for mp in pos
+    ]
+    if len(_TRACK) > 20000:
+        _TRACK.clear()
+    _TRACK[(planet.value, ts)] = out
+    return out
+
+
+def moon_track(meas: Measurement) -> dict[str, Any] | None:
+    """The moons and their shadows in the picture's pixels every 15 min, 12 h either side of
+    the picture's moment, so the app can move them while the time is dragged. Kept per time slot
+    (a night's drags reuse them). The picture's frame (centre, scale, turn) stays fixed."""
+    from derot.core.ephem.bodies import MOONS
+    from derot.core.ephem.moons import moon_positions
+
+    moons = MOONS.get(meas.target, [])
+    if not moons:
+        return None
+    g, _pos = moon_positions(meas.target, meas.time)
+    px = meas.eq_radius_px / g.eq_radius_arcsec
+    km_per_arcsec = g.distance_au * 1.495978707e8 * math.radians(1 / 3600)
+    t = float(meas.time.utc.unix)
+    start = int(math.floor((t - TRACK_HOURS * 3600) / TRACK_STEP_S) * TRACK_STEP_S)
+    n = int(2 * TRACK_HOURS * 3600 / TRACK_STEP_S) + 2
+    steps = [_track_at(meas.target, start + i * TRACK_STEP_S) for i in range(n)]
+    out = []
+    for j, m in enumerate(moons):
+        xs: list[float] = []
+        ys: list[float] = []
+        hid: list[bool] = []
+        sxs: list[float | None] = []
+        sys_: list[float | None] = []
+        for st in steps:
+            e, nn, h, se, sn = st[j]
+            x, y = meas.sky_to_image(e, nn, px)
+            xs.append(round(float(x), 2))
+            ys.append(round(float(y), 2))
+            hid.append(h)
+            if se is not None and sn is not None:
+                sx, sy = meas.sky_to_image(se, sn, px)
+                sxs.append(round(float(sx), 2))
+                sys_.append(round(float(sy), 2))
+            else:
+                sxs.append(None)
+                sys_.append(None)
+        r_px = m.radius_km / km_per_arcsec * px
+        out.append({"name": m.name, "r_px": float(r_px), "x": xs, "y": ys, "hidden": hid,
+                    "shadow_x": sxs, "shadow_y": sys_})  # fmt: skip
+    return {"start_unix": start, "step_s": TRACK_STEP_S, "moons": out}
+
+
+__all__ = ["body_to_picture", "live_globe", "moon_track", "spin_deg_per_day"]

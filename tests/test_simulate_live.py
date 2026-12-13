@@ -75,3 +75,28 @@ def test_spin_predicts_a_later_moment(hours: float) -> None:
     later = replace(meas, time=meas.time + TimeDelta(hours * 3600, format="sec"))
     # same disc centre and scale: P and De hardly change in a few hours
     assert np.allclose(m0 @ rz, body_to_picture(later, "III"), atol=2e-4)
+
+
+def test_moon_track_follows_the_moons_and_their_shadows() -> None:
+    """Interpolated between its 15-min steps, the track lands where the renderer puts each moon
+    (and Europa's shadow on 2026-01-18, the validated transit) at another moment."""
+    from derot.core.simulate.live import moon_track
+    from derot.core.simulate.moons import _moons
+
+    t0 = Time("2026-01-18T20:00:00", scale="utc")
+    meas = moment_measurement(MomentSpec(Planet.JUPITER, t0, 600, "sky"))
+    tr = moon_track(meas)
+    assert tr is not None
+    later = replace(meas, time=Time("2026-01-18T20:47:00", scale="utc"))
+    fg = frame_geometry(later, default_systems(Planet.JUPITER)[1])
+    truth = {m.name: m for m in _moons(later, fg)}
+    i = (later.time.unix - tr["start_unix"]) / tr["step_s"]
+    k, f = int(i), i - int(i)
+    for m in tr["moons"]:
+        x = m["x"][k] * (1 - f) + m["x"][k + 1] * f
+        y = m["y"][k] * (1 - f) + m["y"][k + 1] * f
+        assert abs(x - truth[m["name"]].x) < 0.3 and abs(y - truth[m["name"]].y) < 0.3, m["name"]
+    eu = next(m for m in tr["moons"] if m["name"] == "Europa")
+    sh = truth["Europa"].shadow_xy
+    assert sh is not None and eu["shadow_x"][k] is not None
+    assert abs(eu["shadow_x"][k] * (1 - f) + eu["shadow_x"][k + 1] * f - sh[0]) < 0.5

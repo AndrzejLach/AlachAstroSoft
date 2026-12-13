@@ -172,3 +172,10 @@ While the disc's zoom or moment differs from the shown picture's, the app draws 
 
 Python: the matrix places body points within 1e-6 px of the derotation projection (4 planets and
 orientations); the spin predicts the matrix 3 h later within 2e-4.
+
+Moons (2026-12-13, owner: "moons are still cropped", "moons and shadows also while the globe turns"):
+the reply's `moon_track` gives every moon and its shadow in picture pixels every 15 min, 12 h either side
+(kept per time slot, so a night's drags reuse it). The app draws moons outside the square picture
+always, and every moon and shadow while the live globe stands in. Europa and its shadow on
+2026-01-18 20:47 within 0.3 / 0.5 px of the renderer; self-test: track 40 min on vs the new picture's
+moons, worst 0.26 px.

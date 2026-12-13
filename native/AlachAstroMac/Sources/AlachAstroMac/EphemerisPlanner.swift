@@ -835,6 +835,56 @@ struct FeatureLabel: View {
     private var textWidth: CGFloat { CGFloat(feature.name.count) * 5.5 + 7 }
 }
 
+/// Moons (and, while the live globe stands in, their shadows) from the moment's track, with names.
+/// Outside the square picture the moons would be cut off, so they are drawn here; inside it the
+/// picture has them, except while the time is dragged.
+private struct MoonMarks: View {
+    let moons: [MoonTrack.At]
+    let live: Bool
+    let disc: (Double, Double, Double)   // centre x, y, equatorial radius (picture px)
+    let picture: CGSize
+    let origin: CGPoint
+    let k: CGFloat
+    let view: CGSize
+
+    private func point(_ x: Double, _ y: Double) -> CGPoint {
+        CGPoint(x: origin.x + CGFloat(x + 0.5) * k, y: origin.y + CGFloat(y + 0.5) * k)
+    }
+    private func size(_ m: MoonTrack.At) -> CGFloat { max(2 * CGFloat(m.r) * k, 3) }
+    private func shadowOnDisc(_ m: MoonTrack.At) -> CGPoint? {
+        guard live, let s = m.shadow, hypot(Double(s.x) - disc.0, Double(s.y) - disc.1) < disc.2 * 0.98 else { return nil }
+        return point(Double(s.x), Double(s.y))
+    }
+    private func dotShown(_ m: MoonTrack.At) -> Bool {
+        let outside = m.x < 0 || m.y < 0 || m.x >= Double(picture.width) || m.y >= Double(picture.height)
+        return !m.hidden && (live || outside)
+    }
+    private func labelShown(_ p: CGPoint) -> Bool {
+        p.x > 8 && p.x < view.width - 8 && p.y > 8 && p.y < view.height - 8
+    }
+
+    var body: some View {
+        ForEach(moons, id: \.name) { m in
+            if let s = shadowOnDisc(m) {
+                Circle().fill(.black).frame(width: size(m), height: size(m)).position(s)
+            }
+        }
+        ForEach(moons, id: \.name) { m in
+            if dotShown(m) {
+                Circle().fill(Color(white: 0.82)).frame(width: size(m), height: size(m)).position(point(m.x, m.y))
+            }
+        }
+        ForEach(moons, id: \.name) { m in
+            let p = point(m.x, m.y)
+            // a moon behind the disc or in the planet's shadow is not drawn, so it gets no name
+            if !m.hidden && labelShown(p) {
+                Text(m.name).font(.caption2).foregroundStyle(Theme.skyInk).shadow(color: .black, radius: 2)
+                    .position(x: p.x, y: p.y - size(m) / 2 - 9)
+            }
+        }
+    }
+}
+
 /// The simulated planet at the cursor: map, phase, rings, moons and their shadows (no image).
 struct MomentDisc: View {
     @Environment(EphemerisStore.self) private var store
@@ -870,15 +920,11 @@ struct MomentDisc: View {
                             }
                         }
                     }
-                    ForEach(live ? [] : d.outlines.moons, id: \.name) { m in
-                        let x = ox + CGFloat(m.x + 0.5) * k, y = oy + CGFloat(m.y + 0.5) * k
-                        // a moon behind the disc is not drawn, so it gets no name
-                        let hidden = m.front == false && hypot(m.x - discCentre(d).0, m.y - discCentre(d).1) < discCentre(d).2
-                        if !hidden, x > 8, x < geo.size.width - 8, y > 8, y < geo.size.height - 8 {
-                            Text(m.name).font(.caption2).foregroundStyle(Theme.skyInk).shadow(color: .black, radius: 2)
-                                .position(x: x, y: y - max(CGFloat(m.r) * k, 3) - 9)
-                        }
-                    }
+                    // moons from the track: outside the square picture they would be cut off, and
+                    // while the globe stands in (time dragged) they and their shadows move with it
+                    MoonMarks(moons: d.moonTrack?.at(store.cursor) ?? [], live: live, disc: discCentre(d),
+                              picture: CGSize(width: d.width, height: d.height), origin: CGPoint(x: ox, y: oy), k: k,
+                              view: geo.size)
                 }
             } else if let e = store.discError {
                 Text(e).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()

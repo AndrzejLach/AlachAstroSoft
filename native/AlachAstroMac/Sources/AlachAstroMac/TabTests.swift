@@ -126,6 +126,12 @@ import AppKit
         let turned = e.liveGlobe.snapshot(size: d.width)
         e.momentTask?.cancel()
         await e.loadDisc()
+        // the moons move with the time too: the first picture's track, 40 min on, against the new picture
+        if let tr = d.moonTrack, let now = e.disc?.outlines.moons {
+            let moved = tr.at(t0.addingTimeInterval(40 * 60))
+            let worst = now.compactMap { m in moved.first { $0.name == m.name }.map { hypot($0.x - m.x, $0.y - m.y) } }.max() ?? 99
+            check(moved.count == now.count && worst < 1, "planner: moon track 40 min on matches the picture's moons (worst \(String(format: "%.2f", worst)) px)")
+        }
         let later = grey(e.discImage)
         let c1 = corr(grey(turned), later), cStill = corr(still, later)
         check(c1 > 0.8 && c1 > cStill + 0.03 && !e.liveShown,
@@ -1252,9 +1258,17 @@ extension TabTests {
                 await e.loadNight(force: true)
                 if let o = env["DEROT_SNAPSHOT_ORIENT"] { e.orientation = o }   // axis | sky | camera
                 if let t = env["DEROT_SNAPSHOT_MOMENT"] { e.cursor = TabTests.utc(t) }
+                // note: the disc zoom is a shared UserDefaults setting (the owner's app reads it too)
+                if let z = env["DEROT_SNAPSHOT_DISC_ZOOM"].flatMap(Double.init) { e.discZoom = z }
+                e.discZoomTask?.cancel()
                 e.momentTask?.cancel()
                 await e.loadMoment()
                 await e.loadDisc()
+                // the live globe as while dragging: the moment moved, the picture not yet redrawn
+                if let mins = env["DEROT_SNAPSHOT_LIVE_MIN"].flatMap(Double.init) {
+                    e.cursor = e.cursor.addingTimeInterval(mins * 60)
+                    e.momentTask?.cancel()
+                }
             } else {
             e.planet = "saturn"; e.step = "10m"
             e.start = TabTests.utc("2026-11-08T20:30:00"); e.end = TabTests.utc("2026-11-08T22:30:00")

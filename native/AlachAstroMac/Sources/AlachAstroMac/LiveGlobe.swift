@@ -50,6 +50,44 @@ struct LiveGlobe: Decodable, Sendable {
     }
 }
 
+/// The moons and their shadows in the picture's pixels at 15-min steps (core/simulate/live.py).
+struct MoonTrack: Decodable, Sendable {
+    struct Moon: Decodable, Sendable {
+        let name: String; let rPx: Double
+        let x: [Double]; let y: [Double]; let hidden: [Bool]
+        let shadowX: [Double?]; let shadowY: [Double?]
+        enum CodingKeys: String, CodingKey {
+            case name, x, y, hidden, rPx = "r_px", shadowX = "shadow_x", shadowY = "shadow_y"
+        }
+    }
+    struct At: Hashable {
+        let name: String; let x: Double; let y: Double; let r: Double; let hidden: Bool
+        let shadow: CGPoint?
+    }
+    let startUnix: Double
+    let stepS: Double
+    let moons: [Moon]
+    enum CodingKeys: String, CodingKey { case moons, startUnix = "start_unix", stepS = "step_s" }
+
+    /// Every moon at a moment (linear between steps), or none outside the track.
+    func at(_ date: Date) -> [At] {
+        let i = (date.timeIntervalSince1970 - startUnix) / max(stepS, 1)
+        let k = Int(i.rounded(.down)), f = i - Double(k)
+        return moons.compactMap { m in
+            guard k >= 0, k + 1 < m.x.count, k + 1 < m.y.count, k + 1 < m.hidden.count else { return nil }
+            let near = f < 0.5 ? k : k + 1
+            var sh: CGPoint?
+            if let a = m.shadowX[k], let b = m.shadowY[k], let c = m.shadowX[k + 1], let d = m.shadowY[k + 1] {
+                sh = CGPoint(x: a + (c - a) * f, y: b + (d - b) * f)
+            } else if let a = m.shadowX[near], let b = m.shadowY[near] {
+                sh = CGPoint(x: a, y: b)   // the shadow comes or goes within this step
+            }
+            return At(name: m.name, x: m.x[k] + (m.x[k + 1] - m.x[k]) * f, y: m.y[k] + (m.y[k + 1] - m.y[k]) * f,
+                      r: m.rPx, hidden: m.hidden[near], shadow: sh)
+        }
+    }
+}
+
 struct LiveRings: Decodable, Sendable {
     let texture: String; let rMin: Double; let rMax: Double; let kind: String
     enum CodingKeys: String, CodingKey { case texture, kind, rMin = "r_min", rMax = "r_max" }

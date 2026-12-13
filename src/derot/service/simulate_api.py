@@ -273,8 +273,8 @@ def simulate_moment_api(body: dict[str, Any]) -> dict[str, Any]:
                 now = time.time()
                 for f in (meta_path, Path(out["sim_png"])):
                     os.utime(f, (now, now))
-                globe = _live_globe(meas, choice.path, opts, folder, tex)
-                return {**out, **_json_safe(extra), "globe": globe, "cached": True}
+                live = _live(meas, choice.path, opts, folder, tex)
+                return {**out, **_json_safe(extra), **live, "cached": True}
         except (OSError, ValueError, KeyError):
             pass
     try:
@@ -308,19 +308,25 @@ def simulate_moment_api(body: dict[str, Any]) -> dict[str, Any]:
     )
     _write_atomic(meta_path, json.dumps(out).encode())
     _prune(folder, key)
-    globe = _live_globe(meas, choice.path, opts, folder, tex)
-    return {**out, **_json_safe(extra), "globe": globe, "cached": False}
+    live = _live(meas, choice.path, opts, folder, tex)
+    return {**out, **_json_safe(extra), **live, "cached": False}
 
 
-def _live_globe(meas: Any, tif: Path | None, opts: Any, folder: Path, tex: list[Any]) -> Any:
-    """The app's live 3D stand-in for the picture (zoom, time drags); None when it can't be made."""
-    from derot.core.simulate.live import live_globe
+def _live(meas: Any, tif: Path | None, opts: Any, folder: Path, tex: list[Any]) -> dict[str, Any]:
+    """The app's live stand-in for the picture while zooming or dragging the time: the 3D globe
+    (None without a map) and the moons' track (None for a planet without moons)."""
+    from derot.core.simulate.live import live_globe, moon_track
 
     key = "h" + hashlib.sha256(json.dumps(tex, default=str).encode()).hexdigest()[:23]
     try:
-        return live_globe(meas, tif, opts, folder, key)
+        globe = live_globe(meas, tif, opts, folder, key)
     except (ValueError, OSError, KeyError):
-        return None
+        globe = None
+    try:
+        track = moon_track(meas)
+    except (ValueError, KeyError):
+        track = None
+    return {"globe": globe, "moon_track": track}
 
 
 def sources(q: dict[str, str]) -> dict[str, Any]:
