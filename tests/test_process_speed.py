@@ -88,3 +88,21 @@ def test_derotation_outputs_share_the_sessions_size() -> None:
     assert one_size(DerotateOptions(), images).size == (480, 480)  # type: ignore[arg-type]
     kept = one_size(DerotateOptions(view="captured"), images)  # type: ignore[arg-type]
     assert kept.size is None
+
+
+def test_rolling_batches_stay_within_a_night() -> None:
+    from types import SimpleNamespace
+
+    from astropy.time import Time
+
+    from derot.core.derotate.session import rolling_batches
+
+    def mi(iso: str) -> object:
+        return SimpleNamespace(selected=True, meas=SimpleNamespace(time=Time(iso)))
+
+    night1 = [mi(f"2026-01-06T20:{m:02d}:00") for m in (0, 2, 4)]
+    lone = [mi("2026-01-20T20:00:00")]
+    night2 = [mi(f"2026-02-01T19:{m:02d}:00") for m in (0, 2)]
+    batches = rolling_batches(night1 + lone + night2, 2)  # type: ignore[arg-type]
+    assert [len(b) for b in batches] == [2, 2, 2]
+    assert all(b[-1].meas.time.jd - b[0].meas.time.jd < 0.01 for b in batches)  # type: ignore[attr-defined]
