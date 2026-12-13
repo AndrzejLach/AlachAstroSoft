@@ -96,7 +96,10 @@ final class SessionStore {
         }
     }
 
+    /// Self-tests, snapshots and benchmarks share the user's preferences (cfprefsd), so they never
+    /// add their scratch folders to Recent.
     private func remember(_ path: String) {
+        guard !AppModel.automated else { return }
         recent.removeAll { $0 == path }
         recent.insert(path, at: 0)
         recent = Array(recent.prefix(8))

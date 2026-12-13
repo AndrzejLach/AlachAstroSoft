@@ -3,7 +3,7 @@ import ScreenCaptureKit
 
 /// Dev aid for docs screenshots:
 ///   DEROT_SNAPSHOT=out.png [DEROT_SNAPSHOT_SIZE=1320x820] [DEROT_SNAPSHOT_DARK=1|0] [DEROT_SNAPSHOT_DELAY=8]
-///   [DEROT_SNAPSHOT_TAB=night|measure|derotate|process|simulation|ephemeris] [DEROT_SNAPSHOT_SIM_OUTLINES=1] [DEROT_SNAPSHOT_SIM_MODE=side|blink|swipe|overlay] [DEROT_SNAPSHOT_SIM_BLEND=0-1] [DEROT_SNAPSHOT_SIM_ON=image|simulation|both] [DEROT_SNAPSHOT_SIM_ZOOM=3] [DEROT_SNAPSHOT_ROW=n] (select frame n) [DEROT_SNAPSHOT_EDIT=1] (nudge the outline: unsaved state)
+///   [DEROT_SNAPSHOT_SESSION=<folder>] [DEROT_SNAPSHOT_TAB=night|measure|derotate|process|simulation|ephemeris] [DEROT_SNAPSHOT_SIM_OUTLINES=1] [DEROT_SNAPSHOT_SIM_MODE=side|blink|swipe|overlay] [DEROT_SNAPSHOT_SIM_BLEND=0-1] [DEROT_SNAPSHOT_SIM_ON=image|simulation|both] [DEROT_SNAPSHOT_SIM_ZOOM=3] [DEROT_SNAPSHOT_ROW=n] (select frame n) [DEROT_SNAPSHOT_EDIT=1] (nudge the outline: unsaved state)
 ///   ephemeris: [DEROT_SNAPSHOT_EPHEM=planner|table] [DEROT_SNAPSHOT_PLANET=jupiter] [DEROT_SNAPSHOT_SITE=lat,lon] [DEROT_SNAPSHOT_NIGHT=2027-01-18] [DEROT_SNAPSHOT_MOMENT=2027-01-18T22:00:00] [DEROT_SNAPSHOT_ORIENT=axis|sky|camera]
 ///   simulation of a moment (no image): DEROT_SNAPSHOT_SIM_MOMENT=jupiter,2026-01-18T20:47:00[,axis|sky|camera]
 ///   [DEROT_SNAPSHOT_JOB=1] (start Auto-measure all: progress HUD; writes sidecars)
@@ -32,6 +32,9 @@ import ScreenCaptureKit
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 app.openSettings(env["DEROT_SNAPSHOT_SETTINGS_TAB"] ?? "setups")
             }
+        }
+        if let f = env["DEROT_SNAPSHOT_SESSION"] {   // open a night as the session (⌘O), e.g. for the Session view
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Task { await app.session.open(f) } }
         }
         if let t = env["DEROT_SNAPSHOT_TAB"], let tab = AppTab.allCases.first(where: { $0.key == t }) {
             app.select(tab)
