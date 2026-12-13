@@ -53,7 +53,9 @@ final class EphemerisStore {
     var plannerSite = "default"
     var plan: NightPlanDTO?
     var moment: MomentDTO?
-    var cursor = Date()
+    var cursor = Date() {
+        didSet { if let t = discAt { liveGlobe.show(offsetDays: cursor.timeIntervalSince(t) / 86400) } }
+    }
     var plannerBusy = false
     var plannerError: String?
     var loadedNightKey = ""
@@ -85,6 +87,16 @@ final class EphemerisStore {
     }
     static let discZooms: [Double] = [0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 2.8, 4]
     var discImage: NSImage?
+    /// The moment the shown picture is of (the live globe turns from it).
+    var discAt: Date?
+    /// Drawn by the app while the picture is behind the zoom or the moment (LiveGlobe.swift).
+    @ObservationIgnored let liveGlobe = LiveGlobeModel()
+    /// The live globe stands in for the picture: same planet and orientation, other zoom or moment.
+    var liveShown: Bool {
+        guard liveGlobe.ready, let d = disc, d.globe != nil, d.planet == planet, d.orientation == orientation,
+              let t = discAt else { return false }
+        return abs(discPictureZoom - discZoom) > 1e-9 || abs(cursor.timeIntervalSince(t)) > 0.5
+    }
     var discError: String?
     var discBusy = false
     @ObservationIgnored var discKey = ""

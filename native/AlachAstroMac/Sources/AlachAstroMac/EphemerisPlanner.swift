@@ -206,6 +206,7 @@ extension EphemerisStore {
         guard plan?.needsSite == false else { disc = nil; discImage = nil; return }
         let m = simMoment
         let zoom = discZoom
+        let at = cursor
         let key = "\(m.planet)|\(m.time)|\(m.orientation)|\(zoom)|\(sessionRoot() ?? "")"
         guard key != discKey else { return }
         discKey = key
@@ -221,6 +222,9 @@ extension EphemerisStore {
         do {
             let r: SimMomentReply = try await service.postJSON("api/simulate/moment", body, snake: false)
             guard discKey == key else { return }
+            liveGlobe.load(r.globe)
+            discAt = at
+            liveGlobe.show(offsetDays: cursor.timeIntervalSince(at) / 86400)
             disc = r
             discImage = NSImage(contentsOfFile: r.simPng)
             discPictureZoom = zoom
@@ -228,6 +232,7 @@ extension EphemerisStore {
         } catch {
             guard discKey == key else { return }
             discKey = ""   // try again next time
+            liveGlobe.load(nil)
             disc = nil
             discImage = nil
             discError = error.localizedDescription
@@ -846,9 +851,16 @@ struct MomentDisc: View {
                     let side = min(geo.size.width, geo.size.height) * CGFloat(store.discZoom / min(pz, 1))
                     let k = side / CGFloat(max(d.width, 1))
                     let ox = (geo.size.width - side) / 2, oy = (geo.size.height - side) / 2
-                    Image(nsImage: img).resizable().interpolation(.high)
-                        .frame(width: side, height: side).position(x: geo.size.width / 2, y: geo.size.height / 2)
-                    if store.discNames {
+                    let live = store.liveShown
+                    if live, let g = d.globe {
+                        // zooming or moving the moment: the app's globe until the picture comes
+                        LiveGlobeView(model: store.liveGlobe, size: geo.size, origin: CGPoint(x: ox, y: oy), k: k)
+                            .scaleEffect(x: g.mirrored ? -1 : 1, y: 1)
+                    } else {
+                        Image(nsImage: img).resizable().interpolation(.high)
+                            .frame(width: side, height: side).position(x: geo.size.width / 2, y: geo.size.height / 2)
+                    }
+                    if store.discNames && !live {
                         let r = CGFloat(discCentre(d).2) * k
                         ForEach(d.features ?? [], id: \.self) { f in
                             let x = ox + CGFloat(f.x + 0.5) * k, y = oy + CGFloat(f.y + 0.5) * k
@@ -858,7 +870,7 @@ struct MomentDisc: View {
                             }
                         }
                     }
-                    ForEach(d.outlines.moons, id: \.name) { m in
+                    ForEach(live ? [] : d.outlines.moons, id: \.name) { m in
                         let x = ox + CGFloat(m.x + 0.5) * k, y = oy + CGFloat(m.y + 0.5) * k
                         // a moon behind the disc is not drawn, so it gets no name
                         let hidden = m.front == false && hypot(m.x - discCentre(d).0, m.y - discCentre(d).1) < discCentre(d).2

@@ -31,9 +31,9 @@ from typing import Any
 from derot.core.ephem.bodies import Planet
 from derot.service.api import ApiError
 
-CACHE_VERSION = (
-    4  # 2: lon0 outline, colour, scale; 3: reference maps follow the catalogue; 4: features
-)
+# 2: lon0 outline, colour, scale; 3: reference maps follow the catalogue; 4: features;
+# 5: Jupiter maps from another date drift with the GRS
+CACHE_VERSION = 5
 CACHE_LIMIT_BYTES = 500 * 1024 * 1024
 # body keys that are not SimOptions
 _NOT_OPTIONS = {
@@ -273,7 +273,8 @@ def simulate_moment_api(body: dict[str, Any]) -> dict[str, Any]:
                 now = time.time()
                 for f in (meta_path, Path(out["sim_png"])):
                     os.utime(f, (now, now))
-                return {**out, **_json_safe(extra), "cached": True}
+                globe = _live_globe(meas, choice.path, opts, folder, tex)
+                return {**out, **_json_safe(extra), "globe": globe, "cached": True}
         except (OSError, ValueError, KeyError):
             pass
     try:
@@ -307,7 +308,19 @@ def simulate_moment_api(body: dict[str, Any]) -> dict[str, Any]:
     )
     _write_atomic(meta_path, json.dumps(out).encode())
     _prune(folder, key)
-    return {**out, **_json_safe(extra), "cached": False}
+    globe = _live_globe(meas, choice.path, opts, folder, tex)
+    return {**out, **_json_safe(extra), "globe": globe, "cached": False}
+
+
+def _live_globe(meas: Any, tif: Path | None, opts: Any, folder: Path, tex: list[Any]) -> Any:
+    """The app's live 3D stand-in for the picture (zoom, time drags); None when it can't be made."""
+    from derot.core.simulate.live import live_globe
+
+    key = "h" + hashlib.sha256(json.dumps(tex, default=str).encode()).hexdigest()[:23]
+    try:
+        return live_globe(meas, tif, opts, folder, key)
+    except (ValueError, OSError, KeyError):
+        return None
 
 
 def sources(q: dict[str, str]) -> dict[str, Any]:

@@ -153,9 +153,10 @@ struct SimMomentReply: Decodable {
     let refmaps: [SimRefMap]?
     let cached: Bool
     let features: [DiscFeature]?   // named features on the visible face (picture px)
+    let globe: LiveGlobe?          // the app's live stand-in while zooming / moving the moment
     enum CodingKeys: String, CodingKey {
         case planet, time, orientation, width, height, outlines, facts, warnings, measurement, maps, auto, refmaps, cached
-        case features
+        case features, globe
         case cacheKey = "cache_key", simPng = "sim_png", ringMap = "ring_map"
     }
 

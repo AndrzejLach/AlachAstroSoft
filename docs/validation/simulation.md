@@ -154,3 +154,21 @@ under it) replaces the automatic drift; other planets get none.
 |---|---|
 | 2026-01-03 | 30 px → 7 px (the earlier check measured +6.5°, predicted +6.2° from System II alone) |
 | 2026-03-09 | 121 px → 6 px |
+
+## Live globe on the Ephemeris disc (2026-12-13)
+
+While the disc's zoom or moment differs from the shown picture's, the app draws the planet itself
+(SceneKit, `LiveGlobe.swift`) and swaps the service's picture back in when it arrives. The reply's
+`globe` (core/simulate/live.py, computed per request, ~50 ms on a cached picture) gives the map texture
+(the map's own colour, cached per map version), a body → picture matrix, the spin
+(M(t + dt) = M(t) Rz(spin dt)), the Sun and the map's longitude shift. No moons, no ring or moon shadows.
+
+| Check (self-test, grey correlation inside the disc) | Result |
+|---|---|
+| Jupiter 2026-03-09, globe vs picture | 0.994 |
+| Mirrored copy vs the flipped picture | 0.994 |
+| Globe turned 40 min vs the picture 40 min later | 0.994 (unturned 0.947) |
+| Saturn with nominal rings vs its picture | 0.958 (ring shadows only in the picture) |
+
+Python: the matrix places body points within 1e-6 px of the derotation projection (4 planets and
+orientations); the spin predicts the matrix 3 h later within 2e-4.

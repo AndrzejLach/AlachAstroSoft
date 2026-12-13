@@ -56,6 +56,85 @@ import AppKit
         return f.date(from: s + "Z")!
     }
 
+    /// The live globe stands in for the picture: it must look like it (same place, same turn), and
+    /// after the moment moves, like the new picture. Only with a map (a plain disc has no globe).
+    static func liveGlobeChecks(_ e: EphemerisStore) async {
+        guard let d = e.disc, d.globe != nil, let img = e.discImage else { return }
+        let n = 160
+        func grey(_ i: NSImage?) -> [Float] {
+            guard let cg = i?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else { return [] }
+            ctx.interpolationQuality = .high
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+            guard let p = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return [] }
+            return (0..<n * n).map { Float(p[$0]) }
+        }
+        // inside the disc only (the sky would make any two discs alike)
+        func corr(_ a: [Float], _ b: [Float]) -> Double {
+            guard a.count == b.count, !a.isEmpty else { return 0 }
+            let idx = b.indices.filter { b[$0] > 40 && a[$0] > 40 }
+            guard idx.count > 100 else { return 0 }
+            let ma = idx.reduce(Float(0)) { $0 + a[$1] } / Float(idx.count)
+            let mb = idx.reduce(Float(0)) { $0 + b[$1] } / Float(idx.count)
+            var sab: Float = 0, saa: Float = 0, sbb: Float = 0
+            for i in idx { let x = a[i] - ma, y = b[i] - mb; sab += x * y; saa += x * x; sbb += y * y }
+            return Double(sab / max((saa * sbb).squareRoot(), 1e-6))
+        }
+        let still = grey(e.liveGlobe.snapshot(size: d.width))
+        let c0 = corr(still, grey(img))
+        check(c0 > 0.8, "planner: live globe matches the picture (correlation \(String(format: "%.3f", c0)))")
+        // a mirrored picture (camera orientation of a mirrored night) is drawn flipped
+        if let g = d.globe, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+           let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
+                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+            ctx.translateBy(x: CGFloat(cg.width), y: 0); ctx.scaleBy(x: -1, y: 1)
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+            let flipped = ctx.makeImage().map { NSImage(cgImage: $0, size: NSSize(width: cg.width, height: cg.height)) }
+            let probe = LiveGlobeModel()
+            probe.load(g.mirroredCopy(width: d.width))
+            let cm = corr(grey(probe.snapshot(size: d.width)), grey(flipped))
+            check(probe.info?.mirrored == true && cm > 0.8, "planner: mirrored live globe matches the flipped picture (correlation \(String(format: "%.3f", cm)))")
+            if let dir = ProcessInfo.processInfo.environment["DEROT_SELFTEST_GLOBE_PNG"] {
+                for (name, im) in [("picture", img), ("globe", e.liveGlobe.snapshot(size: d.width)), ("mirrored", probe.snapshot(size: d.width))] {
+                    if let t = im?.tiffRepresentation, let rep = NSBitmapImageRep(data: t),
+                       let png = rep.representation(using: .png, properties: [:]) {
+                        try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("live-\(name).png"))
+                    }
+                }
+            }
+        }
+        // Saturn: the rings in the globe's equator, framed like the picture's
+        let body: [String: JSONValue] = ["planet": .string("saturn"), "time": .string(d.time), "orientation": .string("sky"),
+                                         "size": .number(560), "texture": .string("auto"), "rings": .string("auto"), "moons": .bool(false)]
+        if let r: SimMomentReply = try? await e.service.postJSON("api/simulate/moment", body, snake: false), let g = r.globe {
+            let probe = LiveGlobeModel()
+            probe.load(g)
+            let shot = probe.snapshot(size: r.width)
+            let cs = corr(grey(shot), grey(NSImage(contentsOfFile: r.simPng)))
+            check(g.rings != nil && cs > 0.8, "planner: Saturn live globe with rings matches its picture (correlation \(String(format: "%.3f", cs)))")
+            if let dir = ProcessInfo.processInfo.environment["DEROT_SELFTEST_GLOBE_PNG"],
+               let t = shot?.tiffRepresentation, let rep = NSBitmapImageRep(data: t), let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("live-saturn-globe.png"))
+                try? FileManager.default.removeItem(atPath: dir + "/live-saturn-picture.png")
+                try? FileManager.default.copyItem(atPath: r.simPng, toPath: dir + "/live-saturn-picture.png")
+            }
+        }
+        let t0 = e.cursor
+        e.cursor = t0.addingTimeInterval(40 * 60)   // the globe turns at once, the picture comes later
+        check(e.liveShown, "planner: live globe shown while the moment moves")
+        let turned = e.liveGlobe.snapshot(size: d.width)
+        e.momentTask?.cancel()
+        await e.loadDisc()
+        let later = grey(e.discImage)
+        let c1 = corr(grey(turned), later), cStill = corr(still, later)
+        check(c1 > 0.8 && c1 > cStill + 0.03 && !e.liveShown,
+              "planner: turned live globe matches the picture 40 min later (correlation \(String(format: "%.3f", c1)), unturned \(String(format: "%.3f", cStill)))")
+        e.cursor = t0
+        e.momentTask?.cancel()
+        await e.loadDisc()
+    }
+
     static func ephemeris(_ app: AppModel, _ folder: String) async {
         let e = app.ephemeris
         await e.loadDefaults()
@@ -111,6 +190,7 @@ import AppKit
         check(names.isSuperset(of: ["NEB", "SEB", "EZ"]), "planner: disc names belts and zones (\(names.sorted()))")
         check(e.disc?.width == 560 && e.discImage != nil && moons == ["Io", "Europa", "Ganymede", "Callisto"],
               "planner: disc at the moment (\(e.discError ?? "\(e.disc?.width ?? 0) px, \(moons.sorted())"))")
+        await liveGlobeChecks(e)
         // every planet has a public map: with none on this Mac the disc offers one to download
         if e.disc?.facts["texture"]?.string == nil {
             let offer = (e.disc?.refmaps ?? []).first { $0.available && !$0.installed }

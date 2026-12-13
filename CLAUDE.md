@@ -828,3 +828,6 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   puts it: (its system's rate − System II's + the GRS drift) × days since the map's mid time; an offset set by hand or
   fitted replaces it. Without it the 2025-12-11 map drew the GRS ~30° off on 2026-03-09. Sharpening in Process fades
   out inside the limb over 6 × PSF sigma + 0.6 × wavelet boost (was a fixed 0.95-0.99 R that left a second edge).
+- 2026-12-13: Ephemeris disc live globe (owner): while the zoom or moment differs from the shown picture, the app draws a
+  SceneKit globe from the moment reply's `globe` (texture, body -> picture matrix, spin, Sun, map shift; core/simulate/live.py)
+  and the service's picture replaces it when it arrives. The picture stays the reference (moons, shadows, exact shading).
