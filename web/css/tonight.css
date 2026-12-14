@@ -11,7 +11,7 @@ a{color:var(--sky)}
 button,input{font:inherit;color:inherit}
 button{background:rgba(29,34,39,.8);border:1px solid var(--line);border-radius:999px;min-height:38px;padding:0 14px;cursor:pointer;font-size:14px}
 button:hover{border-color:#3a434b}
-button:focus-visible,input:focus-visible,svg:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 button.pri{background:var(--acc);color:var(--onacc);border-color:var(--acc);font-weight:600}
 button:disabled{opacity:.4;cursor:default}
@@ -125,3 +125,4 @@ dialog form{display:flex;justify-content:flex-end;margin-top:6px}
 .brand{font-size:17px}
 /* the top bar: no panel, a subtle line under it across the whole width */
 .top{margin:-14px calc(-1 * max(16px, 2.4vw)) 0;padding:10px max(16px, 2.4vw);border-bottom:1px solid rgba(255,255,255,.08);background:none;border-radius:0}
+#sky:focus,#sky:focus-visible{outline:none}
