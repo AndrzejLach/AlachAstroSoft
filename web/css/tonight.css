@@ -340,3 +340,9 @@ button:not(.sw):not(.lbl){border-radius:4px}
 .events li.s-ko .t{opacity:1;color:#6f7b83}
 .events li.s-ko .what{opacity:1;color:#6f7b83}
 .events li.s-ko:hover .what,.events li.s-ko.on .what{color:var(--muted)}
+/* observable = green: the verdict headline and observable events (label + soft green wash) */
+:root{--good:#6FD39A}
+.verdict h1.yes{color:var(--good)}
+.events li.s-ok{background:rgba(111,211,154,.12)}
+.events li.s-ok:hover{background:rgba(111,211,154,.18)}
+.events li.s-ok .ok{color:var(--good)}

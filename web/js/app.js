@@ -231,7 +231,7 @@ function header() {
   const vh = $('vh'), lim = limits(), name = NAMES[st.planet];
   if (plan.observable.length) {
     const w = plan.observable.reduce((p, q) => (q[1] - q[0] > p[1] - p[0] ? q : p)), b = best();
-    vh.textContent = span(plan.observableMinutes / 1440) + ' observable'; vh.className = '';
+    vh.textContent = span(plan.observableMinutes / 1440) + ' observable'; vh.className = 'yes';
     $('vw').innerHTML = `<strong>${hm(w[0])} – ${hm(w[1])}</strong> ${tzName()}` +
       (plan.observable.length > 1 ? ` · ${plan.observable.length} stretches` : '');
     const ab = altaz(eph, 'planet', b, st.site)[0], am = airmass(ab);
