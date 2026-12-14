@@ -194,3 +194,8 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .site .alim{display:inline-flex;align-items:center;gap:6px}
 .site #alim{width:52px}
 .events li.none{display:block;cursor:default;color:var(--muted);font-size:13px;line-height:1.45}
+/* units inside the boxes */
+.site .unit{position:relative;display:inline-flex;align-items:center}
+.site .unit::after{content:attr(data-u);position:absolute;right:10px;color:var(--muted);font-size:12px;pointer-events:none}
+.site .unit input{padding-right:28px}
+.site .unit[data-u="°"] input{padding-right:20px}

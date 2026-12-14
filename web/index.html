@@ -36,10 +36,10 @@
       <dl class="facts" id="facts"></dl>
       <div class="site">
         <label for="lat">Site</label>
-        <input id="lat" inputmode="decimal" aria-label="Latitude, degrees north">°N
-        <input id="lon" inputmode="decimal" aria-label="Longitude, degrees east">°E
+        <span class="unit" data-u="°N"><input id="lat" inputmode="decimal" aria-label="Latitude, degrees north"></span>
+        <span class="unit" data-u="°E"><input id="lon" inputmode="decimal" aria-label="Longitude, degrees east"></span>
         <button id="geo">Use my location</button>
-        <label for="alim" class="alim" title="The lowest altitude you image at: hours below it are not counted as observable">Limit <input id="alim" inputmode="numeric" aria-label="Altitude limit, degrees">°</label>
+        <label for="alim" class="alim" title="The lowest altitude you image at: hours below it are not counted as observable">Limit <span class="unit" data-u="°"><input id="alim" inputmode="numeric" aria-label="Altitude limit, degrees"></span></label>
       </div>
       <div class="note" id="geonote">Your location stays in this browser: the page has no server.</div>
     </section>
