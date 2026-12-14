@@ -52,7 +52,7 @@ const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
   ymd: null, cur: null, sky: store.get('sky', false), names: store.get('names', true), orbits: store.get('orbits', false),
-  grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'),
+  grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: store.get('mt', 'night'),
 };
 
 // --- formatting ---------------------------------------------------------------------------------------
@@ -320,12 +320,27 @@ function evlist() {
 
 // --- tonight's sky ---------------------------------------------------------------------------------------
 const skyEl = $('sky');
+// below 1024 px: one column (top bar, disc, then one panel); the night, events, moment and the two charts are tabs of it
+const MQ = matchMedia('(max-width:1023px)');
+function setMt(t) {
+  st.mt = t; store.set('mt', t); document.body.dataset.mt = t;
+  for (const b of document.querySelectorAll('#mtabs button')) b.setAttribute('aria-selected', b.dataset.mt === t);
+  if (t === 'events' || t === 'moment') showTab(t === 'moment');
+  if (t === 'alt' || t === 'moons') setSky(t === 'moons' ? 'o' : 'a');
+  schedule();
+}
+function placePanels() {
+  const v = $('vbox'), m = document.querySelector('.moment'), sky = document.querySelector('.stage>.sky');
+  if (MQ.matches) { sky.insertBefore(v, skyEl); sky.insertBefore(m, skyEl); setMt(st.mt || 'night'); }
+  else { document.querySelector('.row2').append(v, m); delete document.body.dataset.mt; showTab(st.tab === 'm'); setSky(st.skyMode); }
+}
 const mix = (a, b, k) => '#' + [0, 2, 4].map(i => Math.round(parseInt(a.substr(i + 1, 2), 16) * (1 - k) + parseInt(b.substr(i + 1, 2), 16) * k).toString(16).padStart(2, '0')).join('');
 
 function drawSky() {
   if (!plan) return;
   const hasMoons = !!strip, alt = st.skyMode === 'a' || !hasMoons;
   const W = skyEl.clientWidth, H = skyEl.clientHeight, L = 52, R = 16, t0 = plan.start, t1 = plan.end;
+  if (!W || !H) return; // the chart's tab is not shown (phone layout)
   const lim = limits(), RG = st.planet === 'saturn' ? 22 : 28;
   // event lanes above the chart, as in the app: GRS, one per moon, double shadows last (only lanes with events)
   const laneOf = e => e.kind === 'grs' ? -1 : e.kind === 'double-shadow' ? 999
@@ -422,6 +437,8 @@ function moonTabs() {
   const has = eph && eph.moons().length > 0;
   $('tabO').disabled = !has;
   $('orbits').parentElement.hidden = !has; // no orbits to draw for Mercury and Venus
+  document.querySelector('#mtabs [data-mt=moons]').disabled = !has;
+  if (!has && MQ.matches && st.mt === 'moons') { setMt('alt'); return; }
   $('tabO').title = has ? '' : `No moons charted for ${NAMES[st.planet]}`;
   if (has) {
     $('mleg').innerHTML = eph.moons().map((m, i) => `<span><i style="background:${moonColour(m.name, i)}"></i>${m.name.slice(0, 3)}</span>`).join('');
@@ -437,7 +454,7 @@ const RINGS = [[1.239, 1.526, .22, .30], [1.526, 1.95, .95, .95], [1.95, 2.025, 
 const ringAt = r => { for (const g of RINGS) if (r >= g[0] && r < g[1]) return g; return null; };
 
 function layout(ringB) {
-  const stg = cv.parentElement.getBoundingClientRect(), narrow = innerWidth <= 700, sp = document.querySelector('.space').getBoundingClientRect();
+  const stg = cv.parentElement.getBoundingClientRect(), narrow = MQ.matches, sp = document.querySelector('.space').getBoundingClientRect();
   cv.style.height = narrow ? (sp.bottom - stg.top + 20) + 'px' : '';
   const ex = st.planet === 'saturn' ? 2.35 : 1, ey = ringB === undefined ? 1 : Math.max(1, 2.35 * Math.abs(Math.sin(ringB * D)));
   if (narrow) { const W = stg.width; return { W, cx: W / 2, cy: (sp.top + sp.bottom) / 2 - stg.top, R: Math.min(W * .3 / ex, sp.height * .36 / ey) * st.zoom }; }
@@ -889,3 +906,6 @@ $('setbtn').onclick = e => { e.stopPropagation(); setOpen($('setmenu').hidden); 
 $('setmenu').onclick = e => e.stopPropagation();
 document.addEventListener('click', () => { if (!$('setmenu').hidden) setOpen(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('setmenu').hidden) { setOpen(false); $('setbtn').focus(); } });
+for (const b of document.querySelectorAll('#mtabs button')) b.onclick = () => setMt(b.dataset.mt);
+MQ.addEventListener('change', placePanels);
+placePanels();
