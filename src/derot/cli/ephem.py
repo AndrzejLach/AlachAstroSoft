@@ -269,7 +269,9 @@ def _night(p: Planet, when: str, site: Site, step: str, fmt: Format) -> None:
 
 
 def events_cmd(
-    planet: Annotated[str, typer.Argument(help="Planet with moons (Mars, Jupiter, Saturn, Uranus, Neptune)")],
+    planet: Annotated[
+        str, typer.Argument(help="Planet with moons (Mars, Jupiter, Saturn, Uranus, Neptune)")
+    ],
     start: Annotated[
         str, typer.Option("--from", help="First night (YYYY-MM-DD) or 'tonight'")
     ] = "tonight",

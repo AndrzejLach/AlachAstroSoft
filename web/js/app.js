@@ -267,8 +267,8 @@ function evlist() {
   const hid = (e, end) => (end ? e.hiddenB : e.hiddenA) ? ' title="this contact is hidden behind the planet"' : '';
   $('ev').innerHTML = events.map((e, i) => `<li data-i="${i}">${evIcon(e)}<span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span></li>`).join('') ||
     (hasMoons ? (st.planet === 'uranus' || st.planet === 'neptune'
-      ? `<li>No moon events this night: ${NAMES[st.planet]}'s moons pass in front of it only around its equinoxes, years apart.</li>`
-      : '<li>No events this night.</li>') : '');
+      ? `<li class="none">No moon events this night: ${NAMES[st.planet]}'s moons pass in front of it only around its equinoxes, years apart.</li>`
+      : '<li class="none">No events this night.</li>') : '');
 }
 
 // --- tonight's sky ---------------------------------------------------------------------------------------

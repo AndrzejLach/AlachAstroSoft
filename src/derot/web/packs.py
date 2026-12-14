@@ -54,8 +54,8 @@ MOON_PERIOD_D = {
 
 # Planets whose moons go into the packs (the page's disc and moon chart).
 MOON_PLANETS = (Planet.MARS, Planet.JUPITER, Planet.SATURN, Planet.URANUS, Planet.NEPTUNE)
-# Planets with moon events (transits, shadows, occultations, eclipses): all with moons. Uranus' and
-# Neptune's moons only pass the planet near its equinoxes (none 2025-2028), so their lists are empty.
+# Planets with moon events (transits, shadows, occultations, eclipses): all with moons. Uranus'
+# and Neptune's moons only pass the planet near its equinoxes (none 2025-2028): empty lists.
 EVENT_PLANETS = MOON_PLANETS
 
 
