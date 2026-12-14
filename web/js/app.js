@@ -77,7 +77,19 @@ const limits = () => {
 const moonColour = (name, i) => MOON_COLOURS[name] || PALETTE[i % PALETTE.length];
 
 // --- data ---------------------------------------------------------------------------------------------
-async function fetchPack(stem) {
+// loading indicator: a thin bar at the top and a spinner where the disc is, shown only if a load takes > 150 ms
+let pending = 0, busyT = 0;
+function busy(p) {
+  pending++; loadState();
+  return p.finally(() => { pending--; loadState(); });
+}
+function loadState() {
+  clearTimeout(busyT);
+  if (pending > 0) busyT = setTimeout(() => document.body.classList.add('loading'), 150);
+  else document.body.classList.remove('loading');
+}
+function fetchPack(stem) { return busy(fetchPack1(stem)); }
+async function fetchPack1(stem) {
   const [h, b] = await Promise.all([
     fetch(`data/${stem}.json`).then(r => { if (!r.ok) throw new Error(stem); return r.json(); }),
     fetch(`data/${stem}.bin`).then(r => r.arrayBuffer()),
@@ -107,7 +119,7 @@ async function texture(planet) {
   if (!meta) return null;
   const img = new Image();
   img.src = meta.file;
-  try { await img.decode(); } catch { return null; }
+  try { await busy(img.decode()); } catch { return null; }
   const c = document.createElement('canvas');
   c.width = img.naturalWidth; c.height = img.naturalHeight;
   const x = c.getContext('2d', { willReadFrequently: true });
@@ -477,6 +489,7 @@ function drawStars(lay, g, j) {
 function drawDisc() {
   if (!plan) return;
   const lay = layout(eph.has('ringB') ? eph.v('ringB', st.cur) : undefined), dpr0 = Math.min(1.5, window.devicePixelRatio || 1);
+  $('spin').style.left = lay.cx + 'px'; $('spin').style.top = lay.cy + 'px';
   const NW = Math.round(lay.W * dpr0), NH = Math.round(cv.clientHeight * dpr0);
   if (cv.width !== NW || cv.height !== NH) { cv.width = NW; cv.height = NH; }
   const j = st.cur, g = geometry(eph, j), k = eph.info.polar_radius_km / eph.info.eq_radius_km;
@@ -798,7 +811,7 @@ $('oAxis').onclick = () => ori(false); $('oSky').onclick = () => ori(true);
 $('names').onclick = () => { st.names = !st.names; store.set('names', st.names); $('names').setAttribute('aria-pressed', st.names); schedule(); };
 
 async function start() {
-  manifest = await fetch('data/manifest.json').then(r => r.json());
+  manifest = await busy(fetch('data/manifest.json').then(r => r.json()));
   if (!manifest.planets.includes(st.planet)) st.planet = manifest.planets.includes('jupiter') ? 'jupiter' : manifest.planets[0];
   const n = params.get('n');
   st.ymd = n && /^\d{4}-\d\d-\d\d$/.test(n) ? n.split('-').map(Number) : nightOf(jdFromMs(Date.now()), st.site);
