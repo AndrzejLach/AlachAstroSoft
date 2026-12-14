@@ -151,16 +151,15 @@ data; JS interpolates and adds the site-dependent part.
   rises / transit / dawn, site). Top right: a panel with two tabs, **Events** first (tonight's events, two lines
   each: time UT + local and observable or not, then the event; click one to go there; the GRS
   longitude under the list) and **Moment** (altitude, airmass, Sun, CM I/II/III, disc numbers, next
-  two events); the tab chosen is remembered. Below the planet, full width, three panels on one time
-  scale and one cursor: the **moon graph** (time across, east–west offset up/down, the planet as a
-  band, shadow transits dark on it, GRS diamonds); **Tonight's sky as in the app** (altitude from
-  noon to noon, day → twilights → night shading, the observable part bold with a fill under it,
-  the dashed limit, event dots on top, the drag cursor with its "01:07 UT · 42°" pill, ticks in
-  UT / local / CM II, the app's legend); and **Moons tonight**, the app's strip turned horizontal (time across on
-  exactly the same axis as Tonight's sky, east up and west down as seen on the sky, ±28 radii, the
-  planet as a band, moons dashed behind it, Io/Eu/Ga/Ca in the app's colours, the cursor as a
-  vertical line that can be dragged). On a phone: top bar, planet, verdict, the
-  Events/Moment panel, moon graph, tonight's sky, moons tonight, stacked.
+  two events); the tab chosen is remembered. Below the planet, full width, two panels on one time
+  scale and one cursor: **Tonight's sky as in the app** (altitude from noon to noon, day →
+  twilights → night shading, the observable part bold with a fill under it, the dashed limit, event
+  dots on top, the drag cursor with its "01:07 UT · 42°" pill, ticks in UT / local / CM II, the
+  app's legend); and **Moons tonight**, the app's strip turned horizontal (time across on exactly
+  the same axis as Tonight's sky, east up and west down as seen on the sky, ±28 radii, the planet as
+  a band with shadow transits dark on it and GRS diamonds, moons dashed behind it, Io/Eu/Ga/Ca in
+  the app's colours, the cursor as a vertical line that can be dragged). On a phone: top bar,
+  planet, verdict, the Events/Moment panel, tonight's sky, moons tonight, stacked.
 - **Globe**: SceneKit → three.js. The app already builds its mesh and texture coordinates in Swift from
   the map convention (body (x, z, −y), longitudes increasing to the left, planetographic latitudes);
   the same ~150 lines port to a `BufferGeometry` with the true spheroid flattening. Phase by a sun
