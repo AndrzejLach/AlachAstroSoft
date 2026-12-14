@@ -2,7 +2,7 @@
 // numbers from ephem.js over the packs that `derot web build` writes into data/.
 import {
   D, Pack, Ephemeris, jdFromMs, msFromJd, nightOf, nightPlan, altaz, airmass, parallactic,
-  geometry, moonsAt, sunDir, nightEvents, grsLon, SUN_HORIZON,
+  geometry, moonsAt, sunDir, nightEvents, grsLon, SUN_HORIZON, gast,
 } from './ephem.js';
 
 const $ = id => document.getElementById(id);
@@ -703,7 +703,7 @@ function drawDisc() {
 
 // --- wiring ----------------------------------------------------------------------------------------------
 let raf = 0;
-function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawSky(); moment(); drawDisc(); }); }
+function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawSky(); moment(); drawDisc(); drawAllSky(); }); }
 
 function planets() {
   $('planets').innerHTML = manifest.planets.map(p => `<button data-p="${p}" aria-pressed="${p === st.planet}">${NAMES[p]}</button>`).join('');
@@ -913,3 +913,60 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('setmen
 for (const b of document.querySelectorAll('#mtabs button')) b.onclick = () => setMt(b.dataset.mt);
 MQ.addEventListener('change', placePanels);
 placePanels();
+
+// --- the whole sky above the site at the moment: zenith in the middle, horizon round the edge, north up, east left
+// (as seen looking up); the real stars (Yale BSC) and the planet. Equal steps in altitude (azimuthal equidistant).
+const PLANET_COL = { mercury: '#c9c1b5', venus: '#f1e6c6', mars: '#e5865c', jupiter: '#e6cda6', saturn: '#e9c983', uranus: '#aee2e8', neptune: '#7d97f2' };
+const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+function drawAllSky() {
+  const cv2 = $('allsky'), fig = cv2 && cv2.parentElement;
+  if (fig && !MQ.matches) { // desktop: as big as the room left under the summary allows (up to 240 px), else hidden
+    fig.style.display = ''; cv2.style.width = cv2.style.height = '240px';
+    const room = document.querySelector('.stage>.sky').getBoundingClientRect().top - fig.getBoundingClientRect().top - 34;
+    const size = Math.min(240, Math.floor(room));
+    if (size < 130) { fig.style.display = 'none'; return; }
+    cv2.style.width = cv2.style.height = size + 'px'; fig.style.width = size + 'px';
+  } else if (fig) { cv2.style.width = cv2.style.height = fig.style.width = fig.style.display = ''; }
+  if (!cv2 || !eph || !plan || !cv2.clientWidth) { if (cv2) $('allskycap').textContent = ''; return; }
+  const j = st.cur, S = cv2.clientWidth, dpr = Math.min(2, devicePixelRatio || 1);
+  if (cv2.width !== Math.round(S * dpr)) { cv2.width = cv2.height = Math.round(S * dpr); }
+  const c = cv2.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
+  const cx = S / 2, cy = S / 2, R = S / 2 - 22;
+  const P = (alt, az) => { const r = (90 - alt) / 90 * R, a = az * D; return [cx - r * Math.sin(a), cy - r * Math.cos(a)]; };
+  // sky colour from the Sun: night, twilight, day
+  const sun = altaz(eph, 'sun', j, st.site)[0], k = Math.max(0, Math.min(1, (sun + 18) / 18));
+  c.fillStyle = mix('#0a0d11', '#24364a', k); c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,.08)'; c.lineWidth = 1;
+  for (const a of [30, 60]) { c.beginPath(); c.arc(cx, cy, (90 - a) / 90 * R, 0, 2 * Math.PI); c.stroke(); }
+  for (let az = 0; az < 360; az += 45) { const [x, y] = P(0, az); c.beginPath(); c.moveTo(cx, cy); c.lineTo(x, y); c.stroke(); }
+  // limit circle (the lowest altitude you image at)
+  const lim = limits(); c.strokeStyle = 'rgba(226,182,92,.45)'; c.setLineDash([3, 4]);
+  c.beginPath(); c.arc(cx, cy, (90 - lim.alt) / 90 * R, 0, 2 * Math.PI); c.stroke(); c.setLineDash([]);
+  // stars
+  if (k < 0.95) {
+    const lst = gast(eph, j) * 15 + st.site.lon, f = st.site.lat * D, sf = Math.sin(f), cf = Math.cos(f);
+    c.save(); c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.clip();
+    for (const s of starCat) {
+      if (s.m > 5.2) continue;
+      const H = lst * D - s.ra, sd = Math.sin(s.de), cd = Math.cos(s.de);
+      const sa = sf * sd + cf * cd * Math.cos(H); if (sa < 0) continue;
+      const alt = Math.asin(sa) / D, az = Math.atan2(-cd * Math.sin(H), sd * cf - cd * sf * Math.cos(H)) / D;
+      const [x, y] = P(alt, az);
+      c.globalAlpha = s.a * (1 - k); c.fillStyle = s.col; c.beginPath(); c.arc(x, y, Math.max(0.5, s.r * 0.55), 0, 2 * Math.PI); c.fill();
+    }
+    c.restore(); c.globalAlpha = 1;
+  }
+  c.strokeStyle = 'rgba(231,234,236,.28)'; c.lineWidth = 1.2; c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.stroke();
+  c.fillStyle = '#93a0a8'; c.font = '600 11px Geist, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const [t, az] of [['N', 0], ['E', 90], ['S', 180], ['W', 270]]) { const [x, y] = P(-13, az); c.fillText(t, x, y); }
+  // the planet
+  const [pa, pz] = altaz(eph, 'planet', j, st.site);
+  if (pa > 0) {
+    const [x, y] = P(pa, pz);
+    c.fillStyle = PLANET_COL[st.planet]; c.beginPath(); c.arc(x, y, 5, 0, 2 * Math.PI); c.fill();
+    c.strokeStyle = ACC; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 9, 0, 2 * Math.PI); c.stroke();
+  }
+  $('allskycap').textContent = pa > 0
+    ? `${NAMES[st.planet]} at ${Math.round(pa)}° altitude, ${DIRS[Math.round(pz / 45) % 8]} · ${hm(j)}`
+    : `${NAMES[st.planet]} below the horizon · ${hm(j)}`;
+}
