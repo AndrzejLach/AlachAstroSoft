@@ -632,7 +632,7 @@ let raf = 0;
 function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawSky(); moment(); drawDisc(); }); }
 
 function planets() {
-  $('planets').innerHTML = manifest.planets.map(p => `<button data-p="${p}" aria-pressed="${p === st.planet}" class="${p === st.planet ? 'pri' : ''}">${NAMES[p]}</button>`).join('');
+  $('planets').innerHTML = manifest.planets.map(p => `<button data-p="${p}" aria-pressed="${p === st.planet}">${NAMES[p]}</button>`).join('');
 }
 $('planets').addEventListener('click', async ev => {
   const b = ev.target.closest('button[data-p]');
