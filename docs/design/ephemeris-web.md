@@ -144,8 +144,16 @@ data; JS interpolates and adds the site-dependent part.
   panel #171b1f, ink #e7eaec, muted #93a0a8, line #2a3036), Mars rust accent only for the one primary
   action and the current selection (2026-12-12 colour rule), amber for warnings, teal focus ring.
   Dark in both themes (a night tool), with a red night-vision switch like the app's Collimate.
-- **Layout**: the audit's hierarchy (verdict header → timeline → moment inspector; events first in the
-  side column). On a phone: verdict, timeline, disc, events, stacked.
+- **Layout** (owner, 2026-12-14): the planet is the page. The disc (later the three.js globe) fills the
+  screen as the background, centred between the top bar and the bottom panel; everything else floats
+  on it in translucent glass panels. Top bar: planet chips, Axis up / Sky, Names, night vision.
+  Top left: the verdict (night stepper, "10 h 02 m observable", window, best moment, sunset / dark /
+  rises / transit / dawn, site). Top right: the moment (altitude, airmass, Sun, CM I/II/III, disc
+  numbers, next two events). Bottom panel "Tonight's sky": on the left the **moon graph** (time
+  across, east–west offset up/down, the planet as a band, shadow transits dark on it, GRS diamonds)
+  with a slim altitude strip under it on the same time axis and one shared cursor; on the right the
+  **events** list (click one to move the cursor there). On a phone: top bar, planet, verdict, moment,
+  moon graph, events, stacked.
 - **Globe**: SceneKit → three.js. The app already builds its mesh and texture coordinates in Swift from
   the map convention (body (x, z, −y), longitudes increasing to the left, planetographic latitudes);
   the same ~150 lines port to a `BufferGeometry` with the true spheroid flattening. Phase by a sun
@@ -153,8 +161,9 @@ data; JS interpolates and adds the site-dependent part.
   projected ellipses in the same shader (≤ 4 uniforms). Rings: one textured annulus with the globe's
   shadow computed in the shader, as the Python renderer does it. three.js r160 ≈ 150 KB gzipped.
   A 2D canvas fallback (orthographic disc, no texture) for old phones and as the test reference.
-- **Timeline**: an SVG port of the app's planner timeline (altitude curve, twilight bands, limit line,
-  labelled lanes, drag cursor, UT with local beside it).
+- **Moon graph + timeline**: SVG; the altitude part ports the app's planner timeline (twilight bands,
+  limit line, drag cursor, UT with local beside it); the moon part ports the app's moon strip turned
+  to run across.
 - **Names on the disc**: belts/zones from `core/maps/features.py`'s nominal latitudes, GRS from the
   GRS longitude, moons by name — same labels as the app's Simulation "Names".
 
