@@ -935,7 +935,7 @@ function drawAllSky() {
   const P = (alt, az) => { const r = (90 - alt) / 90 * R, a = az * D; return [cx - r * Math.sin(a), cy - r * Math.cos(a)]; };
   // sky colour from the Sun: night, twilight, day
   const sun = altaz(eph, 'sun', j, st.site)[0], k = Math.max(0, Math.min(1, (sun + 18) / 18));
-  c.fillStyle = mix('#0a0d11', '#24364a', k); c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.fill();
+  c.fillStyle = mix('#0a0d11', '#151d25', k); // day: only a faint blue-grey c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.fill();
   c.strokeStyle = 'rgba(255,255,255,.08)'; c.lineWidth = 1;
   for (const a of [30, 60]) { c.beginPath(); c.arc(cx, cy, (90 - a) / 90 * R, 0, 2 * Math.PI); c.stroke(); }
   for (let az = 0; az < 360; az += 45) { const [x, y] = P(0, az); c.beginPath(); c.moveTo(cx, cy); c.lineTo(x, y); c.stroke(); }
