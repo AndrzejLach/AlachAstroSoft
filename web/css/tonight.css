@@ -207,3 +207,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .grs .unit input{padding-right:34px;width:84px}
 #grssrc{cursor:help;text-decoration:underline dotted rgba(147,160,168,.5);text-underline-offset:3px}
 #evnote{cursor:help}
+/* number and unit in one size inside the site, limit and GRS boxes (16 px on phones, which zoom into smaller fields) */
+.site input,.grs input{font-size:14px;min-height:32px;font-variant-numeric:tabular-nums}
+.site .unit::after,.grs .unit::after{font-size:14px}
+@media (max-width:900px){.site input,.grs input,.site .unit::after,.grs .unit::after{font-size:16px}}
