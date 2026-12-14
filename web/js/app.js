@@ -14,6 +14,13 @@ const KIND = {
   'double-shadow': 'double shadow transit', grs: 'GRS on the central meridian',
   'ring-occultation': 'behind the rings', 'ring-shadow': 'shadow on the rings',
 };
+// Natural colours of the moons on the disc (approximate true colour; the label colours stay the chart's)
+const MOON_NATURAL = {
+  Io: [236, 214, 120], Europa: [236, 228, 212], Ganymede: [184, 170, 150], Callisto: [132, 120, 104],
+  Mimas: [200, 198, 194], Enceladus: [246, 248, 250], Tethys: [236, 235, 230], Dione: [222, 220, 214],
+  Rhea: [210, 204, 194], Titan: [222, 166, 84], Hyperion: [182, 158, 128], Iapetus: [168, 154, 134],
+};
+const rgb = (c, k) => `rgb(${c.map(v => Math.round(Math.min(255, v * k))).join(',')})`;
 const PLAIN = { mercury: [168, 160, 150], venus: [232, 220, 190], mars: [200, 120, 80], jupiter: [225, 205, 175], saturn: [220, 200, 160], uranus: [170, 215, 220], neptune: [110, 150, 220] };
 const BELTS = [['NTB', 24], ['NEB', 12], ['EZ', 0], ['SEB', -14], ['STB', -27]];
 const GRS_LAT = -22.5;
@@ -435,7 +442,10 @@ function drawDisc() {
     const hx = x + lx * mr * 0.4, hy = y + ly * mr * 0.4;
     const gr = m.createRadialGradient(hx, hy, mr * 0.05, x, y, mr);
     if (mo.eclipsed) { gr.addColorStop(0, '#5a636a'); gr.addColorStop(1, '#2a3036'); }
-    else { gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.55, '#d6dadd'); gr.addColorStop(1, '#6e767c'); }
+    else {
+      const c = MOON_NATURAL[mo.name] || [214, 218, 221];
+      gr.addColorStop(0, rgb(c, 1.15)); gr.addColorStop(0.55, rgb(c, 0.95)); gr.addColorStop(1, rgb(c, 0.45));
+    }
     m.beginPath(); m.arc(x, y, mr, 0, 7); m.fillStyle = gr; m.fill();
     if (st.names) {
       m.save(); m.translate(x, y); if (st.sky) m.rotate(g.P * D);
