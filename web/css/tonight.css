@@ -328,4 +328,3 @@ button:not(.sw):not(.lbl){border-radius:4px}
 .events li.s-ok:hover{background:rgba(231,234,236,.14)}
 .events li.s-part:hover{background:rgba(226,182,92,.17)}
 .events li.s-ko:hover{background:rgba(255,255,255,.06)}
-.events li.on{box-shadow:inset 0 0 0 1px var(--acc)}
