@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="css/tonight.css">
 </head>
 <body>
+<canvas id="stars" aria-hidden="true"></canvas>
 <section class="stage" aria-label="Night planner">
   <canvas id="disc" aria-label="The planet at the chosen moment"></canvas>
 
@@ -87,6 +88,9 @@
   P, De, Ds within 0.01°, moon offsets within 0.1″) and stored as compact tables; your browser adds your site.</p>
   <p>Altitudes are without refraction; times are the centre of a moon or shadow on the limb, as IMCCE gives them.
   Your location never leaves this browser: the page has no server.</p>
+  <p>The stars behind the planet are the real sky around it at the moment (the 5,000 brightest stars of the
+  Yale Bright Star Catalogue via <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a>,
+  BSD-3-Clause), in a wide field: north up and east left, turned with the planet in "Axis up".</p>
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <dialog id="dlgMap" aria-labelledby="hMap">
@@ -94,6 +98,7 @@
   <div id="mapcredit"></div>
   <form method="dialog"><button>Close</button></form>
 </dialog>
+<script src="js/stars.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

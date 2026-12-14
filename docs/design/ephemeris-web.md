@@ -255,6 +255,10 @@ Name (owner): **AlachAstro / Planets** (page title "Planets · AlachAstro"; was 
   night, planet, tabs, orientation in localStorage; planet and night also in the URL (never the site).
   One time everywhere (verdict, facts, events, moment, chart axis): local time of the device by
   default, UT by the UT / Local switch in the top bar (remembered).
+  Star background (owner, as on the AlachAstroSoft page): web/js/stars.js (copy of alach.pl running/stars.js,
+  5,000 brightest stars, Yale BSC via d3-celestial, BSD-3), azimuthal equidistant around the planet's RA/Dec at
+  the moment, ~100 deg across the window, turned by -P in Axis up; mouse parallax by brightness layer (off with
+  reduced motion).
   Disc zoom 60-180 % (- / + buttons, - + 0 keys, pinch), remembered; default about a third of the
   space between the panels.
   Geist from the repository (OFL), no third-party requests. Footer: one small line (data years,

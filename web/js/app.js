@@ -355,6 +355,69 @@ function layout(ringB) {
   return { W, cx: W / 2, cy: (topY + botY) / 2 + 10, R };
 }
 
+// --- the real sky behind the page --------------------------------------------------------------------------
+// The 5,000 brightest stars (Yale Bright Star Catalogue via d3-celestial, as on the AlachAstroSoft page), centred
+// on the planet's true position at the moment, north up and east left (turned with the disc in "Axis up").
+// A wide field (~100 deg across the window), so the stars around the planet are the real ones, not to its scale.
+const starCv = $('stars'), starCat = [];
+{
+  const S = window.STAR_CAT_DATA || [];
+  const T = [[-0.3,155,176,255],[0,202,215,255],[0.5,248,247,255],[1,255,214,165],[1.5,255,183,110],[2.2,255,150,80]];
+  for (let i = 0; i < S.length; i += 4) {
+    const m = S[i + 2] / 10, bv = S[i + 3] / 100;
+    let k = 0; while (k < T.length - 2 && bv > T[k + 1][0]) k++;
+    const t = Math.max(0, Math.min(1, (bv - T[k][0]) / (T[k + 1][0] - T[k][0])));
+    const col = [1, 2, 3].map(n => Math.round(T[k][n] + (T[k + 1][n] - T[k][n]) * t));
+    starCat.push({ ra: S[i] / 10 * D, de: S[i + 1] / 10 * D, m, col: `rgb(${col})`, dp: m < 2.6 ? 1 : m < 4.4 ? 0.4 : 0.08,
+      r: Math.max(0.5, (6.3 - m) * 0.38), a: Math.min(1, 0.22 + (6.5 - m) * 0.11) });
+  }
+}
+let starKey = '', starArgs = null;
+addEventListener('scroll', () => { if (starArgs) drawStars(...starArgs); }, { passive: true });
+// parallax: brighter stars sit "nearer" and drift further with the mouse (as on the AlachAstroSoft page)
+let pmx = 0, pmy = 0, ptx = 0, pty = 0, pq = false;
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function pstep() {
+  pq = false;
+  pmx += (ptx - pmx) * 0.08; pmy += (pty - pmy) * 0.08;
+  if (starArgs) drawStars(...starArgs);
+  if (Math.abs(ptx - pmx) > 0.002 || Math.abs(pty - pmy) > 0.002) { pq = true; requestAnimationFrame(pstep); }
+}
+if (!RM) addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse') return;
+  ptx = e.clientX / innerWidth * 2 - 1; pty = e.clientY / innerHeight * 2 - 1;
+  if (!pq) { pq = true; requestAnimationFrame(pstep); }
+}, { passive: true });
+function drawStars(lay, g, j) {
+  if (!starCv || !starCat.length) return;
+  starArgs = [lay, g, j];
+  const stg = cv.getBoundingClientRect(), W = innerWidth, H = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  const ra0 = eph.v('ra', j) * D, de0 = eph.v('dec', j) * D, rot = st.sky ? 0 : -g.P * D;
+  const cx = stg.left + lay.cx, cy = stg.top + lay.cy;
+  const key = [W, H, dpr, ra0.toFixed(4), de0.toFixed(4), rot.toFixed(3), Math.round(cx), Math.round(cy), pmx.toFixed(3), pmy.toFixed(3)].join();
+  if (key === starKey) return;
+  starKey = key;
+  starCv.width = Math.round(W * dpr); starCv.height = Math.round(H * dpr);
+  const c = starCv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const f = Math.max(W, H * 1.1) / (100 * D), cr = Math.cos(rot), sr = Math.sin(rot);
+  const sd0 = Math.sin(de0), cd0 = Math.cos(de0);
+  for (const s of starCat) {
+    const cosc = sd0 * Math.sin(s.de) + cd0 * Math.cos(s.de) * Math.cos(s.ra - ra0);
+    const cc = Math.acos(Math.max(-1, Math.min(1, cosc)));
+    if (cc > 120 * D) continue;
+    const k = cc < 1e-6 ? 1 : cc / Math.sin(cc);           // azimuthal equidistant around the planet
+    const x = -k * Math.cos(s.de) * Math.sin(s.ra - ra0);  // east left
+    const y = -k * (cd0 * Math.sin(s.de) - sd0 * Math.cos(s.de) * Math.cos(s.ra - ra0)); // north up
+    const X = cx + (x * cr - y * sr) * f - pmx * 40 * s.dp, Y = cy + (x * sr + y * cr) * f - pmy * 28 * s.dp;
+    if (X < -6 || X > W + 6 || Y < -6 || Y > H + 6) continue;
+    c.globalAlpha = s.a; c.fillStyle = s.col;
+    c.beginPath(); c.arc(X, Y, s.r, 0, 7); c.fill();
+    if (s.m < 1) { c.globalAlpha = s.a * 0.12; c.beginPath(); c.arc(X, Y, s.r * 2.2, 0, 7); c.fill(); }
+  }
+  c.globalAlpha = 1;
+}
+
 function drawDisc() {
   if (!plan) return;
   const lay = layout(eph.has('ringB') ? eph.v('ringB', st.cur) : undefined), dpr0 = Math.min(1.5, window.devicePixelRatio || 1);
@@ -440,8 +503,9 @@ function drawDisc() {
   ctx.putImageData(img, 0, 0);
   const m = cv.getContext('2d'), cx = lay.cx * dpr0, cy = lay.cy * dpr0;
   const bg = m.createRadialGradient(cx, cy, R * .9, cx, cy, Math.max(NW, NH) * .8);
-  bg.addColorStop(0, '#1a2026'); bg.addColorStop(1, '#07090b');
-  m.fillStyle = bg; m.fillRect(0, 0, NW, NH);
+  bg.addColorStop(0, 'rgba(26,32,38,.55)'); bg.addColorStop(1, 'rgba(7,9,11,0)');
+  m.clearRect(0, 0, NW, NH); m.fillStyle = bg; m.fillRect(0, 0, NW, NH);
+  drawStars(lay, g, j);
   m.save(); m.translate(cx, cy);
   if (st.sky) m.rotate(-g.P * D);
   const glow = m.createRadialGradient(0, 0, R * .98, 0, 0, R * 1.35);

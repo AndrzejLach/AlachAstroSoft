@@ -4,7 +4,8 @@
 :root{color-scheme:dark;--bg:#121518;--panel:#171b1f;--panel2:#1d2227;--ink:#e7eaec;--muted:#93a0a8;--line:#2a3036;--acc:#FF7A59;--onacc:#3D1206;--warn:#E2B65C;--sel:#33d1c1;--sky:#8ED6FF;--glass:rgba(18,21,24,.66)}
 :root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;background:#07090b;color:var(--ink)}
+html{background:#07090b}
+html,body{margin:0;color:var(--ink)}
 body{font:16px/1.5 Geist,system-ui,-apple-system,sans-serif;overflow-x:clip}
 body.nv{filter:grayscale(1) sepia(1) saturate(7) hue-rotate(-38deg) brightness(.62)}
 a{color:var(--sky)}
@@ -148,3 +149,7 @@ dialog form{display:flex;justify-content:flex-end;margin-top:6px}
   .events{flex:1 1 auto;min-height:80px;max-height:none}
   #sky{height:clamp(170px,26vh,300px)}
 }
+/* the real sky behind the page (stars.js), under everything, with a soft darkening towards the edges */
+#stars{position:fixed;inset:0;width:100%;height:100%;z-index:-2;pointer-events:none;display:block}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(120% 80% at 50% 30%,transparent 40%,rgba(7,9,11,.6) 100%)}
+.foot{background:rgba(7,9,11,.7)}
