@@ -335,3 +335,8 @@ button:not(.sw):not(.lbl){border-radius:4px}
 .events li.s-part:hover{background:rgba(226,182,92,.1)}
 .events li.s-part .part{opacity:.75}
 .events li.s-ko{background:none}
+/* not observable: muted text throughout (time and name), the selected moment's blue name too */
+.events li.s-ko .t,.events li.s-ko .what,.events li.s-ko .ko{color:var(--muted);opacity:.7}
+.events li.s-ko .t{opacity:1;color:#6f7b83}
+.events li.s-ko .what{opacity:1;color:#6f7b83}
+.events li.s-ko:hover .what,.events li.s-ko.on .what{color:var(--muted)}
