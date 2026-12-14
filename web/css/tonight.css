@@ -257,3 +257,8 @@ a.brand:hover span{text-decoration:underline;text-underline-offset:5px;text-deco
 .legend{min-height:20px;align-items:center;line-height:20px}
 #skynote{line-height:20px}
 .skyh #skynote{margin-left:auto;text-align:right}
+/* legend centred under the chart; the axis note keeps the right edge */
+.legend{justify-content:center;position:relative}
+.legend .grow{display:none}
+@media (min-width:1320px){#axisA,#axisO{position:absolute;right:0;top:0}}
+@media (max-width:1319px){#axisA,#axisO{color:#6f7b83}}
