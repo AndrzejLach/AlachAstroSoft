@@ -191,3 +191,5 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .site input{min-height:32px}
 .site button{min-height:32px;font-size:13px}
 .verdict .note{font-size:12px}
+.site .alim{display:inline-flex;align-items:center;gap:6px}
+.site #alim{width:52px}

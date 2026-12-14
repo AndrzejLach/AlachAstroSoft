@@ -50,7 +50,7 @@ const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
   ymd: null, cur: null, sky: store.get('sky', false), names: store.get('names', true),
-  grs: null, tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'),
+  grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'),
 };
 
 // --- formatting ---------------------------------------------------------------------------------------
@@ -70,7 +70,7 @@ const label = e => e.kind === 'grs' ? KIND.grs : `${e.moons.join(' + ')} ${KIND[
 const cmSys = () => (eph.systems().includes('II') ? 'II' : eph.systems().includes('III') ? 'III' : eph.systems().includes('Clouds') ? 'Clouds' : eph.systems()[0]);
 const limits = () => {
   const o = manifest.observing;
-  return { sun: o.twilight_planets.includes(st.planet) ? 0 : o.sun_limit_deg, alt: o.min_altitude_deg };
+  return { sun: o.twilight_planets.includes(st.planet) ? 0 : o.sun_limit_deg, alt: st.alim ?? o.min_altitude_deg };
 };
 const moonColour = (name, i) => MOON_COLOURS[name] || PALETTE[i % PALETTE.length];
 
@@ -682,12 +682,19 @@ $('tonight').onclick = () => { st.ymd = nightOf(jdFromMs(Date.now()), st.site); 
 function siteChanged() {
   st.site = { lat: Math.round(st.site.lat * 10) / 10, lon: Math.round(st.site.lon * 10) / 10 };
   $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1);
+  $('alim').value = limits().alt;
   store.set('site', st.site); full(true);
 }
 for (const id of ['lat', 'lon']) $(id).addEventListener('change', () => {
   const v = parseFloat($(id).value.replace(',', '.'));
   if (isFinite(v)) { if (id === 'lat') st.site.lat = Math.max(-89.9, Math.min(89.9, v)); else st.site.lon = ((v + 540) % 360) - 180; }
   siteChanged();
+});
+// altitude limit (default from the build's [observing], 20 deg); empty = back to the default
+$('alim').addEventListener('change', () => {
+  const t = $('alim').value.trim(), v = parseFloat(t.replace(',', '.'));
+  st.alim = t === '' || !isFinite(v) ? null : Math.round(Math.max(0, Math.min(80, v)));
+  store.set('alim', st.alim); $('alim').value = limits().alt; full(true);
 });
 $('geo').onclick = () => {
   if (!navigator.geolocation) { $('geonote').textContent = 'This browser cannot give a location: type it.'; return; }
@@ -750,7 +757,7 @@ async function start() {
   const n = params.get('n');
   st.ymd = n && /^\d{4}-\d\d-\d\d$/.test(n) ? n.split('-').map(Number) : nightOf(jdFromMs(Date.now()), st.site);
   st.grs = store.get('grs', null) || manifest.grs;
-  $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1);
+  $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1); $('alim').value = limits().alt;
   $('axisO').dataset.base = $('axisO').textContent; setTz(st.tz); setZoom(st.zoom); ori(st.sky); $('names').setAttribute('aria-pressed', st.names);
   planets(); credits(); grsNote();
   if (st.tab === 'm') showTab(true);
