@@ -7,7 +7,8 @@
 html{background:#07090b}
 html,body{margin:0;color:var(--ink)}
 body{font:16px/1.5 Geist,system-ui,-apple-system,sans-serif;overflow-x:clip}
-body.nv{filter:grayscale(1) sepia(1) saturate(7) hue-rotate(-38deg) brightness(.62)}
+/* night vision: brightness only, in red only (no green or blue light at all), dimmed; on the root so fixed parts follow */
+html.nv{filter:url(#nvred)}
 a{color:var(--sky)}
 button,input{font:inherit;color:inherit}
 button{background:rgba(29,34,39,.8);border:1px solid var(--line);border-radius:999px;min-height:38px;padding:0 14px;cursor:pointer;font-size:14px}
@@ -306,3 +307,15 @@ body.loading #disc,body.loading .verdict,body.loading .moment,body.loading .stag
 @media (max-width:700px){.top .gear span{display:none}.setmenu{width:min(260px,calc(100vw - 32px))}}
 .setmenu[hidden],.setrow[hidden]{display:none}
 .stage>.top{z-index:30}
+/* smaller corners: panels, popovers and dialogs 10 px, inputs, badges and calendar days 6 px (switches stay round) */
+.glass,dialog,.cal,.setmenu{border-radius:10px}
+input,.site input,.grs input{border-radius:6px}
+.badge{border-radius:6px}
+.calg button{border-radius:6px}
+button:not(.sw):not(.lbl){border-radius:4px}
+.top .seg{border-radius:6px}
+/* the calendar sits inside the night row: keep its buttons plain (not chips) */
+.night .cal button{background:none;font-weight:400}
+.night .calh button:hover:not([disabled]),.night .calg button:hover:not([disabled]):not(.sel),.night .calf button:hover{background:rgba(255,255,255,.07)}
+.night .calg button.sel{background:var(--acc);color:var(--onacc);font-weight:600}
+.night .calh button{font-size:18px}

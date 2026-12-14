@@ -406,7 +406,7 @@ function drawSky() {
   if (alt) o += `<circle cx="${cx}" cy="${Y(ca)}" r="5.5" fill="${ACC}" stroke="#121518" stroke-width="1.5"/>`;
   else for (const [mi, m] of moonsAt(eph, j).entries()) if (Math.abs(m.x) < RG) o += `<circle cx="${cx}" cy="${MY(m.x)}" r="3.5" fill="${moonColour(m.name, mi)}" stroke="#121518"/>`;
   const lbl = `${hm(j)} · ${ca.toFixed(0)}°`, lw = lbl.length * 6.8 + 18, lx = Math.min(Math.max(cx + 10, L), W - R - lw), ly = alt ? Math.max(top + 4, Y(ca) - 30) : top + 4;
-  o += `<rect x="${lx}" y="${ly}" width="${lw}" height="22" rx="11" fill="#121518" stroke="${ACC}"/><text x="${lx + lw / 2}" y="${ly + 15}" fill="#e7eaec" font-size="12" text-anchor="middle">${lbl}</text>`;
+  o += `<rect x="${lx}" y="${ly}" width="${lw}" height="22" rx="5" fill="#121518" stroke="${ACC}"/><text x="${lx + lw / 2}" y="${ly + 15}" fill="#e7eaec" font-size="12" text-anchor="middle">${lbl}</text>`;
   skyEl.innerHTML = o;
   skyEl._inv = px => t0 + (px - L) / (W - L - R) * (t1 - t0);
 }
@@ -845,7 +845,7 @@ addEventListener('keydown', ev => {
   else if (ev.key === '-') setZoom(st.zoom / 1.2);
   else if (ev.key === '0') setZoom(1);
 });
-$('nvbtn').onclick = () => { const on = document.body.classList.toggle('nv'); $('nvbtn').setAttribute('aria-pressed', on); };
+$('nvbtn').onclick = () => { const on = document.documentElement.classList.toggle('nv'); $('nvbtn').setAttribute('aria-pressed', on); };
 const ori = v => { st.sky = v; store.set('sky', v); $('oAxis').setAttribute('aria-pressed', !v); $('oSky').setAttribute('aria-pressed', v); schedule(); };
 $('oAxis').onclick = () => ori(false); $('oSky').onclick = () => ori(true);
 $('orbits').onclick = () => { st.orbits = !st.orbits; store.set('orbits', st.orbits); $('orbits').setAttribute('aria-pressed', st.orbits); schedule(); };
