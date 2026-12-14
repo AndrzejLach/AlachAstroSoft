@@ -260,13 +260,15 @@ const evTint = e => {
 const evIcon = e => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true" style="color:${evTint(e)}">${ICON[e.kind] || ICON.grs}</svg>`;
 
 function evlist() {
-  const hasMoons = st.planet === 'jupiter' || st.planet === 'saturn'; // moon events only for these two
+  const hasMoons = eph.moons().length > 0;
   $('grsrow').hidden = st.planet !== 'jupiter';
-  $('evnote').textContent = hasMoons ? 'Tonight · centre on the limb, like IMCCE · click one to go there' : (eph.moons().length ? `${NAMES[st.planet]}'s moons are on the disc and in the Moons chart; moon events are listed for Jupiter and Saturn only.` : `${NAMES[st.planet]} has no moons.`);
+  $('evnote').textContent = hasMoons ? 'Tonight · centre on the limb, like IMCCE · click one to go there' : `${NAMES[st.planet]} has no moons.`;
   const obs = e => e.observable === 'all' ? '<span class="ok">observable</span>' : e.observable === 'part' ? '<span class="part">partly observable</span>' : '<span class="ko">not observable</span>';
   const hid = (e, end) => (end ? e.hiddenB : e.hiddenA) ? ' title="this contact is hidden behind the planet"' : '';
   $('ev').innerHTML = events.map((e, i) => `<li data-i="${i}">${evIcon(e)}<span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span></li>`).join('') ||
-    (hasMoons ? '<li>No events this night.</li>' : '');
+    (hasMoons ? (st.planet === 'uranus' || st.planet === 'neptune'
+      ? `<li>No moon events this night: ${NAMES[st.planet]}'s moons pass in front of it only around its equinoxes, years apart.</li>`
+      : '<li>No events this night.</li>') : '');
 }
 
 // --- tonight's sky ---------------------------------------------------------------------------------------

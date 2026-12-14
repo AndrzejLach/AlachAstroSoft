@@ -54,9 +54,9 @@ MOON_PERIOD_D = {
 
 # Planets whose moons go into the packs (the page's disc and moon chart).
 MOON_PLANETS = (Planet.MARS, Planet.JUPITER, Planet.SATURN, Planet.URANUS, Planet.NEPTUNE)
-# Planets with moon events (transits, shadows...): Mars' moons are too small to see on the disc
-# and Uranus' / Neptune's hardly ever transit, so only Jupiter and Saturn.
-EVENT_PLANETS = (Planet.JUPITER, Planet.SATURN)
+# Planets with moon events (transits, shadows, occultations, eclipses): all with moons. Uranus' and
+# Neptune's moons only pass the planet near its equinoxes (none 2025-2028), so their lists are empty.
+EVENT_PLANETS = MOON_PLANETS
 
 
 def gmst_formula_hours(jd_utc: Arr) -> Arr:
