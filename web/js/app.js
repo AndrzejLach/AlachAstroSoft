@@ -607,8 +607,8 @@ function drawDisc() {
   // orbits (option): the half behind the planet first, so the disc hides it; the front half after the disc
   const orbits = st.orbits ? orbitPaths(j) : [];
   const orbit = front => orbits.forEach((o, i) => {
-    m.strokeStyle = moonColour(o.name, i); m.globalAlpha = front ? .5 : .3; m.lineWidth = 1.2 * dpr0;
-    m.setLineDash(front ? [] : [3 * dpr0, 4 * dpr0]);
+    m.strokeStyle = moonColour(o.name, i); m.globalAlpha = front ? .22 : .12; m.lineWidth = 0.8 * dpr0;
+    m.setLineDash(front ? [] : [2 * dpr0, 5 * dpr0]);
     m.beginPath(); let on = false;
     for (const p of o.pts) {
       if ((p[2] < 0) !== front) { on = false; continue; }
