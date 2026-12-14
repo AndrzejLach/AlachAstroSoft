@@ -211,3 +211,5 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .site input,.grs input{font-size:14px;min-height:32px;font-variant-numeric:tabular-nums}
 .site .unit::after,.grs .unit::after{font-size:14px}
 @media (max-width:900px){.site input,.grs input,.site .unit::after,.grs .unit::after{font-size:16px}}
+/* room between the event rows and the list's scroll bar (same gap whether or not it scrolls) */
+.events{padding-right:12px;scrollbar-gutter:stable}
