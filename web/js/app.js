@@ -605,6 +605,16 @@ const showTab = mom => {
   $('paneE').hidden = mom; $('paneM').hidden = !mom; schedule();
 };
 $('tabE').onclick = () => showTab(false); $('tabM').onclick = () => showTab(true);
+// calendar: the night label opens the browser's date picker (limited to the years the data covers)
+const ymdStr = y => `${y[0]}-${pad(y[1])}-${pad(y[2])}`;
+$('nightlbl').onclick = () => {
+  const p = $('pickdate'); p.value = ymdStr(st.ymd);
+  try { p.showPicker(); } catch { p.focus(); p.click(); }
+};
+$('pickdate').onchange = e => {
+  const v = e.target.value.split('-').map(Number);
+  if (v.length === 3 && v.every(n => n > 0)) { st.ymd = v; urlState(); full(); }
+};
 $('prev').onclick = () => { st.ymd = addDays(st.ymd, -1); urlState(); full(); };
 $('next').onclick = () => { st.ymd = addDays(st.ymd, 1); urlState(); full(); };
 $('tonight').onclick = () => { st.ymd = nightOf(jdFromMs(Date.now()), st.site); urlState(); full(); };
@@ -685,6 +695,7 @@ async function start() {
   if (st.tab === 'm') showTab(true);
   const ys = manifest.packs.map(s => +s.split('-').pop());
   $('span').textContent = `Data ${Math.min(...ys)}–${Math.max(...ys)}`;
+  $('pickdate').min = `${Math.min(...ys)}-01-01`; $('pickdate').max = `${Math.max(...ys)}-12-31`;
   $('built').textContent = `built ${manifest.built.slice(0, 10)}`;
   await full(); moonTabs(); urlState();
   const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement);
