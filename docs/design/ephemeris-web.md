@@ -149,11 +149,14 @@ data; JS interpolates and adds the site-dependent part.
   on it in translucent glass panels. Top bar: planet chips, Axis up / Sky, Names, night vision.
   Top left: the verdict (night stepper, "10 h 02 m observable", window, best moment, sunset / dark /
   rises / transit / dawn, site). Top right: the moment (altitude, airmass, Sun, CM I/II/III, disc
-  numbers, next two events). Bottom panel "Tonight's sky": on the left the **moon graph** (time
-  across, east–west offset up/down, the planet as a band, shadow transits dark on it, GRS diamonds)
-  with a slim altitude strip under it on the same time axis and one shared cursor; on the right the
-  **events** list (click one to move the cursor there). On a phone: top bar, planet, verdict, moment,
-  moon graph, events, stacked.
+  numbers, next two events). Under the planet, on the left the **moon graph** (time across,
+  east–west offset up/down, the planet as a band, shadow transits dark on it, GRS diamonds), on the
+  right the **events** list (click one to move the cursor there). At the bottom, full width,
+  **Tonight's sky as in the app**: altitude from noon to noon, day → twilights → night shading, the
+  observable part bold with a fill under it, the dashed limit, event dots on top, the drag cursor
+  with its "01:07 UT · 42°" pill, ticks in UT / local / CM II and the app's legend. The moon graph
+  shares its time axis and cursor. On a phone: top bar, planet, verdict, moment, moon graph, events,
+  tonight's sky, stacked.
 - **Globe**: SceneKit → three.js. The app already builds its mesh and texture coordinates in Swift from
   the map convention (body (x, z, −y), longitudes increasing to the left, planetographic latitudes);
   the same ~150 lines port to a `BufferGeometry` with the true spheroid flattening. Phase by a sun
@@ -161,9 +164,8 @@ data; JS interpolates and adds the site-dependent part.
   projected ellipses in the same shader (≤ 4 uniforms). Rings: one textured annulus with the globe's
   shadow computed in the shader, as the Python renderer does it. three.js r160 ≈ 150 KB gzipped.
   A 2D canvas fallback (orthographic disc, no texture) for old phones and as the test reference.
-- **Moon graph + timeline**: SVG; the altitude part ports the app's planner timeline (twilight bands,
-  limit line, drag cursor, UT with local beside it); the moon part ports the app's moon strip turned
-  to run across.
+- **Tonight's sky + moon graph**: SVG; the sky chart ports the app's planner timeline one to one;
+  the moon graph ports the app's moon strip turned to run across.
 - **Names on the disc**: belts/zones from `core/maps/features.py`'s nominal latitudes, GRS from the
   GRS longitude, moons by name — same labels as the app's Simulation "Names".
 
