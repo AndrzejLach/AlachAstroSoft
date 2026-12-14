@@ -262,3 +262,8 @@ a.brand:hover span{text-decoration:underline;text-underline-offset:5px;text-deco
 .legend .grow{display:none}
 @media (min-width:1320px){#axisA,#axisO{position:absolute;right:0;top:0}}
 @media (max-width:1319px){#axisA,#axisO{color:#6f7b83}}
+/* two-way toggles (UT / Local, Axis up / Sky): one track, the chosen side raised */
+.top .seg{display:inline-flex;background:#1a1f24;border-radius:6px;padding:2px;gap:2px}
+.top .seg button{background:none;min-height:26px;border-radius:4px;color:var(--muted)}
+.top .seg button:hover{background:rgba(255,255,255,.06);color:var(--ink)}
+.top .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
