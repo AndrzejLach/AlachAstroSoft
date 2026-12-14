@@ -251,12 +251,17 @@ MVP (W0 + W1) ≈ **2 working weeks**; everything ≈ 4–5 weeks.
   shading, phase, moon shadows; Jupiter's map is shifted in System II so its GRS sits at the GRS
   setting; Saturn's rings with globe/ring shadows (nominal ring brightness, not a ring map). Site,
   night, planet, tabs, orientation in localStorage; planet and night also in the URL (never the site).
+  Disc zoom 60-180 % (- / + buttons, - + 0 keys, pinch), remembered; default about a third of the
+  space between the panels.
   Geist from the repository (OFL), no third-party requests. Footer: one small line (data years,
   build date, "How it works" and "Planet map" dialogs with the credits).
+- **Resolution**: OPAL's Uranus and Neptune maps are 721 x 361 (2 px/deg), all Hubble gets from a
+  3.7″ / 2.3″ disc; the page cannot show more than that. Jupiter and Saturn are 10 px/deg.
 - **Map textures** (`texture_levels`): the reference maps' own colours (no grey-world balance: it
   lifted Mars' white point to the blue polar cap and turned Neptune grey), white at the 99.5th
   percentile of the seen brightness; nearly flat maps (Uranus, Neptune) stretched to 0.45..0.85;
-  unseen latitudes filled from the nearest seen row; Uranus (one filter) and Neptune (OPAL's green)
+  unimaged caps (Neptune north of +40, Uranus south of the equator) take the colour of the band beside
+  them, the last 3 deg of streaky rows dropped and the data faded in over 10 deg (no cut on the disc); Uranus (one filter) and Neptune (OPAL's green)
   get their usual mean colour, noted in the credit.
 - **Build**: `uv run derot web build [--years 2025-2027] [--planets ...]` -> `out/web/` (page, fonts,
   data/, maps/ from the reference maps installed in Application Support). Preview:

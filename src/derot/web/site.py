@@ -69,18 +69,43 @@ TINT = {"uranus": (0.72, 0.90, 0.95), "neptune": (0.45, 0.62, 1.0)}
 LOW_CONTRAST = 0.25  # (p99.5 - p0.5) / p99.5 of the seen brightness below this: stretch
 
 
+EDGE_TRIM_DEG = 3.0  # the last imaged rows next to an unimaged cap are limb streaks
+EDGE_FEATHER_DEG = 10.0  # imaged rows fade into the fill over this
+
+
 def _fill_unseen(img: NDArray[np.float32], seen: NDArray[np.bool_]) -> NDArray[np.float32]:
-    """Unseen cells take their row's mean, rows never seen the nearest seen row's (a smooth
-    guess, so the disc shows no black cap where the map has no data)."""
+    """Fill what the map never saw, without a visible edge. Rows partly seen: unseen cells take
+    the row's mean. Rows never seen (a polar cap, e.g. Neptune north of +40 in OPAL): the imaged
+    rows next to them lose their outer EDGE_TRIM_DEG (limb streaks), the cap takes the mean colour
+    of the imaged band next to it, and the imaged rows fade into that colour over
+    EDGE_FEATHER_DEG, so the disc shows neither a black cap nor a cut."""
     out = img.copy()
-    rows = np.nonzero(seen.any(axis=1))[0]
-    if not rows.size:
+    n = img.shape[0]
+    res = 180.0 / n
+    any_seen = seen.any(axis=1)
+    for r in np.nonzero(any_seen)[0]:
+        out[r][~seen[r]] = img[r][seen[r]].mean(axis=0)
+    trim, feather = round(EDGE_TRIM_DEG / res), max(1, round(EDGE_FEATHER_DEG / res))
+    idx = np.arange(n)
+    bad = np.nonzero(~any_seen)[0]
+    if not bad.size or bad.size == n:
         return out
-    means = {int(r): img[r][seen[r]].mean(axis=0) for r in rows}
-    for r in range(img.shape[0]):
-        near = int(rows[np.argmin(np.abs(rows - r))])
-        out[r][~seen[r]] = means[near]
-    return out
+    dist = np.min(np.abs(idx[:, None] - bad[None, :]), axis=1)  # rows to the nearest unseen row
+    good = dist > trim
+    row_mean = out.mean(axis=1)  # (n, C)
+    fill = np.empty_like(row_mean)
+    g = np.nonzero(good)[0]
+    for row in range(n):  # mean colour of the imaged band beside the nearest edge
+        edge = int(g[np.argmin(np.abs(g - row))])
+        up = edge >= row
+        side = np.arange(edge, edge + (feather if up else -feather), 1 if up else -1)
+        side = side[(side >= 0) & (side < n)]
+        side = side[good[side]]
+        fill[row] = row_mean[side].mean(axis=0)
+    w = np.clip((dist - trim) / feather, 0.0, 1.0)[:, None, None].astype(np.float32)
+    w[~good] = 0.0
+    res_img: NDArray[np.float32] = (w * out + (1.0 - w) * fill[:, None, :]).astype(np.float32)
+    return res_img
 
 
 def texture_levels(

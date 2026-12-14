@@ -17,6 +17,7 @@ const KIND = {
 const PLAIN = { mercury: [168, 160, 150], venus: [232, 220, 190], mars: [200, 120, 80], jupiter: [225, 205, 175], saturn: [220, 200, 160], uranus: [170, 215, 220], neptune: [110, 150, 220] };
 const BELTS = [['NTB', 24], ['NEB', 12], ['EZ', 0], ['SEB', -14], ['STB', -27]];
 const GRS_LAT = -22.5;
+const ZOOM = [0.6, 1.8]; // the disc's zoom range (1 = default size)
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem('pt.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -30,7 +31,7 @@ const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
   ymd: null, cur: null, sky: store.get('sky', false), names: store.get('names', true),
-  grs: null, skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'),
+  grs: null, zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'),
 };
 
 // --- formatting ---------------------------------------------------------------------------------------
@@ -314,10 +315,10 @@ function layout(ringB) {
   const stg = cv.parentElement.getBoundingClientRect(), narrow = innerWidth <= 700, sp = document.querySelector('.space').getBoundingClientRect();
   cv.style.height = narrow ? (sp.bottom - stg.top + 20) + 'px' : '';
   const ex = st.planet === 'saturn' ? 2.35 : 1, ey = ringB === undefined ? 1 : Math.max(1, 2.35 * Math.abs(Math.sin(ringB * D)));
-  if (narrow) { const W = stg.width; return { W, cx: W / 2, cy: (sp.top + sp.bottom) / 2 - stg.top, R: Math.min(W * .38 / ex, sp.height * .44 / ey) }; }
+  if (narrow) { const W = stg.width; return { W, cx: W / 2, cy: (sp.top + sp.bottom) / 2 - stg.top, R: Math.min(W * .3 / ex, sp.height * .36 / ey) * st.zoom }; }
   const W = stg.width, topY = document.querySelector('.top').getBoundingClientRect().bottom - stg.top;
   const botY = document.querySelector('.sky').getBoundingClientRect().top - stg.top;
-  const R = Math.min(W * .2 * (ex > 1 ? 1.42 : 1) / ex, Math.max(110, (botY - topY) * .42) / ey);
+  const R = Math.min(W * .15 * (ex > 1 ? 1.42 : 1) / ex, Math.max(90, (botY - topY) * .33) / ey) * st.zoom;
   return { W, cx: W / 2, cy: (topY + botY) / 2 + 10, R };
 }
 
@@ -330,7 +331,7 @@ function drawDisc() {
   const kd = g.pold / g.eqd, sun = sunDir(g), saturn = st.planet === 'saturn';
   const ext = saturn ? 2.3 : 1;
   let R = lay.R * dpr0, scale = 1;
-  const maxPx = 700;
+  const maxPx = 900;
   if (R * ext > maxPx / 2) { scale = (R * ext) / (maxPx / 2); }
   const Rr = R / scale, B = Math.ceil(Rr * ext) + 2, N = 2 * B;
   off.width = off.height = N;
@@ -531,6 +532,21 @@ function grsNote() {
   $('grssrc').textContent = st.grs.source === 'yours' ? 'your value' : `from ${st.grs.source || 'the author\'s maps'}`;
 }
 for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => $(b.dataset.open).showModal();
+function setZoom(z) {
+  st.zoom = Math.round(Math.min(ZOOM[1], Math.max(ZOOM[0], z)) * 100) / 100; store.set('zoom', st.zoom);
+  $('zout').disabled = st.zoom <= ZOOM[0]; $('zin').disabled = st.zoom >= ZOOM[1];
+  $('zin').title = `Zoom in (${Math.round(st.zoom * 100)} %)`; $('zout').title = `Zoom out (${Math.round(st.zoom * 100)} %)`;
+  schedule();
+}
+$('zin').onclick = () => setZoom(st.zoom * 1.2); $('zout').onclick = () => setZoom(st.zoom / 1.2);
+$('zout').ondblclick = $('zin').ondblclick = ev => { ev.preventDefault(); };
+cv.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); setZoom(st.zoom * Math.exp(-ev.deltaY * 0.01)); }, { passive: false });
+addEventListener('keydown', ev => {
+  if (ev.target.closest('input')) return;
+  if (ev.key === '+' || ev.key === '=') setZoom(st.zoom * 1.2);
+  else if (ev.key === '-') setZoom(st.zoom / 1.2);
+  else if (ev.key === '0') setZoom(1);
+});
 $('nvbtn').onclick = () => { const on = document.body.classList.toggle('nv'); $('nvbtn').setAttribute('aria-pressed', on); };
 const ori = v => { st.sky = v; store.set('sky', v); $('oAxis').setAttribute('aria-pressed', !v); $('oSky').setAttribute('aria-pressed', v); schedule(); };
 $('oAxis').onclick = () => ori(false); $('oSky').onclick = () => ori(true);
@@ -543,7 +559,7 @@ async function start() {
   st.ymd = n && /^\d{4}-\d\d-\d\d$/.test(n) ? n.split('-').map(Number) : nightOf(jdFromMs(Date.now()), st.site);
   st.grs = store.get('grs', null) || manifest.grs;
   $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1);
-  ori(st.sky); $('names').setAttribute('aria-pressed', st.names);
+  setZoom(st.zoom); ori(st.sky); $('names').setAttribute('aria-pressed', st.names);
   planets(); credits(); grsNote();
   if (st.tab === 'm') showTab(true);
   const ys = manifest.packs.map(s => +s.split('-').pop());
