@@ -253,3 +253,7 @@ a.brand:hover span{text-decoration:underline;text-underline-offset:5px;text-deco
 .tabs button::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;border-radius:2px;background:var(--acc);opacity:0;transform:scaleX(.6);transition:opacity .18s ease,transform .22s cubic-bezier(.2,.7,.2,1)}
 .tabs button[aria-selected=true]::after{opacity:1;transform:none}
 .skyh{align-items:flex-end}.skyh h2,.skyh .note{padding-bottom:7px}
+/* no shift when switching tabs: legend rows and the sky hint keep one height */
+.legend{min-height:20px;align-items:center;line-height:20px}
+#skynote{line-height:20px}
+.skyh #skynote{margin-left:auto;text-align:right}
