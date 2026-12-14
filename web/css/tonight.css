@@ -370,3 +370,6 @@ button:not(.sw):not(.lbl){border-radius:4px}
   /* the charts run the full width of the screen */
   .stage>.sky #sky{margin:0 calc(-1 * max(16px, 2.4vw));width:calc(100% + 2 * max(16px, 2.4vw))}
 }
+/* desktop: the night summary sits straight on the sky, no panel (a soft shadow keeps it readable over stars) */
+.row2>.verdict{background:none;border:0;-webkit-backdrop-filter:none;backdrop-filter:none;padding-left:0;padding-top:4px;text-shadow:0 1px 3px rgba(0,0,0,.85),0 0 12px rgba(0,0,0,.6)}
+.row2>.verdict input,.row2>.verdict button{text-shadow:none}
