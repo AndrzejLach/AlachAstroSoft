@@ -1,7 +1,11 @@
 # Ephemerides on the web — concept
 
-Status: **concept for the owner (2026-12-13). Nothing built.** Visual mock: the private artifact
-"Planet tonight web concept" (https://claude.ai/artifact/A1f5W1ytEp3MeA2YoYP3KR, mock data, labelled as such; source `out/web-concept/index.html`, git-ignored).
+Status: **W0 + most of W1 built (2026-12-14), not deployed.** Owner: "build it" (the recommended answers to §8
+taken as the defaults). Code: `src/derot/web/` (packs, site build, golden values), `derot web build|golden`,
+page in `web/` (plain ES modules, no build step: TypeScript + Vite were dropped as needless for ~1 000
+lines; the `node:test` suite runs on the Node in CI). Validation: docs/validation/ephemeris-web.md.
+Still open from W1: city search, Lighthouse check, deploy to alach.pl (needs the owner's OK).
+Concept mock: https://claude.ai/artifact/A1f5W1ytEp3MeA2YoYP3KR (source `out/web-concept/index.html`, git-ignored).
 
 Owner's request: "make online / browser version of ephemerides — just plan and present concept".
 
@@ -226,3 +230,28 @@ MVP (W0 + W1) ≈ **2 working weeks**; everything ≈ 4–5 weeks.
 6. **Map textures**: OPAL/SSS downscaled with credits (recommended), or a plain shaded disc only.
 7. **Language**: English (recommended, like the app and the sessions tables), Polish later, or both at once.
 8. **Code location**: `web/` in this repo, build copied to the site repo (recommended), or a separate repo.
+
+## 9. As built (2026-12-14)
+
+- **Packs** (`src/derot/web/packs.py`): per planet per UTC year, `<planet>-<year>.json` (header, layout,
+  that year's moon events from the core's event finder) + `.bin` (float32 Chebyshev coefficients).
+  Geometry in 1-day segments, 10 coefficients: RA/Dec of date, distance, diameters, CM per system,
+  P, De, Ds, phase, illuminated fraction, bright limb, ring B, Sun RA/Dec/distance, and GAST minus
+  the IAU 1982 GMST formula (so the browser's sidereal time equals Skyfield's). Moons (Jupiter,
+  Saturn): x / y / depth in equatorial radii, segments of 1/6 orbit, 12 coefficients. Fit error far
+  under 1 % of the phase-1 tolerances (tests/test_web_packs.py). Seven planets x three years: 10 MB,
+  ~30 s to build on 6 cores; a night loads one planet's year (~0.7 MB for Jupiter).
+- **Browser maths** (`web/js/ephem.js`): pack evaluation, alt/az with diurnal parallax, crossings
+  bisected to 1 s, night plan as `core/ephem/night.py`, GRS transits from CM II, moon states and
+  shadows from ray hits on the spheroid (the shadow is drawn where the moon's shadow falls, its
+  times come from the core's events). `web/tests/ephem.test.mjs` compares it with the core on three
+  nights x three sites (`tests/data/web/golden.json`, from `derot web golden`).
+- **Page** (`web/index.html`, `js/app.js`, `css/tonight.css`): the concept's layout. Disc drawn per
+  pixel from the reference map (OPAL / Solar System Scope, 2048 x 1024 JPEG with credit), Minnaert
+  shading, phase, moon shadows; Jupiter's map is shifted in System II so its GRS sits at the GRS
+  setting; Saturn's rings with globe/ring shadows (nominal ring brightness, not a ring map). Site,
+  night, planet, tabs, orientation in localStorage; planet and night also in the URL (never the site).
+  Geist from the repository (OFL), no third-party requests.
+- **Build**: `uv run derot web build [--years 2025-2027] [--planets ...]` -> `out/web/` (page, fonts,
+  data/, maps/ from the reference maps installed in Application Support). Preview:
+  `python3 -m http.server -d out/web`.

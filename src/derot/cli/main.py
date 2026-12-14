@@ -32,6 +32,7 @@ def _register() -> None:
     from derot.cli.serve import serve_cmd
     from derot.cli.simulate import simulate_cmd
     from derot.cli.stack import grade_cmd, ingest_cmd, stack_cmd
+    from derot.cli.web import web_app
 
     app.command()(ephem)
     app.command("events")(events_cmd)
@@ -62,6 +63,7 @@ def _register() -> None:
     app.add_typer(equipment_app, name="equipment")
     app.add_typer(kernels_app, name="kernels")
     app.add_typer(refmaps_app, name="refmaps")
+    app.add_typer(web_app, name="web")
 
 
 @app.callback()

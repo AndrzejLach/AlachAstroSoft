@@ -1,0 +1,297 @@
+"""Assemble the static web page (docs/design/ephemeris-web.md): page files from ``web/``, ephemeris
+packs per planet and year, downscaled reference-map textures with their credits, and a manifest.
+Also writes the golden values the browser code is tested against (``derot web golden``)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import warnings
+from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from astropy.time import Time
+
+from derot.core.ephem.bodies import Planet
+from derot.web.packs import MOON_PLANETS, PACK_VERSION, build_pack, year_bounds
+
+PLANET_ORDER = [
+    Planet.MERCURY, Planet.VENUS, Planet.MARS, Planet.JUPITER,
+    Planet.SATURN, Planet.URANUS, Planet.NEPTUNE,
+]  # fmt: skip
+
+# System II longitude of the GRS in a reference map, where it was checked (refmaps.json notes).
+TEXTURE_GRS_II = {"opal-jupiter-2025a": 80.0}
+TEXTURE_SIZE = (2048, 1024)
+
+
+def web_source() -> Path:
+    """The page's own files (repository ``web/``)."""
+    return Path(__file__).resolve().parents[3] / "web"
+
+
+def _pack_job(args: tuple[str, int, str]) -> str:
+    name, year, out = args
+    planet = Planet.parse(name)
+    a, b = year_bounds(year)
+    build_pack(planet, a, b, Path(out), f"{planet.value}-{year}")
+    return f"{name} {year}"
+
+
+def build_packs(
+    planets: list[Planet],
+    years: list[int],
+    data_dir: Path,
+    workers: int = 4,
+    progress: Callable[[str], None] | None = None,
+) -> None:
+    jobs = [(p.value, y, str(data_dir)) for p in planets for y in years]
+    if workers <= 1:
+        for j in jobs:
+            done = _pack_job(j)
+            if progress:
+                progress(done)
+        return
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        for done in ex.map(_pack_job, jobs):
+            if progress:
+                progress(done)
+
+
+def export_textures(planets: list[Planet], maps_dir: Path) -> dict[str, Any]:
+    """Reference maps installed in Application Support, downscaled to JPEG with their credits.
+    Jupiter's map also gets its System III -> II offset and GRS longitude, so the page can put the
+    map's GRS where the GRS setting says it is now."""
+    import cv2
+
+    from derot.core.ephem.geometry import planet_geometry
+    from derot.core.maps.build import display_white
+    from derot.core.maps.globe import load_map
+    from derot.core.simulate.refmaps import installed
+
+    out: dict[str, Any] = {}
+    maps_dir.mkdir(parents=True, exist_ok=True)
+    for planet in planets:
+        found = installed(planet)
+        if not found:
+            continue
+        inst = found[0]
+        m = load_map(inst.tif, balance=True)
+        white = display_white(m) or float(np.percentile(m.image, 99.8))
+        img = np.clip(m.image / white, 0.0, 1.0)
+        if img.ndim == 2:
+            img = np.repeat(img[:, :, None], 3, axis=2)
+        small = cv2.resize(img, TEXTURE_SIZE, interpolation=cv2.INTER_AREA)
+        bgr = (small[:, :, ::-1] * 255.0 + 0.5).astype(np.uint8)
+        name = f"{planet.value}.jpg"
+        cv2.imwrite(str(maps_dir / name), bgr, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        log = m.log
+        meta: dict[str, Any] = {
+            "file": f"maps/{name}",
+            "system": m.system,
+            "lon_increasing": log.get("lon_increasing", "left"),
+            "title": log.get("title", ""),
+            "credit": log.get("credit", ""),
+            "licence": log.get("licence", ""),
+            "changes": "reprojected to the map convention, colour-balanced and downscaled",
+        }
+        ref_id = str(log.get("refmap_id", ""))
+        if planet is Planet.JUPITER and ref_id in TEXTURE_GRS_II and log.get("mid_time"):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                g = planet_geometry(planet, Time(str(log["mid_time"]), scale="utc"))
+            meta["to_ii_offset"] = (g.cm_deg["II"] - g.cm_deg[m.system]) % 360.0
+            meta["grs_lon_ii"] = TEXTURE_GRS_II[ref_id]
+        out[planet.value] = meta
+    return out
+
+
+def grs_default() -> dict[str, Any] | None:
+    from derot.core.ephem.events import grs_from_config
+
+    try:
+        g = grs_from_config()
+    except Exception:  # no GRS configured: the page asks the visitor
+        return None
+    return {
+        "lon_ii": g.lon_ii_deg,
+        "epoch_jd": g.epoch_jd_utc,
+        "drift_deg_per_month": g.drift_deg_per_month,
+        "source": g.source,
+    }
+
+
+def observing_defaults() -> dict[str, Any]:
+    from derot.core.config import OBSERVING_DEFAULTS, TWILIGHT_PLANETS
+
+    return {
+        "sun_limit_deg": float(OBSERVING_DEFAULTS["sun_limit_deg"]),
+        "min_altitude_deg": float(OBSERVING_DEFAULTS["min_altitude_deg"]),
+        "twilight_planets": sorted(TWILIGHT_PLANETS),
+    }
+
+
+def build_site(
+    out: Path,
+    planets: list[Planet],
+    years: list[int],
+    workers: int = 4,
+    packs: bool = True,
+    progress: Callable[[str], None] | None = None,
+) -> Path:
+    """Copy the page, build packs and textures, write ``data/manifest.json``."""
+    src = web_source()
+    out.mkdir(parents=True, exist_ok=True)
+    for f in src.rglob("*"):
+        rel = f.relative_to(src)
+        if f.is_dir() or rel.parts[0] in ("tests", "node_modules") or f.name == "package.json":
+            continue
+        dest = out / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, dest)
+    fonts = Path(__file__).resolve().parents[1] / "resources" / "fonts"
+    (out / "fonts").mkdir(exist_ok=True)
+    for f in fonts.iterdir():
+        shutil.copy2(f, out / "fonts" / f.name)
+    data = out / "data"
+    if packs:
+        build_packs(planets, years, data, workers, progress)
+    textures = export_textures(planets, out / "maps")
+    have = sorted(p.stem for p in data.glob("*.json") if p.stem != "manifest")
+    manifest = {
+        "version": PACK_VERSION,
+        "built": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "planets": [p.value for p in PLANET_ORDER if p in planets],
+        "moon_planets": [p.value for p in MOON_PLANETS],
+        "packs": have,
+        "grs": grs_default(),
+        "observing": observing_defaults(),
+        "textures": textures,
+    }
+    (data / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    return out
+
+
+# -- golden values for the browser tests ----------------------------------------------------------
+
+GOLDEN_CASES = [
+    ("jupiter", "2026-01-18"),
+    ("saturn", "2026-11-08"),
+    ("venus", "2026-05-09"),
+]
+GOLDEN_SITES = [(52.0, 20.0, 0.0), (-33.9, 18.4, 0.0), (35.0, -106.0, 1600.0)]
+GOLDEN_GRS = {"lon_ii": 80.0, "epoch_jd": 2461040.5, "drift_deg_per_month": 1.5}
+
+
+def _iso(jd: float | None) -> float | None:
+    return None if jd is None else round(float(jd), 7)
+
+
+def golden(out_dir: Path) -> Path:
+    """Short packs around each golden night and the core's answers for them (tests/data/web)."""
+    from derot.core.ephem.events import (
+        GrsSetting,
+        double_shadows,
+        grs_transits,
+        moon_events,
+        moon_offsets,
+    )
+    from derot.core.ephem.geometry import Site, planet_geometry
+    from derot.core.ephem.night import night_plan
+    from derot.core.ephem.sky import SUN, altaz
+    from derot.web.packs import moon_depth
+
+    packs_dir = out_dir / "packs"
+    cases: list[dict[str, Any]] = []
+    for name, night in GOLDEN_CASES:
+        planet = Planet.parse(name)
+        d = date.fromisoformat(night)
+        start = float(Time(f"{night}T00:00:00", scale="utc").jd) - 1.0
+        end = start + 4.0
+        stem = f"{name}-{night}"
+        build_pack(planet, start, end, packs_dir, stem)
+        rng = np.random.default_rng(7)
+        times = np.sort(rng.uniform(start + 0.5, end - 0.5, 12))
+        geom = []
+        for jd in times:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                g = planet_geometry(planet, Time(float(jd), format="jd", scale="utc"))
+            row: dict[str, Any] = {
+                "jd": float(jd),
+                "ra": g.ra_deg,
+                "dec": g.dec_deg,
+                "eqd": g.eq_diameter_arcsec,
+                "P": g.pole_pa_deg,
+                "De": g.de_graphic_deg,
+                "phase": g.phase_angle_deg,
+                "cm": dict(g.cm_deg),
+            }
+            if planet in MOON_PLANETS:
+                arr = np.array([jd])
+                offs = moon_offsets(planet, arr)
+                dz = moon_depth(planet, arr)
+                row["moons"] = {
+                    m: [float(o["x"][0]), float(o["y"][0]), float(dz[m][0])]
+                    for m, o in offs.items()
+                    if m in dz
+                }
+            geom.append(row)
+        sites = []
+        for lat, lon, elev in GOLDEN_SITES:
+            site = Site(lat, lon, elev)
+            p = night_plan(planet, d, site, sun_limit_deg=-12.0, min_alt_deg=20.0)
+            jd = np.linspace(p.start_jd, p.end_jd, 9)
+            alt, az = altaz(planet, jd, site)
+            salt = altaz(SUN, jd, site)[0]
+            sites.append(
+                {
+                    "site": [lat, lon, elev],
+                    "start": p.start_jd,
+                    "end": p.end_jd,
+                    "sunset": _iso(p.sunset_jd),
+                    "sunrise": _iso(p.sunrise_jd),
+                    "twilight": {k: [_iso(v[0]), _iso(v[1])] for k, v in p.twilight.items()},
+                    "rise": _iso(p.planet_rise_jd),
+                    "transit": _iso(p.planet_transit_jd),
+                    "set": _iso(p.planet_set_jd),
+                    "max_alt": p.max_alt_deg,
+                    "observable": [[i.start_jd, i.end_jd] for i in p.observable],
+                    "samples": {
+                        "jd": jd.tolist(),
+                        "alt": alt.tolist(),
+                        "az": az.tolist(),
+                        "sun_alt": salt.tolist(),
+                    },
+                }
+            )
+        case: dict[str, Any] = {"planet": name, "night": night, "pack": stem, "geometry": geom,
+                                "sites": sites}  # fmt: skip
+        if planet in MOON_PLANETS:
+            evs = moon_events(planet, start, end)
+            evs = evs + double_shadows(evs)
+            case["events"] = sorted(
+                [[e.kind.value, list(e.moons), e.start.jd_utc, e.end.jd_utc] for e in evs
+                 if start <= e.start.jd_utc < end],
+                key=lambda r: (r[2], r[0]),
+            )  # fmt: skip
+        if planet is Planet.JUPITER:
+            gs = GrsSetting(
+                GOLDEN_GRS["lon_ii"], GOLDEN_GRS["epoch_jd"], GOLDEN_GRS["drift_deg_per_month"]
+            )
+            case["grs"] = {
+                **GOLDEN_GRS,
+                "transits": [e.start.jd_utc for e in grs_transits(gs, start + 0.5, end - 0.5)],
+                "range": [start + 0.5, end - 0.5],
+            }
+        cases.append(case)
+    path = out_dir / "golden.json"
+    path.write_text(json.dumps({"cases": cases}, indent=1))
+    return path
+
+
+__all__ = ["PLANET_ORDER", "build_packs", "build_site", "export_textures", "golden", "web_source"]

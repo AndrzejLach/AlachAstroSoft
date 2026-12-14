@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planet tonight · AlachAstroSoft</title>
+<meta name="description" content="When can you image Jupiter, Saturn and the other planets tonight from where you are: observable window, best moment, moon transits and shadows, Great Red Spot times, central meridians. Free, runs in your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23FF7A59%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/tonight.css">
+</head>
+<body>
+<section class="stage" aria-label="Night planner">
+  <canvas id="disc" aria-label="The planet at the chosen moment"></canvas>
+
+  <div class="top glass">
+    <div class="brand">Alach<b>AstroSoft</b><span>Planet tonight</span></div>
+    <div class="chips" id="planets" role="group" aria-label="Planet"></div>
+    <div class="grow"></div>
+    <div class="discctl">
+      <button id="oAxis" aria-pressed="true" title="The planet's north pole up">Axis up</button>
+      <button id="oSky" aria-pressed="false" title="Celestial north up, east left">Sky</button>
+      <button id="names" aria-pressed="true">Names</button>
+      <button id="nvbtn" aria-pressed="false">Night vision</button>
+    </div>
+  </div>
+
+  <div class="row2">
+    <section class="verdict glass">
+      <div class="night"><button id="prev" aria-label="Previous night">‹</button><span id="nightlbl"></span><button id="next" aria-label="Next night">›</button><button id="tonight" class="small">Tonight</button></div>
+      <h1 id="vh">Loading…</h1>
+      <p id="vw"></p>
+      <p id="vb"></p>
+      <dl class="facts" id="facts"></dl>
+      <div class="site">
+        <label for="lat">Site</label>
+        <input id="lat" inputmode="decimal" aria-label="Latitude, degrees north">°N
+        <input id="lon" inputmode="decimal" aria-label="Longitude, degrees east">°E
+        <button id="geo">Use my location</button>
+      </div>
+      <div class="note" id="geonote">Your location stays in this browser: the page has no server.</div>
+    </section>
+    <section class="moment glass">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tabE" aria-selected="true" aria-controls="paneE">Events</button>
+        <button role="tab" id="tabM" aria-selected="false" aria-controls="paneM">Moment</button>
+      </div>
+      <div id="paneE" role="tabpanel" aria-labelledby="tabE">
+        <div class="note" id="evnote">Tonight · centre on the limb, like IMCCE · click one to go there</div>
+        <ul class="events" id="ev"></ul>
+        <div class="grs" id="grsrow"><label for="grs">GRS longitude</label><input id="grs" inputmode="decimal">° System II <span id="grssrc"></span></div>
+      </div>
+      <div id="paneM" role="tabpanel" aria-labelledby="tabM" hidden>
+        <h3 id="mh"></h3>
+        <div class="sub" id="ms"></div>
+        <dl class="kv" id="mkv"></dl>
+        <div class="grp">Next</div>
+        <dl class="kv" id="mnext"></dl>
+      </div>
+    </section>
+  </div>
+
+  <div class="space"><div class="badge" id="badge"></div></div>
+  <div class="credit" id="credit"></div>
+
+  <section class="glass sky">
+    <div class="skyh"><h2>Tonight's sky</h2>
+      <div class="tabs stabs" role="tablist"><button role="tab" id="tabA" aria-selected="true">Altitude</button><button role="tab" id="tabO" aria-selected="false">Moons</button></div>
+      <span class="note" id="skynote">drag anywhere to set the moment · ← → keys</span></div>
+    <svg id="sky" tabindex="0" role="slider" aria-label="Moment in the night" aria-valuetext=""></svg>
+    <div class="legend" id="legA"><span><i style="background:#e7eaec"></i>observable</span><span><i style="background:#E2B65C;height:3px"></i>altitude limit</span><span><i style="background:#FF7A59"></i>moment (drag)</span><span><i style="background:linear-gradient(90deg,#3b4652,#1c1f23)"></i>day → twilights → night</span><span class="grow"></span><span id="axisA">Times UT · your time</span></div>
+    <div class="legend" id="legO" hidden><span class="mleg" id="mleg"></span><span id="behindlbl">dashed = behind the planet</span><span id="shlbl"><i style="background:#0b0d0f;border:1px solid #3a434b"></i>shadow transit</span><span id="grslbl"><b style="color:#c46a4a">◆</b> GRS on the CM</span><span class="grow"></span><span id="axisO">East up, west down, as on the sky</span></div>
+  </section>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p><b>How it works.</b> Positions come from NASA/JPL DE440 and the JPL satellite ephemerides, computed by
+    <a href="https://alach.pl/astrosoft">AlachAstroSoft</a> (checked against JPL Horizons: central meridians within 0.1°,
+    P, De, Ds within 0.01°, moon offsets within 0.1″) and stored as compact tables; your browser adds your site.
+    Altitudes are without refraction; times are the centre of a moon or shadow on the limb, as IMCCE gives them.</p>
+    <p id="mapcredit"></p>
+    <p id="span"></p>
+  </div>
+</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

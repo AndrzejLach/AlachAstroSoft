@@ -1,0 +1,272 @@
+// Ephemerides in the browser: evaluate the packs written by `derot web build` (src/derot/web/packs.py)
+// and add the observer's site. Pure functions only (no DOM), so Node tests run the same code.
+// Times are UTC Julian dates (jd); the packs are geocentric, from the Horizons-tested Python core.
+
+export const D = Math.PI / 180;
+const RE_KM = 6378.137, AU_KM = 149597870.7;
+export const SUN_HORIZON = -0.8333, PLANET_HORIZON = -0.5667;
+export const TWILIGHT = { civil: -6, nautical: -12, astronomical: -18 };
+
+export const jdFromMs = ms => ms / 864e5 + 2440587.5;
+export const msFromJd = jd => (jd - 2440587.5) * 864e5;
+
+// --- packs ----------------------------------------------------------------------------------------
+
+export class Pack {
+  constructor(header, buffer) {
+    this.h = header;
+    this.data = new Float32Array(buffer);
+    this.start = header.start;
+    this.end = header.end;
+  }
+  has(name) { return name in this.h.q; }
+  covers(jd) { return jd >= this.start && jd <= this.end; }
+  value(name, jd) {
+    const q = this.h.q[name];
+    if (!q) return NaN;
+    const i = Math.min(q.nseg - 1, Math.max(0, Math.floor((jd - this.start) / q.seg)));
+    const x = 2 * (jd - (this.start + (i + 0.5) * q.seg)) / q.seg;
+    const o = q.offset + i * q.n, c = this.data;
+    let b1 = 0, b2 = 0;
+    for (let k = q.n - 1; k >= 1; k--) { const t = 2 * x * b1 - b2 + c[o + k]; b2 = b1; b1 = t; }
+    const v = x * b1 - b2 + c[o];
+    return q.wrap ? ((v % 360) + 360) % 360 : v;
+  }
+}
+
+// Several packs of one planet (years); picks the one that covers the moment.
+export class Ephemeris {
+  constructor(packs) {
+    this.packs = packs.slice().sort((a, b) => a.start - b.start);
+    this.info = packs[0].h.info;
+    this.planet = packs[0].h.planet;
+  }
+  get start() { return this.packs[0].start; }
+  get end() { return this.packs[this.packs.length - 1].end; }
+  pack(jd) {
+    for (const p of this.packs) if (jd < p.end) return p;
+    return this.packs[this.packs.length - 1];
+  }
+  covers(jd) { return jd >= this.start && jd <= this.end; }
+  v(name, jd) { return this.pack(jd).value(name, jd); }
+  has(name) { return this.packs[0].has(name); }
+  events(a, b) {
+    const out = [];
+    for (const p of this.packs) for (const e of p.h.events) if (e.b >= a && e.a <= b) out.push(e);
+    return out;
+  }
+  systems() { return Object.keys(this.packs[0].h.q).filter(k => k.startsWith('cm_')).map(k => k.slice(3)); }
+  moons() { return this.info.moons.filter(m => this.has(`moon_${m.name}_x`)); }
+}
+
+// --- the sky at a site -------------------------------------------------------------------------------
+
+// Sidereal time: the IAU 1982 GMST formula of UTC plus the pack's correction to Skyfield's GAST.
+export function gast(eph, jd) {
+  const g = 18.697374558 + 24.06570982441908 * (jd - 2451545.0) + eph.v('dgast', jd) / 3600;
+  return ((g % 24) + 24) % 24;
+}
+
+// Airless altitude and azimuth (deg) of the planet or the Sun, with the site's parallax.
+export function altaz(eph, body, jd, site) {
+  const sun = body === 'sun';
+  const ra = eph.v(sun ? 'sun_ra' : 'ra', jd), dec = eph.v(sun ? 'sun_dec' : 'dec', jd);
+  const dist = eph.v(sun ? 'sun_dist' : 'dist', jd);
+  const H = (gast(eph, jd) * 15 + site.lon - ra) * D, f = site.lat * D, d = dec * D;
+  const sa = Math.sin(f) * Math.sin(d) + Math.cos(f) * Math.cos(d) * Math.cos(H);
+  let alt = Math.asin(Math.max(-1, Math.min(1, sa)));
+  const az = Math.atan2(-Math.cos(d) * Math.sin(H), Math.sin(d) * Math.cos(f) - Math.cos(d) * Math.sin(f) * Math.cos(H));
+  alt -= Math.asin((RE_KM / (dist * AU_KM)) * Math.cos(alt)); // diurnal parallax
+  return [alt / D, ((az / D) + 360) % 360];
+}
+
+export function hourAngle(eph, jd, site) {
+  const h = gast(eph, jd) * 15 + site.lon - eph.v('ra', jd);
+  return ((h + 180) % 360 + 360) % 360 - 180;
+}
+
+export function parallactic(eph, jd, site) {
+  const ha = hourAngle(eph, jd, site) * D, f = site.lat * D, d = eph.v('dec', jd) * D;
+  return Math.atan2(Math.sin(ha), Math.tan(f) * Math.cos(d) - Math.sin(d) * Math.cos(ha)) / D;
+}
+
+export function airmass(alt) { // Kasten & Young (1989)
+  return alt <= 0 ? null : 1 / (Math.sin(alt * D) + 0.50572 * Math.pow(alt + 6.07995, -1.6364));
+}
+
+// Moments in [a, b] where f(jd) - level changes sign, bisected to a second.
+export function crossings(f, a, b, level, stepMin = 10) {
+  const n = Math.max(2, Math.ceil((b - a) * 1440 / stepMin) + 1), out = [];
+  let x0 = a, y0 = f(a) - level;
+  for (let i = 1; i < n; i++) {
+    const x1 = a + (b - a) * i / (n - 1), y1 = f(x1) - level;
+    if (Math.sign(y0) * Math.sign(y1) < 0) {
+      let lo = x0, hi = x1, flo = y0;
+      while ((hi - lo) * 86400 > 1) {
+        const m = (lo + hi) / 2, fm = f(m) - level;
+        if (Math.sign(fm) === Math.sign(flo)) { lo = m; flo = fm; } else hi = m;
+      }
+      out.push({ jd: (lo + hi) / 2, rising: y0 < 0 });
+    }
+    x0 = x1; y0 = y1;
+  }
+  return out;
+}
+
+// Night of a date (its evening): local mean noon to noon at the site's longitude.
+export function nightBounds(y, m, d, site) {
+  const noon = jdFromMs(Date.UTC(y, m - 1, d, 12)) - site.lon / 360;
+  return [noon, noon + 1];
+}
+
+export function nightOf(jd, site) { // [y, m, d] of the night a moment belongs to
+  const dt = new Date(msFromJd(Math.floor(jd + site.lon / 360))); // JD days start at noon
+  return [dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate()];
+}
+
+function intervals(f, level, a, b, below) {
+  const cuts = crossings(f, a, b, level).map(c => c.jd), edges = [a, ...cuts, b], out = [];
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const x = edges[i], y = edges[i + 1], v = f((x + y) / 2);
+    if (below ? v < level : v > level) {
+      if (out.length && Math.abs(out[out.length - 1][1] - x) < 1e-9) out[out.length - 1][1] = y;
+      else out.push([x, y]);
+    }
+  }
+  return out;
+}
+
+function intersect(xs, ys) {
+  const out = [];
+  for (const x of xs) for (const y of ys) {
+    const a = Math.max(x[0], y[0]), b = Math.min(x[1], y[1]);
+    if (b - a > 1e-6) out.push([a, b]);
+  }
+  return out.sort((p, q) => p[0] - q[0]);
+}
+
+// The night planner (core/ephem/night.py): twilight, rise / transit / set, observable stretches.
+export function nightPlan(eph, ymd, site, sunLimit, minAlt, stepMin = 5) {
+  const [a, b] = nightBounds(...ymd, site);
+  const palt = j => altaz(eph, 'planet', j, site)[0], salt = j => altaz(eph, 'sun', j, site)[0];
+  const first = (xs, rising) => { const c = xs.find(c => c.rising === rising); return c ? c.jd : null; };
+  const sc = crossings(salt, a, b, SUN_HORIZON);
+  const twilight = {};
+  for (const [k, lvl] of Object.entries(TWILIGHT)) {
+    const cs = crossings(salt, a, b, lvl);
+    twilight[k] = [first(cs, false), first(cs, true)];
+  }
+  const darkList = intervals(salt, sunLimit, a, b, true);
+  const pc = crossings(palt, a, b, PLANET_HORIZON);
+  const tr = crossings(j => hourAngle(eph, j, site), a, b, 0, 30).filter(c => c.rising);
+  const transit = tr.length ? tr[0].jd : null;
+  const high = intervals(palt, minAlt, a, b, false);
+  const observable = intersect(darkList, high);
+  const n = Math.round((b - a) * 1440 / stepMin) + 1, samples = [];
+  for (let i = 0; i < n; i++) {
+    const j = a + (b - a) * i / (n - 1), [alt, az] = altaz(eph, 'planet', j, site);
+    samples.push({ jd: j, alt, az, sun: salt(j) });
+  }
+  let maxJd, maxAlt;
+  if (transit !== null) { maxJd = transit; maxAlt = palt(transit); }
+  else { const s = samples.reduce((p, q) => (q.alt > p.alt ? q : p)); maxJd = s.jd; maxAlt = s.alt; }
+  const dark = darkList.length ? darkList.reduce((p, q) => (q[1] - q[0] > p[1] - p[0] ? q : p)) : null;
+  return {
+    start: a, end: b, sunLimit, minAlt,
+    sunset: first(sc, false), sunrise: first(sc, true), twilight, dark,
+    rise: first(pc, true), transit, set: first(pc, false),
+    maxAlt, maxJd, observable, samples,
+    observableMinutes: observable.reduce((s, i) => s + (i[1] - i[0]) * 1440, 0),
+  };
+}
+
+// --- the disc: orientation, moons and their shadows ------------------------------------------------
+
+// Geometry at a moment (deg, arcsec), as the app's facts panel shows it.
+export function geometry(eph, jd) {
+  const g = {
+    eqd: eph.v('eqd', jd), pold: eph.v('pold', jd), P: eph.v('P', jd), De: eph.v('De', jd),
+    Ds: eph.v('Ds', jd), phase: eph.v('phase', jd), illum: eph.v('illum', jd),
+    blimb: eph.v('blimb', jd), dist: eph.v('dist', jd), cm: {},
+  };
+  for (const s of eph.systems()) g.cm[s] = eph.v(`cm_${s}`, jd);
+  if (eph.has('ringB')) g.ringB = eph.v('ringB', jd);
+  return g;
+}
+
+// Direction to the Sun from the planet in the disc frame: x along the equator (+east),
+// y along the projected pole (+north), z away from the observer.
+export function sunDir(g) {
+  const a = g.phase * D, chi = (g.blimb - g.P) * D;
+  return [Math.sin(a) * Math.sin(chi), Math.sin(a) * Math.cos(chi), -Math.cos(a)];
+}
+
+// First hit of the ray p + s*u (s > 0) on the planet (unit equatorial radius, polar k), or null.
+function hit(p, u, k) {
+  const A = u[0] * u[0] + (u[1] / k) ** 2 + u[2] * u[2];
+  const B = 2 * (p[0] * u[0] + p[1] * u[1] / (k * k) + p[2] * u[2]);
+  const C = p[0] * p[0] + (p[1] / k) ** 2 + p[2] * p[2] - 1;
+  const disc = B * B - 4 * A * C;
+  if (disc < 0) return null;
+  const s = (-B - Math.sqrt(disc)) / (2 * A);
+  return s > 0 ? [p[0] + s * u[0], p[1] + s * u[1], p[2] + s * u[2]] : null;
+}
+
+// Every moon at a moment: offsets in equatorial radii, its state and its shadow on the disc.
+export function moonsAt(eph, jd, g = geometry(eph, jd)) {
+  const k = g.pold / g.eqd, sun = sunDir(g), anti = sun.map(x => -x), out = [];
+  for (const m of eph.moons()) {
+    const p = [eph.v(`moon_${m.name}_x`, jd), eph.v(`moon_${m.name}_y`, jd), eph.v(`moon_${m.name}_z`, jd)];
+    const onDisc = p[0] ** 2 + (p[1] / k) ** 2 < 1;
+    const sh = hit(p, anti, k);
+    out.push({
+      name: m.name, r: m.radius_km / eph.info.eq_radius_km, x: p[0], y: p[1], z: p[2],
+      transit: onDisc && p[2] < 0, occulted: onDisc && p[2] > 0, eclipsed: !!hit(p, sun, k),
+      shadow: sh && sh[2] < 0 ? [sh[0], sh[1]] : null,
+    });
+  }
+  return out;
+}
+
+// --- events at a site -------------------------------------------------------------------------------
+
+// GRS on the central meridian: CM II crosses the GRS longitude (drifting from its epoch).
+export function grsLon(grs, jd) {
+  return (((grs.lon_ii + grs.drift_deg_per_month * (jd - grs.epoch_jd) / (365.25 / 12)) % 360) + 360) % 360;
+}
+
+export function grsTransits(eph, grs, a, b) {
+  const d = j => ((eph.v('cm_II', j) - grsLon(grs, j) + 540) % 360) - 180;
+  const out = [], step = 10 / 1440;
+  let x0 = a, y0 = d(a);
+  for (let x1 = a + step; x1 <= b + step; x1 += step) {
+    const y1 = d(x1);
+    if (y0 < 0 && y1 >= 0) {
+      let lo = x0, hi = x1;
+      for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; if (d(m) >= 0) hi = m; else lo = m; }
+      const t = (lo + hi) / 2;
+      if (t >= a && t <= b) out.push(t);
+    }
+    x0 = x1; y0 = y1;
+  }
+  return out;
+}
+
+// Events of a night with the site's view: altitudes at both ends and whether any / all is observable.
+export function nightEvents(eph, a, b, site, sunLimit, minAlt, grs) {
+  const evs = eph.events(a, b).map(e => ({ kind: e.k, moons: e.m, a: e.a, b: e.b, hiddenA: !!e.ha, hiddenB: !!e.hb, note: e.note || '' }));
+  if (grs && eph.has('cm_II') && eph.planet === 'jupiter')
+    for (const t of grsTransits(eph, grs, a, b)) evs.push({ kind: 'grs', moons: [], a: t, b: t, note: `GRS at L2 ${grsLon(grs, t).toFixed(0)}°` });
+  for (const e of evs) {
+    const n = Math.max(2, Math.ceil((e.b - e.a) * 1440 / 5) + 1);
+    let any = false, all = true;
+    for (let i = 0; i < n; i++) {
+      const j = e.a + (e.b - e.a) * i / (n - 1);
+      const ok = altaz(eph, 'sun', j, site)[0] < sunLimit && altaz(eph, 'planet', j, site)[0] > minAlt;
+      any = any || ok; all = all && ok;
+    }
+    e.altA = altaz(eph, 'planet', e.a, site)[0];
+    e.observable = all ? 'all' : any ? 'part' : 'none';
+  }
+  return evs.sort((p, q) => p.a - q.a || (p.kind < q.kind ? -1 : 1));
+}

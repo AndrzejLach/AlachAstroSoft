@@ -1,0 +1,96 @@
+// The browser's ephemeris code against the Python core (tests/data/web/golden.json, written by
+// `derot web golden`). Tolerances: CM 0.001 deg, P/De 1e-4 deg, moons 0.001 arcsec (1 % of the
+// phase-1 limits); altitudes 0.01 deg; rise / set / twilight / transit within 20 s; events exact.
+// Run: node web/tests/ephem.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { Pack, Ephemeris, altaz, nightPlan, geometry, moonsAt, grsTransits, msFromJd } from '../js/ephem.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const gdir = join(here, '..', '..', 'tests', 'data', 'web');
+const golden = JSON.parse(readFileSync(join(gdir, 'golden.json'), 'utf8'));
+
+function load(stem) {
+  const h = JSON.parse(readFileSync(join(gdir, 'packs', stem + '.json'), 'utf8'));
+  const b = readFileSync(join(gdir, 'packs', stem + '.bin'));
+  return new Ephemeris([new Pack(h, b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength))]);
+}
+const ang = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+const secs = (a, b) => (a === null || b === null ? (a === b ? 0 : Infinity) : Math.abs(a - b) * 86400);
+
+for (const c of golden.cases) {
+  const eph = load(c.pack);
+
+  test(`${c.planet} ${c.night}: geometry and moons`, () => {
+    for (const r of c.geometry) {
+      const g = geometry(eph, r.jd);
+      for (const [s, v] of Object.entries(r.cm)) assert.ok(ang(g.cm[s], v) < 1e-3, `CM ${s} ${g.cm[s]} vs ${v}`);
+      assert.ok(ang(g.P, r.P) < 1e-4, `P ${g.P} vs ${r.P}`);
+      assert.ok(Math.abs(g.De - r.De) < 1e-4, 'De');
+      assert.ok(Math.abs(g.eqd - r.eqd) < 1e-4, 'diameter');
+      assert.ok(ang(eph.v('ra', r.jd), r.ra) < 1e-4 && Math.abs(eph.v('dec', r.jd) - r.dec) < 1e-4, 'RA/Dec');
+      if (r.moons) {
+        const rad = r.eqd / 2;
+        for (const m of moonsAt(eph, r.jd, g)) {
+          const [x, y, z] = r.moons[m.name];
+          assert.ok(Math.abs(m.x - x) * rad < 1e-3 && Math.abs(m.y - y) * rad < 1e-3, `${m.name} offset`);
+          assert.ok(Math.abs(m.z - z) < 1e-3, `${m.name} depth`);
+        }
+      }
+    }
+  });
+
+  test(`${c.planet} ${c.night}: night plans at three sites`, () => {
+    const [y, mo, d] = c.night.split('-').map(Number);
+    for (const s of c.sites) {
+      const site = { lat: s.site[0], lon: s.site[1], elev: s.site[2] };
+      const p = nightPlan(eph, [y, mo, d], site, -12, 20);
+      assert.ok(Math.abs(p.start - s.start) < 1e-9);
+      for (let i = 0; i < s.samples.jd.length; i++) {
+        const j = s.samples.jd[i];
+        const [alt, az] = altaz(eph, 'planet', j, site), salt = altaz(eph, 'sun', j, site)[0];
+        assert.ok(Math.abs(alt - s.samples.alt[i]) < 0.01, `alt ${alt} vs ${s.samples.alt[i]}`);
+        if (s.samples.alt[i] > -80 && s.samples.alt[i] < 85) assert.ok(ang(az, s.samples.az[i]) < 0.02, `az ${az} vs ${s.samples.az[i]}`);
+        assert.ok(Math.abs(salt - s.samples.sun_alt[i]) < 0.01, `sun ${salt} vs ${s.samples.sun_alt[i]}`);
+      }
+      const near = (a, b, what) => assert.ok(secs(a, b) < 20, `${what} ${a} vs ${b} (${secs(a, b).toFixed(1)} s) at ${s.site}`);
+      near(p.sunset, s.sunset, 'sunset'); near(p.sunrise, s.sunrise, 'sunrise');
+      near(p.rise, s.rise, 'rise'); near(p.set, s.set, 'set'); near(p.transit, s.transit, 'transit');
+      for (const k of Object.keys(s.twilight)) { near(p.twilight[k][0], s.twilight[k][0], k + ' dusk'); near(p.twilight[k][1], s.twilight[k][1], k + ' dawn'); }
+      assert.equal(p.observable.length, s.observable.length, 'observable stretches');
+      p.observable.forEach((iv, i) => { near(iv[0], s.observable[i][0], 'obs start'); near(iv[1], s.observable[i][1], 'obs end'); });
+      assert.ok(Math.abs(p.maxAlt - s.max_alt) < 0.01);
+    }
+  });
+
+  if (c.events) test(`${c.planet} ${c.night}: events are the core's`, () => {
+    const mine = eph.events(eph.start, eph.end).filter(e => e.a >= eph.start && e.a < eph.end)
+      .map(e => [e.k, e.m, e.a, e.b]).sort((p, q) => p[2] - q[2] || (p[0] < q[0] ? -1 : 1));
+    assert.equal(mine.length, c.events.length);
+    mine.forEach((e, i) => {
+      assert.equal(e[0], c.events[i][0]); assert.deepEqual(e[1], c.events[i][1]);
+      assert.ok(secs(e[2], c.events[i][2]) < 0.1 && secs(e[3], c.events[i][3]) < 0.1);
+    });
+  });
+
+  if (c.events) test(`${c.planet} ${c.night}: shadows drawn on the disc during shadow transits`, () => {
+    for (const e of c.events.filter(e => e[0] === 'shadow')) {
+      const mid = (e[2] + e[3]) / 2, m = moonsAt(eph, mid).find(m => m.name === e[1][0]);
+      assert.ok(m.shadow, `${e[1][0]} shadow at ${new Date(msFromJd(mid)).toISOString()}`);
+      for (const t of [e[2] - 3 / 1440, e[3] + 3 / 1440]) assert.equal(moonsAt(eph, t).find(m => m.name === e[1][0]).shadow, null);
+    }
+    for (const e of c.events.filter(e => e[0] === 'transit')) {
+      const m = moonsAt(eph, (e[2] + e[3]) / 2).find(m => m.name === e[1][0]);
+      assert.ok(m.transit);
+    }
+  });
+
+  if (c.grs) test(`${c.planet} ${c.night}: GRS transits`, () => {
+    const mine = grsTransits(eph, c.grs, c.grs.range[0], c.grs.range[1]);
+    assert.equal(mine.length, c.grs.transits.length);
+    mine.forEach((t, i) => assert.ok(secs(t, c.grs.transits[i]) < 2, `GRS ${secs(t, c.grs.transits[i])} s`));
+  });
+}
