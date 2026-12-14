@@ -51,7 +51,7 @@ const params = new URLSearchParams(location.search);
 const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
-  ymd: null, cur: null, sky: store.get('sky', false), names: store.get('names', true), orbits: store.get('orbits', false),
+  ymd: null, cur: null, sky: store.get('sky', true), names: store.get('names', true), orbits: store.get('orbits', true),
   grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: store.get('mt', 'night'),
 };
 
