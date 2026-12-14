@@ -256,7 +256,7 @@ Name (owner): **AlachPlanets** (page title "AlachPlanets"; was "AlachAstro Plane
   setting; Saturn's rings with globe/ring shadows (nominal ring brightness, not a ring map).
   Map colours: OPAL's ice giants and Saturn 2026a are not true colour (green, a hue per band), so
   their mean colour is set to the usual look (`TINT`) and Saturn keeps only 25 % of its own band
-  hues (`CHROMA_KEEP`); brightness detail is untouched. Site,
+  hues (`CHROMA_KEEP`); its equatorial zone, clipped at white, gets a soft shoulder (`KNEE`). Site,
   night, planet, tabs, orientation in localStorage; planet and night also in the URL (never the site).
   One time everywhere (verdict, facts, events, moment, chart axis): local time of the device by
   default, UT by the UT / Local switch in the top bar (remembered).

@@ -70,6 +70,9 @@ TINT = {"uranus": (0.72, 0.90, 0.95), "neptune": (0.45, 0.62, 1.0), "saturn": (1
 # green and each band has its own hue (rainbow stripes): only a trace is kept, the brightness
 # detail stays whole. Planets not listed keep all of it.
 CHROMA_KEEP = {"saturn": 0.25}
+# Highlights above this share of white are compressed (soft shoulder), so the brightest band
+# (Saturn's equatorial zone, clipped at the 99.5th percentile) keeps its detail and does not glare.
+KNEE = {"saturn": 0.62}
 LOW_CONTRAST = 0.25  # (p99.5 - p0.5) / p99.5 of the seen brightness below this: stretch
 
 
@@ -117,6 +120,7 @@ def texture_levels(
     seen: NDArray[np.bool_],
     tint: tuple[float, float, float] | None,
     chroma: float = 1.0,
+    knee: float | None = None,
 ) -> NDArray[np.float32]:
     """A reference map as a 0..1 RGB picture for the page: the map's own colours (no grey-world
     balance: these are already true-colour pictures, and the balance turned Neptune grey and
@@ -140,6 +144,11 @@ def texture_levels(
         out = img * (v / np.maximum(lum, 1e-6))[:, :, None]
     else:
         out = img / max(hi, 1e-6)
+    if knee is not None:  # brightness above the knee eased into the remaining room (1.25 -> ~0.92)
+        v = out @ np.asarray([0.2126, 0.7152, 0.0722], np.float32)
+        room = 1.0 - knee
+        soft = np.where(v > knee, knee + room * 0.85 * (1.0 - np.exp(-(v - knee) / room)), v)
+        out = out * (soft / np.maximum(v, 1e-6))[:, :, None]
     res: NDArray[np.float32] = np.clip(out, 0.0, 1.0).astype(np.float32)
     return res
 
@@ -163,7 +172,11 @@ def export_textures(planets: list[Planet], maps_dir: Path) -> dict[str, Any]:
         inst = found[0]
         m = load_map(inst.tif)
         img = texture_levels(
-            m.image, m.seen, TINT.get(planet.value), CHROMA_KEEP.get(planet.value, 1.0)
+            m.image,
+            m.seen,
+            TINT.get(planet.value),
+            CHROMA_KEEP.get(planet.value, 1.0),
+            KNEE.get(planet.value),
         )
         small = cv2.resize(img, TEXTURE_SIZE, interpolation=cv2.INTER_AREA)
         bgr = (small[:, :, ::-1] * 255.0 + 0.5).astype(np.uint8)
