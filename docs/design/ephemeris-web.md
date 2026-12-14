@@ -1,10 +1,12 @@
 # Ephemerides on the web — concept
 
-Status: **W0 + most of W1 built (2026-12-14), not deployed.** Owner: "build it" (the recommended answers to §8
+Status: **W0 + most of W1 built and published 2026-12-14 as AlachPlanets at https://www.alach.pl/planets/** (alach-site
+repo folder `planets/`, data 2020–2032, one-column phone layout below 1024 px). Owner: "build it" (the recommended answers to §8
 taken as the defaults). Code: `src/derot/web/` (packs, site build, golden values), `derot web build|golden`,
 page in `web/` (plain ES modules, no build step: TypeScript + Vite were dropped as needless for ~1 000
 lines; the `node:test` suite runs on the Node in CI). Validation: docs/validation/ephemeris-web.md.
-Still open from W1: city search, Lighthouse check, deploy to alach.pl (needs the owner's OK).
+Still open from W1: city search, Lighthouse check; fonts as WOFF2 (219 KB of TTF; needs fonttools). Each later
+publish needs the owner's "publish".
 Concept mock: https://claude.ai/artifact/A1f5W1ytEp3MeA2YoYP3KR (source `out/web-concept/index.html`, git-ignored).
 
 Owner's request: "make online / browser version of ephemerides — just plan and present concept".
@@ -223,6 +225,7 @@ MVP (W0 + W1) ≈ **2 working weeks**; everything ≈ 4–5 weeks.
 
 1. **Go with (a) static packs + TypeScript** (recommended), or prefer (c) a hosted API?
 2. **Address and name**: `alach.pl/astrosoft/tonight` (recommended), `/astro/tonight`, or a subdomain.
+   Owner, 2026-12-14: **alach.pl/planets**, named AlachPlanets.
 3. **Audience**: public and linked from /astro and /astrosoft (recommended), or unlisted for you and testers.
 4. **Years covered at launch**: rolling last year → +5 years (recommended), or the full 1990–2040.
 5. **GRS default**: ship your current value from your own maps (recommended), or no default (visitor

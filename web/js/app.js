@@ -213,8 +213,10 @@ function moonStrip() {
 function nightLabel() {
   $('nightlbl').textContent = 'Night of ' + dateLabel(st.ymd);
   const yr = yearsOf(st.planet);
-  $('prev').disabled = !!yr && st.ymd[0] < yr[0];
-  $('next').disabled = !!yr && st.ymd[0] > yr[1];
+  // the last night with data is 30 Dec of the last year (the night of 31 Dec ends in the next year)
+  const n = st.ymd[0] * 10000 + st.ymd[1] * 100 + st.ymd[2];
+  $('prev').disabled = !!yr && n <= yr[0] * 10000 + 101;
+  $('next').disabled = !!yr && n >= yr[1] * 10000 + 1230;
 }
 
 // small line icons for the night's facts (sun on the horizon, moon, planet rising / at the top, dawn)
@@ -416,7 +418,7 @@ function drawSky() {
     if (h % every || j < t0 || j > t1) continue;
     const x = X(j);
     o += `<line x1="${x}" x2="${x}" y1="${bot}" y2="${bot + 4}" stroke="#3a434b"/>`;
-    o += `<text x="${x}" y="${bot + 17}" fill="#e7eaec" font-size="12" text-anchor="middle">${pad(h)}:00</text><text x="${x}" y="${bot + 32}" fill="#6f7a82" font-size="11" text-anchor="middle">${sys} ${eph.v('cm_' + sys, j).toFixed(0)}°</text>`;
+    o += `<text x="${x}" y="${bot + 17}" fill="#e7eaec" font-size="12" text-anchor="middle">${pad(h)}:00</text><text x="${x}" y="${bot + 32}" fill="#7c8890" font-size="11" text-anchor="middle">${sys} ${eph.v('cm_' + sys, j).toFixed(0)}°</text>`;
   }
   const j = st.cur, cx = X(j), ca = altaz(eph, 'planet', j, st.site)[0];
   o += `<line x1="${cx}" x2="${cx}" y1="${top}" y2="${bot}" stroke="${ACC}" stroke-width="1.5"/>`;
@@ -882,7 +884,7 @@ async function start() {
   if (st.tab === 'm') showTab(true);
   const ys = manifest.packs.map(s => +s.split('-').pop());
   $('span').textContent = `Data ${Math.min(...ys)}–${Math.max(...ys)}`;
-  cal.min = [Math.min(...ys), 1, 1]; cal.max = [Math.max(...ys), 12, 31];
+  cal.min = [Math.min(...ys), 1, 1]; cal.max = [Math.max(...ys), 12, 30];
   $('built').textContent = `built ${manifest.built.slice(0, 10)}`;
   await full(); moonTabs(); urlState();
   const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement);

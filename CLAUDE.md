@@ -258,7 +258,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Web page "Planet tonight" (docs/design/ephemeris-web.md): `uv run derot web build [--years 2020-2032] [--planets all]` (default this year ±6)
   → `out/web/` (page from `web/`, Chebyshev packs in data/, map textures, fonts); preview `python3 -m http.server -d out/web`;
   browser maths test `node web/tests/ephem.test.mjs` against `tests/data/web/golden.json` (rewrite with `uv run derot web golden`
-  after a core change); deploying to alach.pl only with the owner's OK
+  after a core change); live at https://www.alach.pl/planets/ (alach-site repo `planets/`), published only on the owner's "publish"
 - App self-test as CI runs it (dev app, fake camera SDKs, empty HOME): `scripts/native_selftest.sh`
 - Build the app (the only build script): `./scripts/build_native_app.sh` → `dist/AlachAstroSoft.app` + zip (SwiftUI +
   embedded `derot-service`, bundle id pl.alach.alachastrosoft; Swift self-test in a clean env against the embedded service)

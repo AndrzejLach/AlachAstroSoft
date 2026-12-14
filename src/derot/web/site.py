@@ -181,7 +181,11 @@ def export_textures(planets: list[Planet], maps_dir: Path) -> dict[str, Any]:
         small = cv2.resize(img, TEXTURE_SIZE, interpolation=cv2.INTER_AREA)
         bgr = (small[:, :, ::-1] * 255.0 + 0.5).astype(np.uint8)
         name = f"{planet.value}.jpg"
-        cv2.imwrite(str(maps_dir / name), bgr, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        cv2.imwrite(
+            str(maps_dir / name),
+            bgr,
+            [cv2.IMWRITE_JPEG_QUALITY, 82, cv2.IMWRITE_JPEG_PROGRESSIVE, 1],
+        )
         log = m.log
         meta: dict[str, Any] = {
             "file": f"maps/{name}",

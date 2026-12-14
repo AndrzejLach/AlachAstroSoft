@@ -95,7 +95,7 @@ input{background:rgba(29,34,39,.8);border:1px solid var(--line);border-radius:10
 .credit .ori{font-size:12.5px;color:rgba(147,160,168,.95)}
 .events .what small{color:var(--muted);margin-left:6px}
 .events .part{font-size:12.5px;color:var(--warn)}
-.foot{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 16px;padding:10px 16px 14px;font-size:12px;color:#6f7a82;background:#07090b}
+.foot{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 16px;padding:10px 16px 14px;font-size:12px;color:#7c8890;background:#07090b}
 .foot .link{background:none;border:0;min-height:0;padding:2px 0;font-size:12px;color:#93a0a8;text-decoration:underline;text-decoration-color:#3a434b;text-underline-offset:3px}
 .foot .link:hover{color:var(--ink)}
 dialog{max-width:min(560px,calc(100vw - 32px));background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:20px 22px;font-size:14.5px;line-height:1.55}
@@ -262,7 +262,7 @@ a.brand:hover span{text-decoration:underline;text-underline-offset:5px;text-deco
 .legend{justify-content:center;position:relative}
 .legend .grow{display:none}
 @media (min-width:1320px){#axisA,#axisO{position:absolute;right:0;top:0}}
-@media (max-width:1319px){#axisA,#axisO{color:#6f7b83}}
+@media (max-width:1319px){#axisA,#axisO{color:#7c8890}}
 /* two-way toggles (UT / Local, Axis up / Sky): one track, the chosen side raised */
 .top .seg{display:inline-flex;background:#1a1f24;border-radius:6px;padding:2px;gap:2px}
 .top .seg button{background:none;min-height:26px;border-radius:4px;color:var(--muted)}
@@ -337,8 +337,8 @@ button:not(.sw):not(.lbl){border-radius:4px}
 .events li.s-ko{background:none}
 /* not observable: muted text throughout (time and name), the selected moment's blue name too */
 .events li.s-ko .t,.events li.s-ko .what,.events li.s-ko .ko{color:var(--muted);opacity:.7}
-.events li.s-ko .t{opacity:1;color:#6f7b83}
-.events li.s-ko .what{opacity:1;color:#6f7b83}
+.events li.s-ko .t{opacity:1;color:#7c8890}
+.events li.s-ko .what{opacity:1;color:#7c8890}
 .events li.s-ko:hover .what,.events li.s-ko.on .what{color:var(--muted)}
 /* observable = green: the verdict headline and observable events (label + soft green wash) */
 :root{--good:#6FD39A}
@@ -378,3 +378,5 @@ button:not(.sw):not(.lbl){border-radius:4px}
 .row2>.moment input,.row2>.moment button{text-shadow:none}
 /* more room between the top bar and the night / events columns */
 .row2{margin-top:18px}
+/* footer links: at least 24 px to tap */
+.foot .link{min-height:24px;padding:4px 0}
