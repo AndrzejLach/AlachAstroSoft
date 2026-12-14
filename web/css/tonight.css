@@ -145,8 +145,13 @@ dialog form{display:flex;justify-content:flex-end;margin-top:6px}
   .foot{height:46px;padding-top:0;padding-bottom:0;flex:none}
   .stage{height:calc(100vh - 46px);height:calc(100dvh - 46px);min-height:600px;flex:none;grid-template-rows:auto minmax(270px,1fr) auto auto auto}
   .row2{min-height:0;height:100%}
-  .moment{display:flex;flex-direction:column;max-height:100%;min-height:0;overflow-y:auto}
-  .events{flex:1 1 auto;min-height:80px;max-height:none}
+  /* the switch and the note stay put; only the list (or the Moment pane) scrolls */
+  .moment{display:flex;flex-direction:column;max-height:100%;min-height:0;overflow:hidden}
+  .moment .tabs{flex:none}
+  #paneE{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+  #paneE .note,#paneE .grs{flex:none}
+  #paneM{flex:1 1 auto;min-height:0;overflow-y:auto}
+  .events{flex:1 1 auto;min-height:80px;max-height:none;overflow-y:auto}
   #sky{height:clamp(170px,26vh,300px)}
 }
 /* the real sky behind the page (stars.js), under everything, with a soft darkening towards the edges */
