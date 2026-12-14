@@ -267,3 +267,10 @@ a.brand:hover span{text-decoration:underline;text-underline-offset:5px;text-deco
 .top .seg button{background:none;min-height:26px;border-radius:4px;color:var(--muted)}
 .top .seg button:hover{background:rgba(255,255,255,.06);color:var(--ink)}
 .top .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+/* sliding thumb for the two-way toggles */
+.top .seg{position:relative;isolation:isolate}
+.top .seg::before{content:"";position:absolute;z-index:-1;top:2px;bottom:2px;left:0;width:var(--w,0);transform:translateX(var(--x,0));border-radius:4px;background:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.4);opacity:0}
+.top .seg.ready::before{opacity:1;transition:transform .25s cubic-bezier(.3,.7,.2,1),width .25s cubic-bezier(.3,.7,.2,1)}
+.top .seg.ready button[aria-pressed=true]{background:none;color:var(--bg)}
+.top .seg button{transition:color .2s ease,background-color .18s ease}
+.top .seg button[aria-pressed=true]:hover{background:none}

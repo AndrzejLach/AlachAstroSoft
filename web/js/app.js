@@ -806,3 +806,16 @@ async function start() {
   const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement);
 }
 start().catch(e => { $('vh').textContent = 'Could not load the ephemerides'; $('vw').textContent = String(e); });
+
+// two-way toggles: a thumb slides under the chosen side (CSS .seg::before reads --x / --w)
+for (const seg of document.querySelectorAll('.seg')) {
+  const place = () => {
+    const b = seg.querySelector('button[aria-pressed=true]');
+    if (!b) return;
+    seg.style.setProperty('--x', b.offsetLeft + 'px'); seg.style.setProperty('--w', b.offsetWidth + 'px');
+    seg.classList.add('ready');
+  };
+  new MutationObserver(place).observe(seg, { attributes: true, subtree: true, attributeFilter: ['aria-pressed'] });
+  new ResizeObserver(place).observe(seg);
+  place();
+}
