@@ -287,3 +287,22 @@ body.loading .loadbar,body.loading .spin{opacity:1}
 #disc,.verdict,.moment,.stage>.sky{transition:opacity .25s ease}
 body.loading #disc,body.loading .verdict,body.loading .moment,body.loading .stage>.sky{opacity:.4}
 .stage>.spin{position:absolute;grid-row:auto}
+/* settings menu: one button in the top bar, the disc and time options in a popover under it */
+.discctl{position:relative}
+.top .gear{display:inline-flex;align-items:center;gap:7px}
+.gear svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.top .gear[aria-expanded=true]{background:var(--ink);color:var(--bg)}
+.setmenu{position:absolute;right:0;top:calc(100% + 8px);z-index:20;width:260px;padding:10px 12px;display:grid;gap:4px;background:rgba(18,21,24,.94)}
+.setmenu:not([hidden]){animation:popIn .18s cubic-bezier(.2,.7,.2,1);transform-origin:top right}
+.setrow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:34px;font-size:13px;color:var(--ink)}
+.setrow small{color:var(--muted);font-size:12px;margin-left:4px;font-variant-numeric:tabular-nums}
+.setsep{height:1px;background:var(--line);margin:4px 0}
+/* on/off switches */
+.top .sw{position:relative;width:36px;min-height:20px;height:20px;padding:0;border-radius:999px;background:#2d353c}
+.top .sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .2s cubic-bezier(.3,.7,.2,1),background-color .2s ease}
+.top .sw[aria-pressed=true]{background:var(--acc)}
+.top .sw[aria-pressed=true]::after{transform:translateX(16px);background:#fff}
+.top .sw:hover{background:#38424a}.top .sw[aria-pressed=true]:hover{background:var(--acc)}
+@media (max-width:700px){.top .gear span{display:none}.setmenu{width:min(260px,calc(100vw - 32px))}}
+.setmenu[hidden],.setrow[hidden]{display:none}
+.stage>.top{z-index:30}

@@ -421,7 +421,7 @@ function setSky(m) {
 function moonTabs() {
   const has = eph && eph.moons().length > 0;
   $('tabO').disabled = !has;
-  $('orbits').hidden = !has; // no orbits to draw for Mercury and Venus
+  $('orbits').parentElement.hidden = !has; // no orbits to draw for Mercury and Venus
   $('tabO').title = has ? '' : `No moons charted for ${NAMES[st.planet]}`;
   if (has) {
     $('mleg').innerHTML = eph.moons().map((m, i) => `<span><i style="background:${moonColour(m.name, i)}"></i>${m.name.slice(0, 3)}</span>`).join('');
@@ -821,6 +821,7 @@ $('tzUT').onclick = () => setTz('ut'); $('tzLocal').onclick = () => setTz('local
 function setZoom(z) {
   st.zoom = Math.round(Math.min(ZOOM[1], Math.max(ZOOM[0], z)) * 1e5) / 1e5; // fine enough for small trackpad steps store.set('zoom', st.zoom);
   $('zout').disabled = st.zoom <= ZOOM[0]; $('zin').disabled = st.zoom >= ZOOM[1];
+  $('zpct').textContent = Math.round(st.zoom * 100) + ' %';
   $('zin').title = `Zoom in (${Math.round(st.zoom * 100)} %)`; $('zout').title = `Zoom out (${Math.round(st.zoom * 100)} %)`;
   schedule();
 }
@@ -881,3 +882,10 @@ for (const seg of document.querySelectorAll('.seg')) {
   new ResizeObserver(place).observe(seg);
   place();
 }
+
+// settings menu (times, disc orientation, zoom, names, orbits, night vision)
+function setOpen(open) { $('setmenu').hidden = !open; $('setbtn').setAttribute('aria-expanded', open); }
+$('setbtn').onclick = e => { e.stopPropagation(); setOpen($('setmenu').hidden); };
+$('setmenu').onclick = e => e.stopPropagation();
+document.addEventListener('click', () => { if (!$('setmenu').hidden) setOpen(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('setmenu').hidden) { setOpen(false); $('setbtn').focus(); } });
