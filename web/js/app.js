@@ -264,7 +264,8 @@ const evIcon = e => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true" styl
 function evlist() {
   const hasMoons = eph.moons().length > 0;
   $('grsrow').hidden = st.planet !== 'jupiter';
-  $('evnote').textContent = hasMoons ? 'Tonight · centre on the limb, like IMCCE · click one to go there' : `${NAMES[st.planet]} has no moons.`;
+  $('evnote').textContent = hasMoons ? 'Tonight · click one to go there' : `${NAMES[st.planet]} has no moons.`;
+  $('evnote').title = hasMoons ? 'Times are the centre of the moon or shadow on the limb, as IMCCE gives them' : '';
   const obs = e => e.observable === 'all' ? '<span class="ok">observable</span>' : e.observable === 'part' ? '<span class="part">partly observable</span>' : '<span class="ko">not observable</span>';
   const hid = (e, end) => (end ? e.hiddenB : e.hiddenA) ? ' title="this contact is hidden behind the planet"' : '';
   $('ev').innerHTML = events.map((e, i) => `<li data-i="${i}">${evIcon(e)}<span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span></li>`).join('') ||
@@ -737,9 +738,12 @@ $('grs').addEventListener('change', () => {
   store.set('grs', st.grs); grsNote(); full(true);
 });
 function grsNote() {
-  if (!st.grs) { $('grs').value = ''; $('grssrc').textContent = 'type one to list GRS times'; return; }
+  if (!st.grs) { $('grs').value = ''; $('grssrc').textContent = 'type one for GRS times'; $('grssrc').title = ''; return; }
   $('grs').value = grsLon(st.grs, st.cur ?? jdFromMs(Date.now())).toFixed(0);
-  $('grssrc').textContent = st.grs.source === 'yours' ? 'your value' : `from ${st.grs.source || 'the author\'s maps'}`;
+  const src = st.grs.source || 'the author\'s maps';
+  // short in the row; the whole source on hover
+  $('grssrc').textContent = st.grs.source === 'yours' ? 'your value' : /Sky ?& ?Telescope/i.test(src) ? 'from S&T' : 'from author';
+  $('grssrc').title = st.grs.source === 'yours' ? 'Your value' : `From ${src}`;
 }
 for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => $(b.dataset.open).showModal();
 function setTz(tz) {
