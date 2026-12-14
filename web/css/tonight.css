@@ -1,7 +1,7 @@
 @font-face{font-family:Geist;src:url(../fonts/Geist-Regular.ttf) format("truetype");font-weight:400;font-display:swap}
 @font-face{font-family:Geist;src:url(../fonts/Geist-Medium.ttf) format("truetype");font-weight:500;font-display:swap}
 @font-face{font-family:Geist;src:url(../fonts/Geist-SemiBold.ttf) format("truetype");font-weight:600 700;font-display:swap}
-:root{color-scheme:dark;--bg:#121518;--panel:#171b1f;--panel2:#1d2227;--ink:#e7eaec;--muted:#93a0a8;--line:#2a3036;--acc:#A78BFA;--onacc:#1B0E45;--warn:#E2B65C;--sel:#33d1c1;--sky:#8ED6FF;--glass:rgba(18,21,24,.66)}
+:root{color-scheme:dark;--bg:#121518;--panel:#171b1f;--panel2:#1d2227;--ink:#e7eaec;--muted:#93a0a8;--line:#2a3036;--acc:#8ED6FF;--onacc:#06283A;--warn:#E2B65C;--sel:#33d1c1;--sky:#8ED6FF;--glass:rgba(18,21,24,.66)}
 :root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{background:#07090b}
@@ -249,7 +249,7 @@ a.brand:hover span{text-decoration:underline;text-underline-offset:5px;text-deco
 .tabs button:hover{color:var(--ink)}
 .tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
 .stabs{margin:0}
-/* the tab underline as a 3 px rounded Iris bar under the word (a 2 px border looked dark navy on screen) */
+/* the tab underline as a 3 px rounded accent bar under the word (a 2 px border looked dark navy on screen) */
 .tabs button{position:relative;border-bottom:0!important;padding:0 0 7px}
 .tabs button::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;border-radius:2px;background:var(--acc);opacity:0;transform:scaleX(.6);transition:opacity .18s ease,transform .22s cubic-bezier(.2,.7,.2,1)}
 .tabs button[aria-selected=true]::after{opacity:1;transform:none}

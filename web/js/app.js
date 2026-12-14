@@ -37,7 +37,7 @@ const MARS_FEATURES = [
   ['Mare Acidalium', 46.7, 330], ['Sinus Meridiani', -5, 0], ['Sinus Sabaeus', -8, 20], ['Arabia', 22.8, 5],
 ];
 // the page's accent, from the CSS (--acc), so the chart follows a colour change
-const ACC = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#A78BFA';
+const ACC = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#8ED6FF';
 const ZOOM = [0.05, 1.8]; // the disc's zoom range (1 = default size); 5 % fits Callisto's orbit between the panels
 
 const store = {
