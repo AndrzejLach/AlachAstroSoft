@@ -123,3 +123,5 @@ dialog form{display:flex;justify-content:flex-end;margin-top:6px}
 .top button{min-height:34px;font-size:14px;font-weight:400}
 .top .chips button.pri{font-weight:600}
 .brand{font-size:17px}
+/* the top bar: no panel, a subtle line under it across the whole width */
+.top{margin:-14px calc(-1 * max(16px, 2.4vw)) 0;padding:10px max(16px, 2.4vw);border-bottom:1px solid rgba(255,255,255,.08);background:none;border-radius:0}
