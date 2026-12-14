@@ -233,6 +233,8 @@ MVP (W0 + W1) ≈ **2 working weeks**; everything ≈ 4–5 weeks.
 
 ## 9. As built (2026-12-14)
 
+Name (owner): **AlachAstro / Planets** (page title "Planets · AlachAstro"; was "Planet tonight").
+
 - **Packs** (`src/derot/web/packs.py`): per planet per UTC year, `<planet>-<year>.json` (header, layout,
   that year's moon events from the core's event finder) + `.bin` (float32 Chebyshev coefficients).
   Geometry in 1-day segments, 10 coefficients: RA/Dec of date, distance, diameters, CM per system,

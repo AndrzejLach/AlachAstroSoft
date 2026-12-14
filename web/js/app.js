@@ -1,4 +1,4 @@
-// Planet tonight: the page. Layout and look from the approved concept (docs/design/ephemeris-web.md §4);
+// AlachAstro Planets (was "Planet tonight"): the page. Layout and look from the approved concept (docs/design/ephemeris-web.md §4);
 // numbers from ephem.js over the packs that `derot web build` writes into data/.
 import {
   D, Pack, Ephemeris, jdFromMs, msFromJd, nightOf, nightPlan, altaz, airmass, parallactic,
@@ -424,14 +424,19 @@ function drawDisc() {
   m.font = `600 ${Math.round(13.5 * dpr0)}px Geist,system-ui,sans-serif`; m.textBaseline = 'middle'; m.lineJoin = 'round';
   // labels and moons stay readable on a bright disc: a dark halo under every name, a dark rim round every moon
   const halo = (t, x, y) => { m.strokeStyle = 'rgba(7,9,11,.85)'; m.lineWidth = 4 * dpr0; m.strokeText(t, x, y); m.fillText(t, x, y); };
+  const sd = sunDir(g), sl = Math.hypot(sd[0], sd[1]) || 1;
+  const lx = -sd[0] / sl, ly = -sd[1] / sl; // screen direction of the Sun (east is left)
   moons.forEach((mo, i) => {
     if (mo.occulted) return;
     const x = -mo.x * R, y = -mo.y * R;
     if (Math.abs(x) > NW || Math.abs(y) > NH) return;
     const mr = Math.max(3.5 * dpr0, mo.r * R);
-    m.beginPath(); m.arc(x, y, mr + 1.6 * dpr0, 0, 7); m.fillStyle = 'rgba(7,9,11,.8)'; m.fill();
-    m.beginPath(); m.arc(x, y, mr, 0, 7); m.fillStyle = mo.eclipsed ? '#4a545c' : '#f4f6f7'; m.fill();
-    if (mo.transit) { m.lineWidth = 1.2 * dpr0; m.strokeStyle = moonColour(mo.name, i); m.beginPath(); m.arc(x, y, mr + 3.4 * dpr0, 0, 7); m.stroke(); }
+    // a lit sphere: highlight toward the Sun (as projected on the sky), darker towards the limb
+    const hx = x + lx * mr * 0.4, hy = y + ly * mr * 0.4;
+    const gr = m.createRadialGradient(hx, hy, mr * 0.05, x, y, mr);
+    if (mo.eclipsed) { gr.addColorStop(0, '#5a636a'); gr.addColorStop(1, '#2a3036'); }
+    else { gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.55, '#d6dadd'); gr.addColorStop(1, '#6e767c'); }
+    m.beginPath(); m.arc(x, y, mr, 0, 7); m.fillStyle = gr; m.fill();
     if (st.names) {
       m.save(); m.translate(x, y); if (st.sky) m.rotate(g.P * D);
       m.fillStyle = moonColour(mo.name, i); m.textAlign = 'center';
