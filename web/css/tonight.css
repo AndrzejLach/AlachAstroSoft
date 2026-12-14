@@ -286,3 +286,4 @@ body.loading .loadbar,body.loading .spin{opacity:1}
 /* while loading, the old night stays in place but dimmed, so it is not read as the new one */
 #disc,.verdict,.moment,.stage>.sky{transition:opacity .25s ease}
 body.loading #disc,body.loading .verdict,body.loading .moment,body.loading .stage>.sky{opacity:.4}
+.stage>.spin{position:absolute;grid-row:auto}
