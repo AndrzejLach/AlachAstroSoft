@@ -161,6 +161,15 @@ function nightLabel() {
   $('next').disabled = !!yr && st.ymd[0] > yr[1];
 }
 
+// small line icons for the night's facts (sun on the horizon, moon, planet rising / at the top, dawn)
+const FICON = {
+  sunset: '<path d="M2 12.5h12" /><path d="M4.5 12.5a3.5 3.5 0 0 1 7 0" /><path d="M8 3.5v3M5.8 7.3 6.6 8M10.2 7.3 9.4 8" /><path d="M6.6 4.9 8 6.3l1.4-1.4" />',
+  dark: '<path d="M10.8 2.6A5.6 5.6 0 1 0 13.4 11 4.6 4.6 0 0 1 10.8 2.6z" /><path d="M13 3.2v1.6M12.2 4h1.6" />',
+  rise: '<path d="M2 12.5h12" /><circle cx="8" cy="7.5" r="2.4" /><path d="M8 1.8v1.4" /><path d="M6.6 2.9 8 1.5l1.4 1.4" />',
+  transit: '<path d="M2 13.5c2-6 10-6 12 0" stroke-dasharray="1.6 1.6" /><circle cx="8" cy="5" r="2.2" /><path d="M8 8.5v4" />',
+  dawn: '<path d="M2 12.5h12" /><path d="M4.5 12.5a3.5 3.5 0 0 1 7 0" /><path d="M8 6.3v-3M5.8 7.3 6.6 8M10.2 7.3 9.4 8" /><path d="M6.6 4.9 8 3.5l1.4 1.4" />',
+};
+
 function header() {
   nightLabel();
   const vh = $('vh'), lim = limits(), name = NAMES[st.planet];
@@ -180,7 +189,8 @@ function header() {
   const dark = plan.dark;
   const rows = [['Sunset', plan.sunset], [lim.sun === 0 ? 'Sun down' : 'Dark', dark && dark[0] > plan.start ? dark[0] : null],
     ['Rises', plan.rise], ['Transit', plan.transit], [lim.sun === 0 ? 'Sunrise' : 'Dawn', lim.sun === 0 ? plan.sunrise : dark && dark[1] < plan.end ? dark[1] : null]];
-  $('facts').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? hm(v) : '–'}</dd></div>`).join('');
+  const ic = [FICON.sunset, FICON.dark, FICON.rise, FICON.transit, FICON.dawn];
+  $('facts').innerHTML = rows.map(([k, v], i) => `<div><dt><svg viewBox="0 0 16 16" aria-hidden="true">${ic[i]}</svg>${k}</dt><dd>${v ? hm(v) : '–'}</dd></div>`).join('');
 }
 
 function moment() {
