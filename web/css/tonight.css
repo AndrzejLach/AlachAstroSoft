@@ -328,3 +328,10 @@ button:not(.sw):not(.lbl){border-radius:4px}
 .events li.s-ok:hover{background:rgba(231,234,236,.14)}
 .events li.s-part:hover{background:rgba(226,182,92,.17)}
 .events li.s-ko:hover{background:rgba(255,255,255,.06)}
+/* observable rows lead: strongest wash; partly a faint amber; not observable none */
+.events li.s-ok{background:rgba(231,234,236,.15)}
+.events li.s-ok:hover{background:rgba(231,234,236,.2)}
+.events li.s-part{background:rgba(226,182,92,.05)}
+.events li.s-part:hover{background:rgba(226,182,92,.1)}
+.events li.s-part .part{opacity:.75}
+.events li.s-ko{background:none}
