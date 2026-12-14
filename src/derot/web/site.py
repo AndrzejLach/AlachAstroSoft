@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 from astropy.time import Time
+from numpy.typing import NDArray
 
 from derot.core.ephem.bodies import Planet
 from derot.web.packs import MOON_PLANETS, PACK_VERSION, build_pack, year_bounds
@@ -62,6 +63,52 @@ def build_packs(
                 progress(done)
 
 
+# Ice giants: OPAL's filters are not true colour (Uranus is one green filter, Neptune came out
+# green), so their mean colour is set to the planet's usual look; the map's detail is kept.
+TINT = {"uranus": (0.72, 0.90, 0.95), "neptune": (0.45, 0.62, 1.0)}
+LOW_CONTRAST = 0.25  # (p99.5 - p0.5) / p99.5 of the seen brightness below this: stretch
+
+
+def _fill_unseen(img: NDArray[np.float32], seen: NDArray[np.bool_]) -> NDArray[np.float32]:
+    """Unseen cells take their row's mean, rows never seen the nearest seen row's (a smooth
+    guess, so the disc shows no black cap where the map has no data)."""
+    out = img.copy()
+    rows = np.nonzero(seen.any(axis=1))[0]
+    if not rows.size:
+        return out
+    means = {int(r): img[r][seen[r]].mean(axis=0) for r in rows}
+    for r in range(img.shape[0]):
+        near = int(rows[np.argmin(np.abs(rows - r))])
+        out[r][~seen[r]] = means[near]
+    return out
+
+
+def texture_levels(
+    img: NDArray[np.float32], seen: NDArray[np.bool_], tint: tuple[float, float, float] | None
+) -> NDArray[np.float32]:
+    """A reference map as a 0..1 RGB picture for the page: the map's own colours (no grey-world
+    balance: these are already true-colour pictures, and the balance turned Neptune grey and
+    lifted Mars' white point to its blue polar cap), white at the 99.5th percentile of the seen
+    brightness; nearly flat maps (Uranus, Neptune) stretched to 0.45..0.85
+    so their bands show and the bright disc centre does not burn out."""
+    if img.ndim == 2:
+        img = np.repeat(img[:, :, None], 3, axis=2)
+    if tint is not None:
+        mean = img[seen].mean(axis=0)
+        t = np.asarray(tint, np.float32)
+        img = img * (t / t.max() * mean.max() / np.maximum(mean, 1e-6)).astype(np.float32)
+    img = _fill_unseen(img.astype(np.float32), seen)
+    lum = img @ np.asarray([0.2126, 0.7152, 0.0722], np.float32)
+    lo, hi = (float(v) for v in np.percentile(lum[seen], [0.5, 99.5]))
+    if hi > 0 and (hi - lo) / hi < LOW_CONTRAST:
+        v = 0.45 + 0.4 * np.clip((lum - lo) / max(hi - lo, 1e-6), 0.0, 1.0)
+        out = img * (v / np.maximum(lum, 1e-6))[:, :, None]
+    else:
+        out = img / max(hi, 1e-6)
+    res: NDArray[np.float32] = np.clip(out, 0.0, 1.0).astype(np.float32)
+    return res
+
+
 def export_textures(planets: list[Planet], maps_dir: Path) -> dict[str, Any]:
     """Reference maps installed in Application Support, downscaled to JPEG with their credits.
     Jupiter's map also gets its System III -> II offset and GRS longitude, so the page can put the
@@ -69,7 +116,6 @@ def export_textures(planets: list[Planet], maps_dir: Path) -> dict[str, Any]:
     import cv2
 
     from derot.core.ephem.geometry import planet_geometry
-    from derot.core.maps.build import display_white
     from derot.core.maps.globe import load_map
     from derot.core.simulate.refmaps import installed
 
@@ -80,11 +126,8 @@ def export_textures(planets: list[Planet], maps_dir: Path) -> dict[str, Any]:
         if not found:
             continue
         inst = found[0]
-        m = load_map(inst.tif, balance=True)
-        white = display_white(m) or float(np.percentile(m.image, 99.8))
-        img = np.clip(m.image / white, 0.0, 1.0)
-        if img.ndim == 2:
-            img = np.repeat(img[:, :, None], 3, axis=2)
+        m = load_map(inst.tif)
+        img = texture_levels(m.image, m.seen, TINT.get(planet.value))
         small = cv2.resize(img, TEXTURE_SIZE, interpolation=cv2.INTER_AREA)
         bgr = (small[:, :, ::-1] * 255.0 + 0.5).astype(np.uint8)
         name = f"{planet.value}.jpg"
@@ -97,7 +140,8 @@ def export_textures(planets: list[Planet], maps_dir: Path) -> dict[str, Any]:
             "title": log.get("title", ""),
             "credit": log.get("credit", ""),
             "licence": log.get("licence", ""),
-            "changes": "reprojected to the map convention, colour-balanced and downscaled",
+            "changes": "reprojected, levels adjusted, gaps filled and downscaled"
+            + ("; mean colour set to the planet's usual look" if planet.value in TINT else ""),
         }
         ref_id = str(log.get("refmap_id", ""))
         if planet is Planet.JUPITER and ref_id in TEXTURE_GRS_II and log.get("mid_time"):

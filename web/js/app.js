@@ -472,7 +472,7 @@ function credits() {
   const t = manifest.textures[st.planet];
   const o = st.sky ? 'North up · east left' : `${NAMES[st.planet]}'s north up · east left`;
   $('credit').innerHTML = `<span class="ori">${o}</span>` + (t ? `<br>Map: ${esc(t.title)} · ${esc(t.credit.split(';')[0])} · ${esc(t.licence.split(' (')[0])}` : '');
-  $('mapcredit').innerHTML = t ? `<b>Planet map.</b> ${esc(t.title)}. ${esc(t.credit)}. Licence: ${esc(t.licence)}; ${esc(t.changes)}. It shows the surface as it was then: features move, so the disc is a guide, not a forecast.` : '';
+  $('mapcredit').innerHTML = t ? `<p>${esc(t.title)}. ${esc(t.credit)}.</p><p>Licence: ${esc(t.licence)}; ${esc(t.changes)}.</p><p>It shows the surface as it was then: features move, so the disc is a guide, not a forecast.</p>` : `<p>No map for ${NAMES[st.planet]}: the disc is a plain shaded globe.</p>`;
 }
 
 $('ev').addEventListener('click', ev => {
@@ -530,6 +530,7 @@ function grsNote() {
   $('grs').value = grsLon(st.grs, st.cur ?? jdFromMs(Date.now())).toFixed(0);
   $('grssrc').textContent = st.grs.source === 'yours' ? 'your value' : `from ${st.grs.source || 'the author\'s maps'}`;
 }
+for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => $(b.dataset.open).showModal();
 $('nvbtn').onclick = () => { const on = document.body.classList.toggle('nv'); $('nvbtn').setAttribute('aria-pressed', on); };
 const ori = v => { st.sky = v; store.set('sky', v); $('oAxis').setAttribute('aria-pressed', !v); $('oSky').setAttribute('aria-pressed', v); schedule(); };
 $('oAxis').onclick = () => ori(false); $('oSky').onclick = () => ori(true);
@@ -546,7 +547,8 @@ async function start() {
   planets(); credits(); grsNote();
   if (st.tab === 'm') showTab(true);
   const ys = manifest.packs.map(s => +s.split('-').pop());
-  $('span').textContent = `Data ${Math.min(...ys)}–${Math.max(...ys)}, built ${manifest.built.slice(0, 10)}.`;
+  $('span').textContent = `Data ${Math.min(...ys)}–${Math.max(...ys)}`;
+  $('built').textContent = `built ${manifest.built.slice(0, 10)}`;
   await full(); moonTabs(); urlState();
   const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement);
 }

@@ -72,16 +72,26 @@
   </section>
 </section>
 
-<footer>
-  <div class="wrap">
-    <p><b>How it works.</b> Positions come from NASA/JPL DE440 and the JPL satellite ephemerides, computed by
-    <a href="https://alach.pl/astrosoft">AlachAstroSoft</a> (checked against JPL Horizons: central meridians within 0.1°,
-    P, De, Ds within 0.01°, moon offsets within 0.1″) and stored as compact tables; your browser adds your site.
-    Altitudes are without refraction; times are the centre of a moon or shadow on the limb, as IMCCE gives them.</p>
-    <p id="mapcredit"></p>
-    <p id="span"></p>
-  </div>
+<footer class="foot">
+  <span id="span"></span><span id="built"></span>
+  <button class="link" data-open="dlgHow">How it works</button>
+  <button class="link" data-open="dlgMap" id="mapbtn">Planet map</button>
 </footer>
+
+<dialog id="dlgHow" aria-labelledby="hHow">
+  <h2 id="hHow">How it works</h2>
+  <p>Positions come from NASA/JPL DE440 and the JPL satellite ephemerides, computed by
+  <a href="https://alach.pl/astrosoft">AlachAstroSoft</a> (checked against JPL Horizons: central meridians within 0.1°,
+  P, De, Ds within 0.01°, moon offsets within 0.1″) and stored as compact tables; your browser adds your site.</p>
+  <p>Altitudes are without refraction; times are the centre of a moon or shadow on the limb, as IMCCE gives them.
+  Your location never leaves this browser: the page has no server.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<dialog id="dlgMap" aria-labelledby="hMap">
+  <h2 id="hMap">Planet map</h2>
+  <div id="mapcredit"></div>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
