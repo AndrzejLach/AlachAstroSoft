@@ -213,3 +213,19 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 @media (max-width:900px){.site input,.grs input,.site .unit::after,.grs .unit::after{font-size:16px}}
 /* room between the event rows and the list's scroll bar (same gap whether or not it scrolls) */
 .events{padding-right:12px;scrollbar-gutter:stable}
+/* smooth changes: controls ease between states, a new planet or night fades in, panels and the calendar ease open */
+button,input,.tabs button,.calg button,.events li,.night .lbl{transition:background-color .18s ease,color .18s ease,border-color .18s ease,box-shadow .18s ease,opacity .18s ease}
+.facts dt svg{transition:color .3s ease}
+@keyframes swapIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes discIn{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes popIn{from{opacity:0;transform:translateY(-6px) scale(.98)}to{opacity:1;transform:none}}
+.swap{animation:swapIn .32s cubic-bezier(.2,.7,.2,1)}
+#disc.swap{animation:discIn .45s cubic-bezier(.2,.7,.2,1)}
+#sky.swap{animation:fadeIn .35s ease}
+[role=tabpanel]:not([hidden]){animation:fadeIn .22s ease}
+.cal:not([hidden]){animation:popIn .18s cubic-bezier(.2,.7,.2,1);transform-origin:top left}
+dialog[open]{animation:popIn .2s cubic-bezier(.2,.7,.2,1)}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}

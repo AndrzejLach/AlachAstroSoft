@@ -142,6 +142,13 @@ async function full(keepCur = false) {
   if (!keepCur || st.cur === null || st.cur < plan.start || st.cur > plan.end)
     st.cur = now >= plan.start && now <= plan.end ? now : best();
   header(); evlist(); schedule();
+  // a new planet or night fades in (CSS .swap); dragging the moment or retyping the site does not
+  const key = st.planet + st.ymd.join('-');
+  if (key !== lastKey) { if (lastKey) swapIn(['disc', 'vbox', 'ev', 'sky']); lastKey = key; }
+}
+let lastKey = '';
+function swapIn(ids) {
+  for (const id of ids) { const el = $(id); if (!el) continue; el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); }
 }
 
 function best() {
