@@ -920,10 +920,10 @@ const PLANET_COL = { mercury: '#c9c1b5', venus: '#f1e6c6', mars: '#e5865c', jupi
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 function drawAllSky() {
   const cv2 = $('allsky'), fig = cv2 && cv2.parentElement;
-  if (fig && !MQ.matches) { // desktop: as big as the room left under the summary allows (up to 240 px), else hidden
-    fig.style.display = ''; cv2.style.width = cv2.style.height = '240px';
+  if (fig && !MQ.matches) { // desktop: as big as the room left under the summary allows (up to 200 px), else hidden
+    fig.style.display = ''; cv2.style.width = cv2.style.height = '200px';
     const room = document.querySelector('.stage>.sky').getBoundingClientRect().top - fig.getBoundingClientRect().top - 34;
-    const size = Math.min(240, Math.floor(room));
+    const size = Math.min(200, Math.floor(room));
     if (size < 130) { fig.style.display = 'none'; return; }
     cv2.style.width = cv2.style.height = size + 'px'; fig.style.width = size + 'px';
   } else if (fig) { cv2.style.width = cv2.style.height = fig.style.width = fig.style.display = ''; }
