@@ -409,7 +409,7 @@ function drawStars(lay, g, j) {
     const k = cc < 1e-6 ? 1 : cc / Math.sin(cc);           // azimuthal equidistant around the planet
     const x = -k * Math.cos(s.de) * Math.sin(s.ra - ra0);  // east left
     const y = -k * (cd0 * Math.sin(s.de) - sd0 * Math.cos(s.de) * Math.cos(s.ra - ra0)); // north up
-    const X = cx + (x * cr - y * sr) * f - pmx * 40 * s.dp, Y = cy + (x * sr + y * cr) * f - pmy * 28 * s.dp;
+    const X = cx + (x * cr - y * sr) * f - pmx * 110 * s.dp, Y = cy + (x * sr + y * cr) * f - pmy * 80 * s.dp;
     if (X < -6 || X > W + 6 || Y < -6 || Y > H + 6) continue;
     c.globalAlpha = s.a; c.fillStyle = s.col;
     c.beginPath(); c.arc(X, Y, s.r, 0, 7); c.fill();
