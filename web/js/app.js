@@ -339,7 +339,9 @@ const mix = (a, b, k) => '#' + [0, 2, 4].map(i => Math.round(parseInt(a.substr(i
 function drawSky() {
   if (!plan) return;
   const hasMoons = !!strip, alt = st.skyMode === 'a' || !hasMoons;
-  const W = skyEl.clientWidth, H = skyEl.clientHeight, L = 52, R = 16, t0 = plan.start, t1 = plan.end;
+  // phone layout: the chart runs edge to edge and its axis labels sit inside the plot, on the left
+  const nar = MQ.matches, W = skyEl.clientWidth, H = skyEl.clientHeight, L = nar ? 14 : 52, R = nar ? 14 : 16, t0 = plan.start, t1 = plan.end;
+  const AX = nar ? `x="${L + 5}" text-anchor="start" paint-order="stroke" stroke="#121518" stroke-width="3"` : `x="${L - 8}" text-anchor="end"`;
   if (!W || !H) return; // the chart's tab is not shown (phone layout)
   const lim = limits(), RG = st.planet === 'saturn' ? 22 : 28;
   // event lanes above the chart, as in the app: GRS, one per moon, double shadows last (only lanes with events)
@@ -356,7 +358,7 @@ function drawSky() {
   o += S.map(s => `<rect x="${(X(s.jd) - dx / 2).toFixed(1)}" y="${top}" width="${(dx + .6).toFixed(1)}" height="${bot - top}" fill="${mix('#3b4652', '#1c1f23', Math.min(1, Math.max(0, (-s.sun - .833) / 17.2)))}"/>`).join('');
   if (alt) {
     for (const a of [30, 60, 90]) o += `<line x1="${L}" x2="${W - R}" y1="${Y(a)}" y2="${Y(a)}" stroke="rgba(255,255,255,.05)"/>`;
-    for (const a of [0, 30, 60, 90]) o += `<text x="${L - 8}" y="${Y(a) + 4}" fill="#93a0a8" font-size="12" text-anchor="end">${a}°</text>`;
+    for (const a of [0, 30, 60, 90]) o += `<text ${AX} y="${Y(a) + 4}" fill="#93a0a8" font-size="12">${a}°</text>`;
     for (const w of plan.observable) {
       const ws = S.filter(s => s.jd >= w[0] && s.jd <= w[1]);
       o += `<path d="M${X(w[0])} ${Y(0)}${ws.map(s => 'L' + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1)).join('')}L${X(w[1])} ${Y(0)}Z" fill="url(#obs)"/>`;
@@ -404,7 +406,7 @@ function drawSky() {
       });
       o += `<path d="${vis}" fill="none" stroke="${c}" stroke-width="1.6"/><path d="${hid}" fill="none" stroke="${c}" stroke-width="1.3" stroke-dasharray="2 3"/>`;
     });
-    o += `<text x="${L - 8}" y="${top + 11}" fill="#e7eaec" font-size="12" font-weight="600" text-anchor="end">E</text><text x="${L - 8}" y="${MY(0) + 4}" fill="#93a0a8" font-size="11" text-anchor="end">±${RG} R</text><text x="${L - 8}" y="${bot}" fill="#e7eaec" font-size="12" font-weight="600" text-anchor="end">W</text>`;
+    o += `<text ${AX} y="${top + 11}" fill="#e7eaec" font-size="12" font-weight="600">E</text><text ${AX} y="${MY(0) + 4}" fill="#93a0a8" font-size="11">±${RG} R</text><text ${AX} y="${bot - (nar ? 4 : 0)}" fill="#e7eaec" font-size="12" font-weight="600">W</text>`;
   }
   const sys = cmSys(), every = W < 600 ? 4 : 2;
   for (let t = Math.ceil(msFromJd(t0) / 36e5) * 36e5 - 36e5; t <= msFromJd(t1) + 36e5; t += 18e5) {

@@ -366,3 +366,7 @@ button:not(.sw):not(.lbl){border-radius:4px}
   body:not([data-mt=alt]):not([data-mt=moons]) .skyh{display:none!important}
   .skyh{justify-content:flex-end}
 }
+@media (max-width:1023px){
+  /* the charts run the full width of the screen */
+  .stage>.sky #sky{margin:0 calc(-1 * max(16px, 2.4vw));width:calc(100% + 2 * max(16px, 2.4vw))}
+}
