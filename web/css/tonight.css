@@ -1,7 +1,7 @@
 @font-face{font-family:Geist;src:url(../fonts/Geist-Regular.ttf) format("truetype");font-weight:400;font-display:swap}
 @font-face{font-family:Geist;src:url(../fonts/Geist-Medium.ttf) format("truetype");font-weight:500;font-display:swap}
 @font-face{font-family:Geist;src:url(../fonts/Geist-SemiBold.ttf) format("truetype");font-weight:600 700;font-display:swap}
-:root{color-scheme:dark;--bg:#121518;--panel:#171b1f;--panel2:#1d2227;--ink:#e7eaec;--muted:#93a0a8;--line:#2a3036;--acc:#F28DB2;--onacc:#45102A;--warn:#E2B65C;--sel:#33d1c1;--sky:#8ED6FF;--glass:rgba(18,21,24,.66)}
+:root{color-scheme:dark;--bg:#121518;--panel:#171b1f;--panel2:#1d2227;--ink:#e7eaec;--muted:#93a0a8;--line:#2a3036;--acc:#8ED6FF;--onacc:#06283A;--warn:#E2B65C;--sel:#33d1c1;--sky:#8ED6FF;--glass:rgba(18,21,24,.66)}
 :root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{background:#07090b}
