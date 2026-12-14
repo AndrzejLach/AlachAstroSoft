@@ -112,3 +112,10 @@ dialog form{display:flex;justify-content:flex-end;margin-top:6px}
 .zoom{display:inline-flex;gap:2px}
 .zoom button{min-width:34px;padding:0 10px!important;padding:0;font-size:17px;line-height:1}
 .zoom button:first-child{border-radius:999px 6px 6px 999px}.zoom button:last-child{border-radius:6px 999px 999px 6px}
+/* subtle scrollbars: a thin thumb, no track */
+*{scrollbar-width:thin;scrollbar-color:rgba(147,160,168,.35) transparent}
+::-webkit-scrollbar{width:6px;height:6px;background:transparent}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(147,160,168,.3);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:rgba(147,160,168,.55)}
+::-webkit-scrollbar-corner{background:transparent}
