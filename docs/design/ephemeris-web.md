@@ -148,8 +148,10 @@ data; JS interpolates and adds the site-dependent part.
   screen as the background, centred between the top bar and the bottom panel; everything else floats
   on it in translucent glass panels. Top bar: planet chips, Axis up / Sky, Names, night vision.
   Top left: the verdict (night stepper, "10 h 02 m observable", window, best moment, sunset / dark /
-  rises / transit / dawn, site). Top right: the moment (altitude, airmass, Sun, CM I/II/III, disc
-  numbers, next two events). Under the planet, on the left the **moon graph** (time across,
+  rises / transit / dawn, site). Top right: a panel with two tabs, **Moment** (altitude, airmass, Sun, CM
+  I/II/III, disc numbers, next two events) and **Moons tonight** (the app's strip: time down,
+  east–west across, the planet as a band, moons dashed behind it, Io/Eu/Ga/Ca in the app's colours,
+  the cursor as a horizontal line that can be dragged; the tab chosen is remembered). Under the planet, on the left the **moon graph** (time across,
   east–west offset up/down, the planet as a band, shadow transits dark on it, GRS diamonds), on the
   right the **events** list (click one to move the cursor there). At the bottom, full width,
   **Tonight's sky as in the app**: altitude from noon to noon, day → twilights → night shading, the
