@@ -31,13 +31,16 @@ const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
   ymd: null, cur: null, sky: store.get('sky', false), names: store.get('names', true),
-  grs: null, zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'),
+  grs: null, tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'),
 };
 
 // --- formatting ---------------------------------------------------------------------------------------
 const pad = n => String(n).padStart(2, '0');
-const hm = jd => { const d = new Date(msFromJd(jd) + 30e3); return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); };
-const local = jd => new Date(msFromJd(jd) + 30e3).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+// One time everywhere: UT or the browser's local time (the time setting in the top bar).
+const offMs = ms => (st.tz === 'local' ? -new Date(ms).getTimezoneOffset() * 6e4 : 0);
+const hm = jd => { const ms = msFromJd(jd) + 30e3, d = new Date(ms + offMs(ms)); return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); };
+const tzName = () => (st.tz === 'local' ? 'local time' : 'UT');
+const day = jd => { const ms = msFromJd(jd); return new Date(ms + offMs(ms)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
 const span = days => { const m = Math.round(days * 1440); return Math.floor(m / 60) + ' h ' + pad(m % 60) + ' m'; };
 const dateLabel = ymd => new Date(Date.UTC(ymd[0], ymd[1] - 1, ymd[2])).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const iso = ymd => `${ymd[0]}-${pad(ymd[1])}-${pad(ymd[2])}`;
@@ -157,27 +160,27 @@ function header() {
   if (plan.observable.length) {
     const w = plan.observable.reduce((p, q) => (q[1] - q[0] > p[1] - p[0] ? q : p)), b = best();
     vh.textContent = span(plan.observableMinutes / 1440) + ' observable'; vh.className = '';
-    $('vw').innerHTML = `<strong>${hm(w[0])} – ${hm(w[1])} UT</strong> · ${local(w[0])} – ${local(w[1])} your time` +
+    $('vw').innerHTML = `<strong>${hm(w[0])} – ${hm(w[1])}</strong> ${tzName()}` +
       (plan.observable.length > 1 ? ` · ${plan.observable.length} stretches` : '');
     const ab = altaz(eph, 'planet', b, st.site)[0], am = airmass(ab);
-    $('vb').textContent = `Best ${hm(b)} UT · ${ab.toFixed(0)}° high` + (am ? ` · airmass ${am.toFixed(2)}` : '');
+    $('vb').textContent = `Best ${hm(b)} · ${ab.toFixed(0)}° high` + (am ? ` · airmass ${am.toFixed(2)}` : '');
   } else {
     vh.textContent = `${name} is not observable this night`; vh.className = 'no';
     const b = best(), ab = altaz(eph, 'planet', b, st.site)[0];
-    $('vw').textContent = `In darkness it reaches ${ab.toFixed(0)}° at ${hm(b)} UT · limit ${lim.alt}°, Sun below ${lim.sun}°`;
+    $('vw').textContent = `In darkness it reaches ${ab.toFixed(0)}° at ${hm(b)} ${tzName()} · limit ${lim.alt}°, Sun below ${lim.sun}°`;
     $('vb').textContent = '';
   }
   const dark = plan.dark;
   const rows = [['Sunset', plan.sunset], [lim.sun === 0 ? 'Sun down' : 'Dark', dark && dark[0] > plan.start ? dark[0] : null],
     ['Rises', plan.rise], ['Transit', plan.transit], [lim.sun === 0 ? 'Sunrise' : 'Dawn', lim.sun === 0 ? plan.sunrise : dark && dark[1] < plan.end ? dark[1] : null]];
-  $('facts').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? hm(v) : '–'}<small>${v ? local(v) : ''}</small></dd></div>`).join('');
+  $('facts').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? hm(v) : '–'}</dd></div>`).join('');
 }
 
 function moment() {
   if (!plan) return;
   const j = st.cur, g = geometry(eph, j), [a, z] = altaz(eph, 'planet', j, st.site), sa = altaz(eph, 'sun', j, st.site)[0], lim = limits();
-  $('mh').textContent = 'At ' + hm(j) + ' UT';
-  $('ms').textContent = local(j) + ' your time · ' + new Date(msFromJd(j)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  $('mh').textContent = 'At ' + hm(j);
+  $('ms').textContent = tzName() + ' · ' + day(j);
   const am = airmass(a), dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   const rows = [
     ['Altitude', a.toFixed(1) + '°', a < lim.alt], ['Airmass', am ? am.toFixed(2) : '–', a < lim.alt],
@@ -199,7 +202,7 @@ function moment() {
   else if (sa > lim.sun) show(`${twi(sa)[0].toUpperCase() + twi(sa).slice(1)} · Sun ${sa.toFixed(0)}° at this moment`);
   else if (a < lim.alt) show(`Low · ${a.toFixed(0)}° (limit ${lim.alt}°)`);
   else b.style.display = 'none';
-  $('sky').setAttribute('aria-valuetext', hm(j) + ' UT');
+  $('sky').setAttribute('aria-valuetext', hm(j) + ' ' + tzName());
   for (const li of document.querySelectorAll('#ev li[data-i]')) {
     const e = events[+li.dataset.i];
     li.classList.toggle('on', j >= e.a - 1 / 1440 && j <= e.b + 1 / 1440);
@@ -212,7 +215,7 @@ function evlist() {
   $('evnote').textContent = hasMoons ? 'Tonight · centre on the limb, like IMCCE · click one to go there' : `${NAMES[st.planet]} has no moon events on this page.`;
   const obs = e => e.observable === 'all' ? '<span class="ok">observable</span>' : e.observable === 'part' ? '<span class="part">partly observable</span>' : '<span class="ko">not observable</span>';
   const hid = (e, end) => (end ? e.hiddenB : e.hiddenA) ? ' title="this contact is hidden behind the planet"' : '';
-  $('ev').innerHTML = events.map((e, i) => `<li data-i="${i}"><span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}<small>${local(e.a)}</small></span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span></li>`).join('') ||
+  $('ev').innerHTML = events.map((e, i) => `<li data-i="${i}"><span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span></li>`).join('') ||
     (hasMoons ? '<li>No events this night.</li>' : '');
 }
 
@@ -225,7 +228,7 @@ function drawSky() {
   const hasMoons = !!strip, alt = st.skyMode === 'a' || !hasMoons;
   const W = skyEl.clientWidth, H = skyEl.clientHeight, L = 52, R = 16, t0 = plan.start, t1 = plan.end;
   const lim = limits(), RG = st.planet === 'saturn' ? 22 : 28;
-  const top = 26, bot = H - 58;
+  const top = 26, bot = H - 44;
   const X = t => L + (t - t0) / (t1 - t0) * (W - L - R), Y = a => bot - Math.max(0, Math.min(90, a)) / 90 * (bot - top);
   const MY = x => top + (RG - x) / (2 * RG) * (bot - top);
   const S = plan.samples, dx = (W - L - R) / (S.length - 1);
@@ -247,13 +250,13 @@ function drawSky() {
       o += `<path d="${ws.map((s, i) => (i ? 'L' : 'M') + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1)).join('')}" fill="none" stroke="#f3f5f6" stroke-width="2.4"/>`;
     }
     if (plan.maxAlt > 0) o += `<circle cx="${X(plan.maxJd)}" cy="${Y(plan.maxAlt)}" r="3" fill="#e7eaec"/>`;
-    for (const e of events) o += `<circle cx="${X(e.a)}" cy="12" r="3" fill="${e.kind === 'grs' ? '#FF7A59' : '#93a0a8'}"><title>${hm(e.a)} UT ${esc(label(e))}</title></circle>`;
+    for (const e of events) o += `<circle cx="${X(e.a)}" cy="12" r="3" fill="${e.kind === 'grs' ? '#FF7A59' : '#93a0a8'}"><title>${hm(e.a)} ${esc(label(e))}</title></circle>`;
   } else {
     const k = eph.info.polar_radius_km / eph.info.eq_radius_km;
     o += `<rect x="${L}" y="${MY(1)}" width="${W - L - R}" height="${MY(-1) - MY(1)}" fill="rgba(231,234,236,.16)"/>`;
     if (st.planet === 'saturn') o += `<rect x="${L}" y="${MY(2.27)}" width="${W - L - R}" height="${MY(-2.27) - MY(2.27)}" fill="rgba(231,234,236,.06)"/>`;
-    for (const e of events) if (e.kind === 'shadow') o += `<rect x="${X(e.a)}" y="${MY(1)}" width="${Math.max(1, X(e.b) - X(e.a))}" height="${MY(-1) - MY(1)}" fill="#0b0d0f"><title>${esc(label(e))} ${hm(e.a)}–${hm(e.b)} UT</title></rect>`;
-    for (const e of events) if (e.kind === 'grs') o += `<path d="M${X(e.a)} ${MY(1) - 10}l4 4-4 4-4-4z" fill="#c46a4a"><title>${hm(e.a)} UT GRS on the CM</title></path>`;
+    for (const e of events) if (e.kind === 'shadow') o += `<rect x="${X(e.a)}" y="${MY(1)}" width="${Math.max(1, X(e.b) - X(e.a))}" height="${MY(-1) - MY(1)}" fill="#0b0d0f"><title>${esc(label(e))} ${hm(e.a)}–${hm(e.b)}</title></rect>`;
+    for (const e of events) if (e.kind === 'grs') o += `<path d="M${X(e.a)} ${MY(1) - 10}l4 4-4 4-4-4z" fill="#c46a4a"><title>${hm(e.a)} GRS on the CM</title></path>`;
     eph.moons().forEach((m, mi) => {
       const c = moonColour(m.name, mi), arr = strip.moons[m.name];
       let vis = '', hid = '', pv = null;
@@ -270,18 +273,20 @@ function drawSky() {
     o += `<text x="${L - 8}" y="${top + 11}" fill="#e7eaec" font-size="12" font-weight="600" text-anchor="end">E</text><text x="${L - 8}" y="${MY(0) + 4}" fill="#93a0a8" font-size="11" text-anchor="end">±${RG} R</text><text x="${L - 8}" y="${bot}" fill="#e7eaec" font-size="12" font-weight="600" text-anchor="end">W</text>`;
   }
   const sys = cmSys(), every = W < 600 ? 4 : 2;
-  for (let t = Math.ceil(msFromJd(t0) / 36e5) * 36e5; t <= msFromJd(t1); t += 36e5) {
-    const h = new Date(t).getUTCHours();
-    if (h % every) continue;
-    const j = jdFromMs(t), x = X(j);
+  for (let t = Math.ceil(msFromJd(t0) / 36e5) * 36e5 - 36e5; t <= msFromJd(t1) + 36e5; t += 18e5) {
+    const tl = t + offMs(t); // a whole hour of the chosen time
+    if (tl % 36e5) continue;
+    const h = new Date(tl).getUTCHours(), j = jdFromMs(t);
+    if (h % every || j < t0 || j > t1) continue;
+    const x = X(j);
     o += `<line x1="${x}" x2="${x}" y1="${bot}" y2="${bot + 4}" stroke="#3a434b"/>`;
-    o += `<text x="${x}" y="${bot + 17}" fill="#e7eaec" font-size="12" text-anchor="middle">${pad(h)}:00</text><text x="${x}" y="${bot + 32}" fill="#93a0a8" font-size="11.5" text-anchor="middle">${local(j)}</text><text x="${x}" y="${bot + 47}" fill="#6f7a82" font-size="11" text-anchor="middle">${sys} ${eph.v('cm_' + sys, j).toFixed(0)}°</text>`;
+    o += `<text x="${x}" y="${bot + 17}" fill="#e7eaec" font-size="12" text-anchor="middle">${pad(h)}:00</text><text x="${x}" y="${bot + 32}" fill="#6f7a82" font-size="11" text-anchor="middle">${sys} ${eph.v('cm_' + sys, j).toFixed(0)}°</text>`;
   }
   const j = st.cur, cx = X(j), ca = altaz(eph, 'planet', j, st.site)[0];
   o += `<line x1="${cx}" x2="${cx}" y1="${top}" y2="${bot}" stroke="#FF7A59" stroke-width="1.5"/>`;
   if (alt) o += `<circle cx="${cx}" cy="${Y(ca)}" r="5.5" fill="#FF7A59" stroke="#121518" stroke-width="1.5"/>`;
   else for (const [mi, m] of moonsAt(eph, j).entries()) if (Math.abs(m.x) < RG) o += `<circle cx="${cx}" cy="${MY(m.x)}" r="3.5" fill="${moonColour(m.name, mi)}" stroke="#121518"/>`;
-  const lbl = `${hm(j)} UT · ${ca.toFixed(0)}°`, lw = lbl.length * 6.8 + 18, lx = Math.min(Math.max(cx + 10, L), W - R - lw), ly = alt ? Math.max(top + 4, Y(ca) - 30) : top + 4;
+  const lbl = `${hm(j)} · ${ca.toFixed(0)}°`, lw = lbl.length * 6.8 + 18, lx = Math.min(Math.max(cx + 10, L), W - R - lw), ly = alt ? Math.max(top + 4, Y(ca) - 30) : top + 4;
   o += `<rect x="${lx}" y="${ly}" width="${lw}" height="22" rx="11" fill="#121518" stroke="#FF7A59"/><text x="${lx + lw / 2}" y="${ly + 15}" fill="#e7eaec" font-size="12" text-anchor="middle">${lbl}</text>`;
   skyEl.innerHTML = o;
   skyEl._inv = px => t0 + (px - L) / (W - L - R) * (t1 - t0);
@@ -532,6 +537,16 @@ function grsNote() {
   $('grssrc').textContent = st.grs.source === 'yours' ? 'your value' : `from ${st.grs.source || 'the author\'s maps'}`;
 }
 for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => $(b.dataset.open).showModal();
+function setTz(tz) {
+  st.tz = tz; store.set('tz', tz);
+  $('tzUT').setAttribute('aria-pressed', tz === 'ut'); $('tzLocal').setAttribute('aria-pressed', tz === 'local');
+  $('axisA').textContent = 'Times in ' + tzName();
+  $('axisO').textContent = $('axisO').dataset.base + ' · times in ' + tzName();
+  if (plan) { header(); evlist(); }
+  schedule();
+}
+$('tzUT').onclick = () => setTz('ut'); $('tzLocal').onclick = () => setTz('local');
+
 function setZoom(z) {
   st.zoom = Math.round(Math.min(ZOOM[1], Math.max(ZOOM[0], z)) * 100) / 100; store.set('zoom', st.zoom);
   $('zout').disabled = st.zoom <= ZOOM[0]; $('zin').disabled = st.zoom >= ZOOM[1];
@@ -559,7 +574,7 @@ async function start() {
   st.ymd = n && /^\d{4}-\d\d-\d\d$/.test(n) ? n.split('-').map(Number) : nightOf(jdFromMs(Date.now()), st.site);
   st.grs = store.get('grs', null) || manifest.grs;
   $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1);
-  setZoom(st.zoom); ori(st.sky); $('names').setAttribute('aria-pressed', st.names);
+  $('axisO').dataset.base = $('axisO').textContent; setTz(st.tz); setZoom(st.zoom); ori(st.sky); $('names').setAttribute('aria-pressed', st.names);
   planets(); credits(); grsNote();
   if (st.tab === 'm') showTab(true);
   const ys = manifest.packs.map(s => +s.split('-').pop());

@@ -17,6 +17,7 @@
     <div class="chips" id="planets" role="group" aria-label="Planet"></div>
     <div class="grow"></div>
     <div class="discctl">
+      <span class="zoom" role="group" aria-label="Times in"><button id="tzUT" aria-pressed="false" title="Times in Universal Time">UT</button><button id="tzLocal" aria-pressed="true" title="Times in this device's time zone">Local</button></span>
       <span class="zoom" role="group" aria-label="Zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></span>
       <button id="oAxis" aria-pressed="true" title="The planet's north pole up">Axis up</button>
       <button id="oSky" aria-pressed="false" title="Celestial north up, east left">Sky</button>
@@ -68,7 +69,7 @@
       <div class="tabs stabs" role="tablist"><button role="tab" id="tabA" aria-selected="true">Altitude</button><button role="tab" id="tabO" aria-selected="false">Moons</button></div>
       <span class="note" id="skynote">drag anywhere to set the moment · ← → keys</span></div>
     <svg id="sky" tabindex="0" role="slider" aria-label="Moment in the night" aria-valuetext=""></svg>
-    <div class="legend" id="legA"><span><i style="background:#e7eaec"></i>observable</span><span><i style="background:#E2B65C;height:3px"></i>altitude limit</span><span><i style="background:#FF7A59"></i>moment (drag)</span><span><i style="background:linear-gradient(90deg,#3b4652,#1c1f23)"></i>day → twilights → night</span><span class="grow"></span><span id="axisA">Times UT · your time</span></div>
+    <div class="legend" id="legA"><span><i style="background:#e7eaec"></i>observable</span><span><i style="background:#E2B65C;height:3px"></i>altitude limit</span><span><i style="background:#FF7A59"></i>moment (drag)</span><span><i style="background:linear-gradient(90deg,#3b4652,#1c1f23)"></i>day → twilights → night</span><span class="grow"></span><span id="axisA"></span></div>
     <div class="legend" id="legO" hidden><span class="mleg" id="mleg"></span><span id="behindlbl">dashed = behind the planet</span><span id="shlbl"><i style="background:#0b0d0f;border:1px solid #3a434b"></i>shadow transit</span><span id="grslbl"><b style="color:#c46a4a">◆</b> GRS on the CM</span><span class="grow"></span><span id="axisO">East up, west down, as on the sky</span></div>
   </section>
 </section>

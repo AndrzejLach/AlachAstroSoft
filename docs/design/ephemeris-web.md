@@ -251,6 +251,8 @@ MVP (W0 + W1) ≈ **2 working weeks**; everything ≈ 4–5 weeks.
   shading, phase, moon shadows; Jupiter's map is shifted in System II so its GRS sits at the GRS
   setting; Saturn's rings with globe/ring shadows (nominal ring brightness, not a ring map). Site,
   night, planet, tabs, orientation in localStorage; planet and night also in the URL (never the site).
+  One time everywhere (verdict, facts, events, moment, chart axis): local time of the device by
+  default, UT by the UT / Local switch in the top bar (remembered).
   Disc zoom 60-180 % (- / + buttons, - + 0 keys, pinch), remembered; default about a third of the
   space between the panels.
   Geist from the repository (OFL), no third-party requests. Footer: one small line (data years,
