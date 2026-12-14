@@ -421,23 +421,27 @@ function drawDisc() {
   m.fillStyle = glow; m.beginPath(); m.arc(0, 0, R * 1.35, 0, 7); m.fill();
   m.imageSmoothingEnabled = true;
   m.drawImage(off, -B * scale, -B * scale, N * scale, N * scale);
-  m.font = `${Math.round(13 * dpr0)}px Geist,system-ui,sans-serif`; m.textBaseline = 'middle';
+  m.font = `600 ${Math.round(13.5 * dpr0)}px Geist,system-ui,sans-serif`; m.textBaseline = 'middle'; m.lineJoin = 'round';
+  // labels and moons stay readable on a bright disc: a dark halo under every name, a dark rim round every moon
+  const halo = (t, x, y) => { m.strokeStyle = 'rgba(7,9,11,.85)'; m.lineWidth = 4 * dpr0; m.strokeText(t, x, y); m.fillText(t, x, y); };
   moons.forEach((mo, i) => {
     if (mo.occulted) return;
     const x = -mo.x * R, y = -mo.y * R;
     if (Math.abs(x) > NW || Math.abs(y) > NH) return;
-    m.fillStyle = mo.eclipsed ? '#3a434b' : '#d9dde0';
-    m.beginPath(); m.arc(x, y, Math.max(2.5 * dpr0, mo.r * R), 0, 7); m.fill();
+    const mr = Math.max(3.5 * dpr0, mo.r * R);
+    m.beginPath(); m.arc(x, y, mr + 1.6 * dpr0, 0, 7); m.fillStyle = 'rgba(7,9,11,.8)'; m.fill();
+    m.beginPath(); m.arc(x, y, mr, 0, 7); m.fillStyle = mo.eclipsed ? '#4a545c' : '#f4f6f7'; m.fill();
+    if (mo.transit) { m.lineWidth = 1.2 * dpr0; m.strokeStyle = moonColour(mo.name, i); m.beginPath(); m.arc(x, y, mr + 3.4 * dpr0, 0, 7); m.stroke(); }
     if (st.names) {
       m.save(); m.translate(x, y); if (st.sky) m.rotate(g.P * D);
       m.fillStyle = moonColour(mo.name, i); m.textAlign = 'center';
-      m.fillText(mo.name + (mo.eclipsed ? ' (eclipsed)' : ''), 0, -16 * dpr0);
+      halo(mo.name + (mo.eclipsed ? ' (eclipsed)' : ''), 0, -(mr + 12 * dpr0));
       m.restore();
     }
   });
   if (st.names && st.planet === 'jupiter') {
     m.fillStyle = 'rgba(142,214,255,.95)';
-    const lab = (t, x, y, al) => { m.save(); m.translate(x, y); if (st.sky) m.rotate(g.P * D); m.textAlign = al; m.fillText(t, 0, 0); m.restore(); };
+    const lab = (t, x, y, al) => { m.save(); m.translate(x, y); if (st.sky) m.rotate(g.P * D); m.textAlign = al; halo(t, 0, 0); m.restore(); };
     for (const [n, la] of BELTS) {
       const lc = Math.atan(k * k * Math.tan(la * D)), yy = Math.sin(lc) * Math.cos(de) * k;
       lab(n, R + 14 * dpr0, -yy * R, 'left');
