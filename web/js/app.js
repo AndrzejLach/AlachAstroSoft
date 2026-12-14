@@ -216,13 +216,34 @@ function moment() {
   }
 }
 
+// Event symbols drawn like the app's (SF Symbols there): one small glyph per kind, in the moon's colour
+const ICON = {
+  transit: '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2.8" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+  shadow: '<circle cx="8" cy="8" r="6.5" fill="currentColor"/>',
+  occultation: '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.8a6.2 6.2 0 0 0 0 12.4z" fill="currentColor"/>',
+  eclipse: '<path d="M10.6 1.9A6.3 6.3 0 1 0 14.1 10 5 5 0 0 1 10.6 1.9z" fill="currentColor"/>',
+  'double-shadow': '<circle cx="4.6" cy="8" r="3.6" fill="currentColor"/><circle cx="11.4" cy="8" r="3.6" fill="currentColor"/>',
+  'mutual-occultation': '<circle cx="8" cy="6.5" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M1.5 14h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+  'mutual-eclipse': '<circle cx="5.6" cy="8" r="4.4" fill="currentColor" opacity=".55"/><circle cx="10.4" cy="8" r="4.4" fill="currentColor"/>',
+  'ring-occultation': '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 1.9"/>',
+  'ring-shadow': '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M1.8 8a6.2 6.2 0 0 0 12.4 0z" fill="currentColor"/>',
+  grs: '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2.6" fill="currentColor"/>',
+};
+const evTint = e => {
+  if (e.kind === 'grs') return '#C98B6B';
+  if (e.kind === 'double-shadow') return '#e7eaec';
+  const who = e.kind.startsWith('mutual') ? e.moons[e.moons.length - 1] : e.moons[0];
+  return moonColour(who, Math.max(0, eph.moons().findIndex(m => m.name === who)));
+};
+const evIcon = e => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true" style="color:${evTint(e)}">${ICON[e.kind] || ICON.grs}</svg>`;
+
 function evlist() {
   const hasMoons = eph.moons().length > 0;
   $('grsrow').hidden = st.planet !== 'jupiter';
   $('evnote').textContent = hasMoons ? 'Tonight · centre on the limb, like IMCCE · click one to go there' : `${NAMES[st.planet]} has no moon events on this page.`;
   const obs = e => e.observable === 'all' ? '<span class="ok">observable</span>' : e.observable === 'part' ? '<span class="part">partly observable</span>' : '<span class="ko">not observable</span>';
   const hid = (e, end) => (end ? e.hiddenB : e.hiddenA) ? ' title="this contact is hidden behind the planet"' : '';
-  $('ev').innerHTML = events.map((e, i) => `<li data-i="${i}"><span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span></li>`).join('') ||
+  $('ev').innerHTML = events.map((e, i) => `<li data-i="${i}">${evIcon(e)}<span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span></li>`).join('') ||
     (hasMoons ? '<li>No events this night.</li>' : '');
 }
 
