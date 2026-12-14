@@ -282,7 +282,12 @@ function drawSky() {
   const hasMoons = !!strip, alt = st.skyMode === 'a' || !hasMoons;
   const W = skyEl.clientWidth, H = skyEl.clientHeight, L = 52, R = 16, t0 = plan.start, t1 = plan.end;
   const lim = limits(), RG = st.planet === 'saturn' ? 22 : 28;
-  const top = 26, bot = H - 44;
+  // event lanes above the chart, as in the app: GRS, one per moon, double shadows last (only lanes with events)
+  const laneOf = e => e.kind === 'grs' ? -1 : e.kind === 'double-shadow' ? 999
+    : Math.max(0, eph.moons().findIndex(m => m.name === (e.kind.startsWith('mutual') ? e.moons[e.moons.length - 1] : e.moons[0])));
+  const inNight = alt ? events.filter(e => e.b >= t0 && e.a <= t1) : [];
+  const lanes = [...new Set(inNight.map(laneOf))].sort((p, q) => p - q), LH = 13;
+  const top = alt && lanes.length ? 14 + lanes.length * LH : 26, bot = H - 44;
   const X = t => L + (t - t0) / (t1 - t0) * (W - L - R), Y = a => bot - Math.max(0, Math.min(90, a)) / 90 * (bot - top);
   const MY = x => top + (RG - x) / (2 * RG) * (bot - top);
   const S = plan.samples, dx = (W - L - R) / (S.length - 1);
@@ -304,7 +309,21 @@ function drawSky() {
       o += `<path d="${ws.map((s, i) => (i ? 'L' : 'M') + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1)).join('')}" fill="none" stroke="#f3f5f6" stroke-width="2.4"/>`;
     }
     if (plan.maxAlt > 0) o += `<circle cx="${X(plan.maxJd)}" cy="${Y(plan.maxAlt)}" r="3" fill="#e7eaec"/>`;
-    for (const e of events) o += `<circle cx="${X(e.a)}" cy="12" r="3" fill="${e.kind === 'grs' ? ACC : '#93a0a8'}"><title>${hm(e.a)} ${esc(label(e))}</title></circle>`;
+    const short = n => n.slice(0, 2), clip = t => Math.max(t0, Math.min(t1, t));
+    const labelled = new Set();
+    for (const e of inNight.sort((p, q) => p.a - q.a)) {
+      const li = lanes.indexOf(laneOf(e)), y = 6 + li * LH, c = evTint(e), tt = `<title>${hm(e.a)}${e.b > e.a + 1e-6 ? '–' + hm(e.b) : ''} ${esc(label(e))}</title>`;
+      const xa = X(clip(e.a)), xb = X(clip(e.b));
+      if (e.kind === 'grs') o += `<circle cx="${xa}" cy="${y + 3.5}" r="3.5" fill="${c}">${tt}</circle>`;
+      else if (e.kind.startsWith('mutual')) o += `<path d="M${X(clip((e.a + e.b) / 2))} ${y - 1}l4 4.5-4 4.5-4-4.5z" fill="${c}">${tt}</path>`;
+      else o += `<rect x="${xa}" y="${y}" width="${Math.max(2, xb - xa)}" height="7" rx="2" fill="${c}" opacity="${e.kind === 'shadow' || e.kind === 'double-shadow' || e.kind === 'ring-shadow' ? 1 : 0.5}">${tt}</rect>`;
+      if (!labelled.has(li)) { // the lane's name, just before its first event
+        labelled.add(li);
+        const n = e.kind === 'grs' ? 'GRS' : e.kind === 'double-shadow' ? e.moons.map(short).join('+') : short(e.kind.startsWith('mutual') ? e.moons[e.moons.length - 1] : e.moons[0]);
+        const lx = Math.max(L, xa - 4);
+        o += `<text x="${lx}" y="${y + 7}" fill="${c}" font-size="11.5" font-weight="500" text-anchor="${lx > L ? 'end' : 'start'}">${n}</text>`;
+      }
+    }
   } else {
     const k = eph.info.polar_radius_km / eph.info.eq_radius_km;
     o += `<rect x="${L}" y="${MY(1)}" width="${W - L - R}" height="${MY(-1) - MY(1)}" fill="rgba(231,234,236,.16)"/>`;
