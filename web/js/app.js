@@ -767,7 +767,7 @@ function setTz(tz) {
 $('tzUT').onclick = () => setTz('ut'); $('tzLocal').onclick = () => setTz('local');
 
 function setZoom(z) {
-  st.zoom = Math.round(Math.min(ZOOM[1], Math.max(ZOOM[0], z)) * 1000) / 1000; store.set('zoom', st.zoom);
+  st.zoom = Math.round(Math.min(ZOOM[1], Math.max(ZOOM[0], z)) * 1e5) / 1e5; // fine enough for small trackpad steps store.set('zoom', st.zoom);
   $('zout').disabled = st.zoom <= ZOOM[0]; $('zin').disabled = st.zoom >= ZOOM[1];
   $('zin').title = `Zoom in (${Math.round(st.zoom * 100)} %)`; $('zout').title = `Zoom out (${Math.round(st.zoom * 100)} %)`;
   schedule();
@@ -776,7 +776,16 @@ function setZoom(z) {
 const zstep = z => (z < 0.5 ? 1.5 : 1.2);
 $('zin').onclick = () => setZoom(st.zoom * zstep(st.zoom)); $('zout').onclick = () => setZoom(st.zoom / zstep(st.zoom / 1.2));
 $('zout').ondblclick = $('zin').ondblclick = ev => { ev.preventDefault(); };
-cv.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); setZoom(st.zoom * Math.exp(-ev.deltaY * 0.01)); }, { passive: false });
+// wheel / trackpad pinch over the disc zooms; a plain wheel only while the page itself does not scroll (desktop fit)
+document.addEventListener('wheel', ev => {
+  // anywhere over the disc's stage, but not over a panel, the chart, the header or a popup (they scroll or have their own use)
+  if (ev.target.closest('.glass, .sky, .top, .cal, dialog, .foot') || !ev.target.closest('.stage')) return;
+  const pageScrolls = document.documentElement.scrollHeight > innerHeight + 1;
+  if (!ev.ctrlKey && pageScrolls) return;
+  ev.preventDefault();
+  const d = ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? innerHeight : 1);
+  setZoom(st.zoom * Math.exp(-d * (ev.ctrlKey ? 0.01 : 0.0015)));
+}, { passive: false });
 addEventListener('keydown', ev => {
   if (ev.target.closest('input')) return;
   if (ev.key === '+' || ev.key === '=') setZoom(st.zoom * 1.2);
