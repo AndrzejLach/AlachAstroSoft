@@ -346,3 +346,5 @@ button:not(.sw):not(.lbl){border-radius:4px}
 .events li.s-ok{background:rgba(111,211,154,.12)}
 .events li.s-ok:hover{background:rgba(111,211,154,.18)}
 .events li.s-ok .ok{color:var(--good)}
+/* not observable reads like the events: muted grey, not amber */
+.verdict h1.no{color:var(--muted)}
