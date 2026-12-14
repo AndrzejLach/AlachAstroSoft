@@ -1,4 +1,4 @@
-// AlachAstro Planets (was "Planet tonight"): the page. Layout and look from the approved concept (docs/design/ephemeris-web.md §4);
+// AlachPlanets (was "AlachAstro Planets", "Planet tonight"): the page. Layout and look from the approved concept (docs/design/ephemeris-web.md §4);
 // numbers from ephem.js over the packs that `derot web build` writes into data/.
 import {
   D, Pack, Ephemeris, jdFromMs, msFromJd, nightOf, nightPlan, altaz, airmass, parallactic,
@@ -36,6 +36,8 @@ const MARS_FEATURES = [
   ['Valles Marineris', -13.9, 300.8], ['Mare Erythraeum', -25, 320], ['Argyre', -49.7, 316], ['Chryse', 28.4, 320],
   ['Mare Acidalium', 46.7, 330], ['Sinus Meridiani', -5, 0], ['Sinus Sabaeus', -8, 20], ['Arabia', 22.8, 5],
 ];
+// the page's accent, from the CSS (--acc), so the chart follows a colour change
+const ACC = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#FF7A59';
 const ZOOM = [0.05, 1.8]; // the disc's zoom range (1 = default size); 5 % fits Callisto's orbit between the panels
 
 const store = {
@@ -302,7 +304,7 @@ function drawSky() {
       o += `<path d="${ws.map((s, i) => (i ? 'L' : 'M') + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1)).join('')}" fill="none" stroke="#f3f5f6" stroke-width="2.4"/>`;
     }
     if (plan.maxAlt > 0) o += `<circle cx="${X(plan.maxJd)}" cy="${Y(plan.maxAlt)}" r="3" fill="#e7eaec"/>`;
-    for (const e of events) o += `<circle cx="${X(e.a)}" cy="12" r="3" fill="${e.kind === 'grs' ? '#FF7A59' : '#93a0a8'}"><title>${hm(e.a)} ${esc(label(e))}</title></circle>`;
+    for (const e of events) o += `<circle cx="${X(e.a)}" cy="12" r="3" fill="${e.kind === 'grs' ? ACC : '#93a0a8'}"><title>${hm(e.a)} ${esc(label(e))}</title></circle>`;
   } else {
     const k = eph.info.polar_radius_km / eph.info.eq_radius_km;
     o += `<rect x="${L}" y="${MY(1)}" width="${W - L - R}" height="${MY(-1) - MY(1)}" fill="rgba(231,234,236,.16)"/>`;
@@ -335,11 +337,11 @@ function drawSky() {
     o += `<text x="${x}" y="${bot + 17}" fill="#e7eaec" font-size="12" text-anchor="middle">${pad(h)}:00</text><text x="${x}" y="${bot + 32}" fill="#6f7a82" font-size="11" text-anchor="middle">${sys} ${eph.v('cm_' + sys, j).toFixed(0)}°</text>`;
   }
   const j = st.cur, cx = X(j), ca = altaz(eph, 'planet', j, st.site)[0];
-  o += `<line x1="${cx}" x2="${cx}" y1="${top}" y2="${bot}" stroke="#FF7A59" stroke-width="1.5"/>`;
-  if (alt) o += `<circle cx="${cx}" cy="${Y(ca)}" r="5.5" fill="#FF7A59" stroke="#121518" stroke-width="1.5"/>`;
+  o += `<line x1="${cx}" x2="${cx}" y1="${top}" y2="${bot}" stroke="${ACC}" stroke-width="1.5"/>`;
+  if (alt) o += `<circle cx="${cx}" cy="${Y(ca)}" r="5.5" fill="${ACC}" stroke="#121518" stroke-width="1.5"/>`;
   else for (const [mi, m] of moonsAt(eph, j).entries()) if (Math.abs(m.x) < RG) o += `<circle cx="${cx}" cy="${MY(m.x)}" r="3.5" fill="${moonColour(m.name, mi)}" stroke="#121518"/>`;
   const lbl = `${hm(j)} · ${ca.toFixed(0)}°`, lw = lbl.length * 6.8 + 18, lx = Math.min(Math.max(cx + 10, L), W - R - lw), ly = alt ? Math.max(top + 4, Y(ca) - 30) : top + 4;
-  o += `<rect x="${lx}" y="${ly}" width="${lw}" height="22" rx="11" fill="#121518" stroke="#FF7A59"/><text x="${lx + lw / 2}" y="${ly + 15}" fill="#e7eaec" font-size="12" text-anchor="middle">${lbl}</text>`;
+  o += `<rect x="${lx}" y="${ly}" width="${lw}" height="22" rx="11" fill="#121518" stroke="${ACC}"/><text x="${lx + lw / 2}" y="${ly + 15}" fill="#e7eaec" font-size="12" text-anchor="middle">${lbl}</text>`;
   skyEl.innerHTML = o;
   skyEl._inv = px => t0 + (px - L) / (W - L - R) * (t1 - t0);
 }

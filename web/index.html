@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Planets · AlachAstro</title>
+<title>AlachPlanets</title>
 <meta name="description" content="When can you image Jupiter, Saturn and the other planets tonight from where you are: observable window, best moment, moon transits and shadows, Great Red Spot times, central meridians. Free, runs in your browser.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23FF7A59%22/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/tonight.css">
@@ -14,7 +14,7 @@
   <canvas id="disc" aria-label="The planet at the chosen moment"></canvas>
 
   <div class="top">
-    <div class="brand">Alach<b>Astro</b><span>Planets</span></div>
+    <div class="brand">Alach<b>Planets</b></div>
     <div class="chips" id="planets" role="group" aria-label="Planet"></div>
     <div class="grow"></div>
     <div class="discctl">
@@ -71,7 +71,7 @@
       <div class="tabs stabs" role="tablist"><button role="tab" id="tabA" aria-selected="true">Altitude</button><button role="tab" id="tabO" aria-selected="false">Moons</button></div>
       <span class="note" id="skynote">drag anywhere to set the moment · ← → keys</span></div>
     <svg id="sky" tabindex="0" role="slider" aria-label="Moment in the night" aria-valuetext=""></svg>
-    <div class="legend" id="legA"><span><i style="background:#e7eaec"></i>observable</span><span><i style="background:#E2B65C;height:3px"></i>altitude limit</span><span><i style="background:#FF7A59"></i>moment (drag)</span><span><i style="background:linear-gradient(90deg,#3b4652,#1c1f23)"></i>day → twilights → night</span><span class="grow"></span><span id="axisA"></span></div>
+    <div class="legend" id="legA"><span><i style="background:#e7eaec"></i>observable</span><span><i style="background:#E2B65C;height:3px"></i>altitude limit</span><span><i style="background:var(--acc)"></i>moment (drag)</span><span><i style="background:linear-gradient(90deg,#3b4652,#1c1f23)"></i>day → twilights → night</span><span class="grow"></span><span id="axisA"></span></div>
     <div class="legend" id="legO" hidden><span class="mleg" id="mleg"></span><span id="behindlbl">dashed = behind the planet</span><span id="shlbl"><i style="background:#0b0d0f;border:1px solid #3a434b"></i>shadow transit</span><span id="grslbl"><b style="color:#c46a4a">◆</b> GRS on the CM</span><span class="grow"></span><span id="axisO">East up, west down, as on the sky</span></div>
   </section>
 </section>
