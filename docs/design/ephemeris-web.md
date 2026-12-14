@@ -279,6 +279,6 @@ Name (owner): **AlachPlanets** (page title "AlachPlanets"; was "AlachAstro Plane
   unimaged caps (Neptune north of +40, Uranus south of the equator) take the colour of the band beside
   them, the last 3 deg of streaky rows dropped and the data faded in over 10 deg (no cut on the disc); Uranus (one filter) and Neptune (OPAL's green)
   get their usual mean colour, noted in the credit.
-- **Build**: `uv run derot web build [--years 2025-2027] [--planets ...]` -> `out/web/` (page, fonts,
+- **Build**: `uv run derot web build [--years 2020-2032] [--planets ...]` (default this year ±6) -> `out/web/` (page, fonts,
   data/, maps/ from the reference maps installed in Application Support). Preview:
   `python3 -m http.server -d out/web`.

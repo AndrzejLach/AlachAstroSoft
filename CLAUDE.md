@@ -255,7 +255,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Session status (what each step has done for a night): service `GET /api/session/status?folder=`; Process
   simple sliders `POST /api/process/macros` (`controls.apply_macros`); `POST /api/winjupos/import`,
   `POST /api/refmaps/add`, `POST /api/night/preset/save` (service/extras_api.py)
-- Web page "Planet tonight" (docs/design/ephemeris-web.md): `uv run derot web build [--years 2025-2027] [--planets all]`
+- Web page "Planet tonight" (docs/design/ephemeris-web.md): `uv run derot web build [--years 2020-2032] [--planets all]` (default this year ±6)
   → `out/web/` (page from `web/`, Chebyshev packs in data/, map textures, fonts); preview `python3 -m http.server -d out/web`;
   browser maths test `node web/tests/ephem.test.mjs` against `tests/data/web/golden.json` (rewrite with `uv run derot web golden`
   after a core change); deploying to alach.pl only with the owner's OK

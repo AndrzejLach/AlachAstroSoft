@@ -15,7 +15,7 @@ web_app = typer.Typer(help="Static web page of the ephemerides (Tonight).")
 def _years(spec: str) -> list[int]:
     if not spec:
         y = datetime.now(UTC).year
-        return [y - 1, y, y + 1]
+        return list(range(y - 6, y + 7))  # last, this and next year, plus five more each side
     if "-" in spec:
         a, b = (int(x) for x in spec.split("-", 1))
         return list(range(a, b + 1))
@@ -26,7 +26,7 @@ def _years(spec: str) -> list[int]:
 def build_cmd(
     out: str = typer.Option("out/web", "--out", help="Folder for the page"),
     years: str = typer.Option(
-        "", "--years", help="2026, 2025-2027 or 2026,2027 (default: last, this and next year)"
+        "", "--years", help="2026, 2025-2027 or 2026,2027 (default: this year +-6)"
     ),
     planets: str = typer.Option("all", "--planets", help="all, or jupiter,saturn,..."),
     workers: int = typer.Option(4, "--workers"),
