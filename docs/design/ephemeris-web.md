@@ -253,7 +253,10 @@ Name (owner): **AlachPlanets** (page title "AlachPlanets"; was "AlachAstro Plane
 - **Page** (`web/index.html`, `js/app.js`, `css/tonight.css`): the concept's layout. Disc drawn per
   pixel from the reference map (OPAL / Solar System Scope, 2048 x 1024 JPEG with credit), Minnaert
   shading, phase, moon shadows; Jupiter's map is shifted in System II so its GRS sits at the GRS
-  setting; Saturn's rings with globe/ring shadows (nominal ring brightness, not a ring map). Site,
+  setting; Saturn's rings with globe/ring shadows (nominal ring brightness, not a ring map).
+  Map colours: OPAL's ice giants and Saturn 2026a are not true colour (green, a hue per band), so
+  their mean colour is set to the usual look (`TINT`) and Saturn keeps only 25 % of its own band
+  hues (`CHROMA_KEEP`); brightness detail is untouched. Site,
   night, planet, tabs, orientation in localStorage; planet and night also in the URL (never the site).
   One time everywhere (verdict, facts, events, moment, chart axis): local time of the device by
   default, UT by the UT / Local switch in the top bar (remembered).

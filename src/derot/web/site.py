@@ -65,7 +65,11 @@ def build_packs(
 
 # Ice giants: OPAL's filters are not true colour (Uranus is one green filter, Neptune came out
 # green), so their mean colour is set to the planet's usual look; the map's detail is kept.
-TINT = {"uranus": (0.72, 0.90, 0.95), "neptune": (0.45, 0.62, 1.0)}
+TINT = {"uranus": (0.72, 0.90, 0.95), "neptune": (0.45, 0.62, 1.0), "saturn": (1.0, 0.86, 0.62)}
+# Share of the map's own colour (difference from grey) kept around the tint. OPAL Saturn 2026a is
+# green and each band has its own hue (rainbow stripes): only a trace is kept, the brightness
+# detail stays whole. Planets not listed keep all of it.
+CHROMA_KEEP = {"saturn": 0.25}
 LOW_CONTRAST = 0.25  # (p99.5 - p0.5) / p99.5 of the seen brightness below this: stretch
 
 
@@ -109,7 +113,10 @@ def _fill_unseen(img: NDArray[np.float32], seen: NDArray[np.bool_]) -> NDArray[n
 
 
 def texture_levels(
-    img: NDArray[np.float32], seen: NDArray[np.bool_], tint: tuple[float, float, float] | None
+    img: NDArray[np.float32],
+    seen: NDArray[np.bool_],
+    tint: tuple[float, float, float] | None,
+    chroma: float = 1.0,
 ) -> NDArray[np.float32]:
     """A reference map as a 0..1 RGB picture for the page: the map's own colours (no grey-world
     balance: these are already true-colour pictures, and the balance turned Neptune grey and
@@ -118,6 +125,9 @@ def texture_levels(
     so their bands show and the bright disc centre does not burn out."""
     if img.ndim == 2:
         img = np.repeat(img[:, :, None], 3, axis=2)
+    if chroma < 1.0:  # pull each pixel towards its own grey, keeping its brightness
+        lum0 = img @ np.asarray([0.2126, 0.7152, 0.0722], np.float32)
+        img = (lum0[:, :, None] + chroma * (img - lum0[:, :, None])).astype(np.float32)
     if tint is not None:
         mean = img[seen].mean(axis=0)
         t = np.asarray(tint, np.float32)
@@ -152,7 +162,9 @@ def export_textures(planets: list[Planet], maps_dir: Path) -> dict[str, Any]:
             continue
         inst = found[0]
         m = load_map(inst.tif)
-        img = texture_levels(m.image, m.seen, TINT.get(planet.value))
+        img = texture_levels(
+            m.image, m.seen, TINT.get(planet.value), CHROMA_KEEP.get(planet.value, 1.0)
+        )
         small = cv2.resize(img, TEXTURE_SIZE, interpolation=cv2.INTER_AREA)
         bgr = (small[:, :, ::-1] * 255.0 + 0.5).astype(np.uint8)
         name = f"{planet.value}.jpg"
@@ -166,7 +178,8 @@ def export_textures(planets: list[Planet], maps_dir: Path) -> dict[str, Any]:
             "credit": log.get("credit", ""),
             "licence": log.get("licence", ""),
             "changes": "reprojected, levels adjusted, gaps filled and downscaled"
-            + ("; mean colour set to the planet's usual look" if planet.value in TINT else ""),
+            + ("; mean colour set to the planet's usual look" if planet.value in TINT else "")
+            + ("; band colours toned down" if planet.value in CHROMA_KEEP else ""),
         }
         ref_id = str(log.get("refmap_id", ""))
         if planet is Planet.JUPITER and ref_id in TEXTURE_GRS_II and log.get("mid_time"):
