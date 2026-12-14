@@ -18,7 +18,7 @@ from astropy.time import Time
 from numpy.typing import NDArray
 
 from derot.core.ephem.bodies import Planet
-from derot.web.packs import MOON_PLANETS, PACK_VERSION, build_pack, year_bounds
+from derot.web.packs import EVENT_PLANETS, MOON_PLANETS, PACK_VERSION, build_pack, year_bounds
 
 PLANET_ORDER = [
     Planet.MERCURY, Planet.VENUS, Planet.MARS, Planet.JUPITER,
@@ -340,7 +340,7 @@ def golden(out_dir: Path) -> Path:
             )
         case: dict[str, Any] = {"planet": name, "night": night, "pack": stem, "geometry": geom,
                                 "sites": sites}  # fmt: skip
-        if planet in MOON_PLANETS:
+        if planet in EVENT_PLANETS:
             evs = moon_events(planet, start, end)
             evs = evs + double_shadows(evs)
             case["events"] = sorted(

@@ -64,6 +64,9 @@ class MoonData:
 # Geometric albedos: NASA planetary satellite fact sheets; Saturn's icy moons from Verbiscer et al.
 # (2007, Science 315, 815); Iapetus is two-faced (0.05-0.5), a middle value.
 MOONS: dict[Planet, list[MoonData]] = {
+    # Mars' moons: mean radii (Phobos 11.08 km, Deimos 6.2 km) and albedos from NASA's
+    # Mars satellite fact sheet
+    Planet.MARS: [MoonData("Phobos", 401, 11.08, 0.071), MoonData("Deimos", 402, 6.2, 0.068)],
     Planet.JUPITER: [
         MoonData("Io", 501, 1821.5, 0.63),
         MoonData("Europa", 502, 1560.8, 0.67),

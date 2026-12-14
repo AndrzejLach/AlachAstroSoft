@@ -52,7 +52,7 @@ notifications in the background, accounts.
 ## 2. Architecture options
 
 Sizes measured on the owner's kernels (2026-12-13): `de440s.bsp` 32.7 MB; satellite excerpts
-1990–2040: `jup365` 23.3 MB, `sat441` 37.7 MB, `ura111xl-*` 12.5 MB, `nep097` 4.5 MB. Total ≈ 110 MB.
+1990–2040: `jup365` 23.3 MB, `sat441` 37.7 MB, `ura111xl-*` 12.5 MB, `nep097` 4.5 MB, `mar099` 60.5 MB (Phobos, Deimos; added 2026-12-14). Total ≈ 165 MB.
 
 ### (a) Static site with precomputed data + client rendering
 
@@ -259,6 +259,9 @@ Name (owner): **AlachAstro / Planets** (page title "Planets · AlachAstro"; was 
   5,000 brightest stars, Yale BSC via d3-celestial, BSD-3), azimuthal equidistant around the planet's RA/Dec at
   the moment, ~100 deg across the window, turned by -P in Axis up; mouse parallax by brightness layer (off with
   reduced motion).
+  Moons (2026-12-14): Mars (Phobos, Deimos; core kernel mar099, Horizons test within 0.1"), Jupiter, Saturn,
+  Uranus (5), Neptune (Triton) on the disc and in the Moons chart; events only for Jupiter and Saturn.
+  Mars feature names (20 albedo features / landforms, IAU Gazetteer centres, approximate) with Names on.
   Disc zoom 5-180 % (5 % shows Callisto at greatest elongation between the panels; belt labels hidden below 70 px radius) (- / + buttons, - + 0 keys, pinch), remembered; default about a third of the
   space between the panels.
   Geist from the repository (OFL), no third-party requests. Footer: one small line (data years,

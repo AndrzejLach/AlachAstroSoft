@@ -33,6 +33,7 @@ class KernelSpec:
 
 
 SATELLITE_KERNELS: dict[Planet, list[KernelSpec]] = {
+    Planet.MARS: [KernelSpec("mar099_1990_2040.bsp", "mar099.bsp", (401, 402, 499))],
     Planet.JUPITER: [KernelSpec("jup365_1990_2040.bsp", "jup365.bsp", (501, 502, 503, 504, 599))],
     Planet.SATURN: [
         KernelSpec(

@@ -130,7 +130,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Lint/format: `uv run ruff check . && uv run ruff format .`
 - CLI: `uv run derot --help`
   - `uv run derot info <files|folders> [-r]` — size, bit depth, frames, UTC time and its source
-  - `uv run derot kernels download` — DE440s + 1990–2040 moon kernels (~110 MB, outside the repo)
+  - `uv run derot kernels download` — DE440s + 1990–2040 moon kernels incl. mar099 (~165 MB, outside the repo)
   - `uv run derot ephem saturn --time 2026-11-08T20:45:50 [--moons] [--site lat,lon] [-f csv]`
   - `uv run derot ephem --files <folder>` — geometry at each file's capture time
   - disc at a moment (no image): service `POST /api/simulate/moment {planet, time, size, orientation axis|sky|camera, session}`;

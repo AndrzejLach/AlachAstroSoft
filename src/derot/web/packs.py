@@ -47,10 +47,16 @@ MOON_PERIOD_D = {
     "Io": 1.769, "Europa": 3.551, "Ganymede": 7.155, "Callisto": 16.689,
     "Mimas": 0.942, "Enceladus": 1.370, "Tethys": 1.888, "Dione": 2.737, "Rhea": 4.518,
     "Titan": 15.945, "Hyperion": 21.28, "Iapetus": 79.32,
+    "Phobos": 0.319, "Deimos": 1.262,
+    "Miranda": 1.413, "Ariel": 2.520, "Umbriel": 4.144, "Titania": 8.706, "Oberon": 13.463,
+    "Triton": 5.877,
 }  # fmt: skip
 
-# Planets whose moons go into the packs (the page's moon views and events): Jupiter and Saturn.
-MOON_PLANETS = (Planet.JUPITER, Planet.SATURN)
+# Planets whose moons go into the packs (the page's disc and moon chart).
+MOON_PLANETS = (Planet.MARS, Planet.JUPITER, Planet.SATURN, Planet.URANUS, Planet.NEPTUNE)
+# Planets with moon events (transits, shadows...): Mars' moons are too small to see on the disc
+# and Uranus' / Neptune's hardly ever transit, so only Jupiter and Saturn.
+EVENT_PLANETS = (Planet.JUPITER, Planet.SATURN)
 
 
 def gmst_formula_hours(jd_utc: Arr) -> Arr:
@@ -223,7 +229,7 @@ def moon_quantities(planet: Planet, start: float, end: float) -> list[Quantity]:
 
 def event_list(planet: Planet, start: float, end: float) -> list[dict[str, Any]]:
     """Moon events (and double shadows) that start in [start, end), compact."""
-    if planet not in MOON_PLANETS:
+    if planet not in EVENT_PLANETS:
         return []
     evs = moon_events(planet, start - 0.5, end + 0.5)
     evs = evs + double_shadows(evs)

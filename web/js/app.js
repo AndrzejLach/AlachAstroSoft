@@ -19,11 +19,23 @@ const MOON_NATURAL = {
   Io: [236, 214, 120], Europa: [236, 228, 212], Ganymede: [184, 170, 150], Callisto: [132, 120, 104],
   Mimas: [200, 198, 194], Enceladus: [246, 248, 250], Tethys: [236, 235, 230], Dione: [222, 220, 214],
   Rhea: [210, 204, 194], Titan: [222, 166, 84], Hyperion: [182, 158, 128], Iapetus: [168, 154, 134],
+  Phobos: [128, 116, 104], Deimos: [156, 142, 124],
+  Miranda: [196, 196, 196], Ariel: [214, 214, 216], Umbriel: [138, 138, 142], Titania: [192, 186, 180], Oberon: [172, 160, 148],
+  Triton: [226, 212, 206],
 };
 const rgb = (c, k) => `rgb(${c.map(v => Math.round(Math.min(255, v * k))).join(',')})`;
 const PLAIN = { mercury: [168, 160, 150], venus: [232, 220, 190], mars: [200, 120, 80], jupiter: [225, 205, 175], saturn: [220, 200, 160], uranus: [170, 215, 220], neptune: [110, 150, 220] };
 const BELTS = [['NTB', 24], ['NEB', 12], ['EZ', 0], ['SEB', -14], ['STB', -27]];
 const GRS_LAT = -22.5;
+// Mars: the classical albedo features and big landforms an imager sees, [name, lat N, lon E] (planetocentric,
+// approximate centres from the IAU Gazetteer of Planetary Nomenclature); the CM is west longitude, so W = 360 - E
+const MARS_FEATURES = [
+  ['Syrtis Major', 8.4, 69.5], ['Hellas', -42.4, 70.5], ['Isidis', 13.9, 87.6], ['Utopia', 46.7, 117.5],
+  ['Mare Tyrrhenum', -20, 105], ['Elysium', 24.8, 146.9], ['Mare Cimmerium', -22, 145], ['Amazonis', 25.6, 196],
+  ['Mare Sirenum', -30, 205], ['Olympus Mons', 18.7, 226.2], ['Tharsis', 0, 247], ['Solis Lacus', -26, 270],
+  ['Valles Marineris', -13.9, 300.8], ['Mare Erythraeum', -25, 320], ['Argyre', -49.7, 316], ['Chryse', 28.4, 320],
+  ['Mare Acidalium', 46.7, 330], ['Sinus Meridiani', -5, 0], ['Sinus Sabaeus', -8, 20], ['Arabia', 22.8, 5],
+];
 const ZOOM = [0.05, 1.8]; // the disc's zoom range (1 = default size); 5 % fits Callisto's orbit between the panels
 
 const store = {
@@ -248,9 +260,9 @@ const evTint = e => {
 const evIcon = e => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true" style="color:${evTint(e)}">${ICON[e.kind] || ICON.grs}</svg>`;
 
 function evlist() {
-  const hasMoons = eph.moons().length > 0;
+  const hasMoons = st.planet === 'jupiter' || st.planet === 'saturn'; // moon events only for these two
   $('grsrow').hidden = st.planet !== 'jupiter';
-  $('evnote').textContent = hasMoons ? 'Tonight · centre on the limb, like IMCCE · click one to go there' : `${NAMES[st.planet]} has no moon events on this page.`;
+  $('evnote').textContent = hasMoons ? 'Tonight · centre on the limb, like IMCCE · click one to go there' : (eph.moons().length ? `${NAMES[st.planet]}'s moons are on the disc and in the Moons chart; moon events are listed for Jupiter and Saturn only.` : `${NAMES[st.planet]} has no moons.`);
   const obs = e => e.observable === 'all' ? '<span class="ok">observable</span>' : e.observable === 'part' ? '<span class="part">partly observable</span>' : '<span class="ko">not observable</span>';
   const hid = (e, end) => (end ? e.hiddenB : e.hiddenA) ? ' title="this contact is hidden behind the planet"' : '';
   $('ev').innerHTML = events.map((e, i) => `<li data-i="${i}">${evIcon(e)}<span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span></li>`).join('') ||
@@ -561,6 +573,21 @@ function drawDisc() {
       const u = [Math.cos(lc) * Math.sin(dl), 0, 0], sl = Math.sin(lc), cl = Math.cos(lc) * Math.cos(dl);
       const P = [u[0], pole[1] * sl + obs[1] * cl, pole[2] * sl + obs[2] * cl];
       if (P[2] < -0.15) lab('GRS', -P[0] * R, -P[1] * k * R + 18 * dpr0, 'center');
+    }
+  }
+  if (st.names && st.planet === 'mars' && R > 70 * dpr0) { // surface feature names on the visible, lit side
+    m.fillStyle = 'rgba(142,214,255,.95)';
+    m.font = `500 ${Math.round(11.5 * dpr0)}px Geist,system-ui,sans-serif`;
+    const cm = g.cm.IAU ?? g.cm[Object.keys(g.cm)[0]];
+    for (const [n, la, lonE] of MARS_FEATURES) {
+      const dl = ((360 - lonE) - cm) * D, lc = la * D;
+      const sl = Math.sin(lc), cl = Math.cos(lc) * Math.cos(dl);
+      const P = [Math.cos(lc) * Math.sin(dl), pole[1] * sl + obs[1] * cl, pole[2] * sl + obs[2] * cl];
+      if (P[2] > -0.35) continue; // keep off the limb
+      const pt = [-P[0], -P[1] * k];
+      m.save(); m.translate(pt[0] * R, pt[1] * R); if (st.sky) m.rotate(g.P * D);
+      m.beginPath(); m.arc(0, 0, 1.6 * dpr0, 0, 7); m.fill();
+      m.textAlign = 'center'; halo(n, 0, -9 * dpr0); m.restore();
     }
   }
   m.restore();
