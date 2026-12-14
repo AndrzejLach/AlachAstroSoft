@@ -204,7 +204,9 @@ function header() {
   const rows = [['Sunset', plan.sunset], [lim.sun === 0 ? 'Sun down' : 'Dark', dark && dark[0] > plan.start ? dark[0] : null],
     ['Rises', plan.rise], ['Transit', plan.transit], [lim.sun === 0 ? 'Sunrise' : 'Dawn', lim.sun === 0 ? plan.sunrise : dark && dark[1] < plan.end ? dark[1] : null]];
   const ic = [FICON.sunset, FICON.dark, FICON.rise, FICON.transit, FICON.dawn];
-  $('facts').innerHTML = rows.map(([k, v], i) => `<div><dt><svg viewBox="0 0 16 16" aria-hidden="true">${ic[i]}</svg>${k}</dt><dd>${v ? hm(v) : '–'}</dd></div>`).join('');
+  // the Sun's events warm, darkness cool, the planet's own events in the accent
+  const tint = ['#F2A15F', '#7C93E8', 'var(--acc)', 'var(--acc)', '#EFC77A'];
+  $('facts').innerHTML = rows.map(([k, v], i) => `<div><dt><svg viewBox="0 0 16 16" aria-hidden="true" style="color:${tint[i]}">${ic[i]}</svg>${k}</dt><dd>${v ? hm(v) : '–'}</dd></div>`).join('');
 }
 
 function moment() {
