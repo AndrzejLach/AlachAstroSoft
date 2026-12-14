@@ -233,7 +233,7 @@ MVP (W0 + W1) ≈ **2 working weeks**; everything ≈ 4–5 weeks.
 
 ## 9. As built (2026-12-14)
 
-Accent (owner, 2026-12-14): Ice violet `#B9A3FF`, text on it `#1E1240` (`--acc` / `--onacc`; the page's own colour next to
+Accent (owner, 2026-12-14): Iris `#A78BFA`, text on it `#1B0E45` (was Ice violet #B9A3FF) (`--acc` / `--onacc`; the page's own colour next to
 AstroSoft's rust and Astro's Arctic; clear of warn amber, focus teal, the pale-blue labels and Io's gold).
 Name (owner): **AlachPlanets** (page title "AlachPlanets"; was "AlachAstro Planets", before that "Planet tonight").
 
