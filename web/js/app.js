@@ -51,7 +51,7 @@ const params = new URLSearchParams(location.search);
 const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
-  ymd: null, cur: null, sky: store.get('sky', false), names: store.get('names', true),
+  ymd: null, cur: null, sky: store.get('sky', false), names: store.get('names', true), orbits: store.get('orbits', false),
   grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'),
 };
 
@@ -75,6 +75,29 @@ const limits = () => {
   return { sun: o.twilight_planets.includes(st.planet) ? 0 : o.sun_limit_deg, alt: st.alim ?? o.min_altitude_deg };
 };
 const moonColour = (name, i) => MOON_COLOURS[name] || PALETTE[i % PALETTE.length];
+
+// moons' orbital periods (days), as in packs.py: one period is sampled for the orbit lines
+const MOON_PERIOD = { Io: 1.769, Europa: 3.551, Ganymede: 7.155, Callisto: 16.689, Mimas: 0.942, Enceladus: 1.370,
+  Tethys: 1.888, Dione: 2.737, Rhea: 4.518, Titan: 15.945, Hyperion: 21.28, Iapetus: 79.32, Phobos: 0.319, Deimos: 1.262,
+  Miranda: 1.413, Ariel: 2.520, Umbriel: 4.144, Titania: 8.706, Oberon: 13.463, Triton: 5.877 };
+// each moon's path over one period centred on the moment, in planet radii (x, y on the sky, z > 0 behind the planet);
+// kept per planet and quarter day (the shape barely changes within a night). Parts outside the loaded packs are left out.
+let orbitCache = { key: '', paths: [] };
+function orbitPaths(j) {
+  const key = st.planet + Math.round(j * 4);
+  if (orbitCache.key === key) return orbitCache.paths;
+  const paths = eph.moons().map(m => {
+    const P = MOON_PERIOD[m.name] || 10, n = 180, pts = [];
+    for (let i = 0; i <= n; i++) {
+      const t = j - P / 2 + P * i / n;
+      if (!eph.covers(t)) continue;
+      pts.push([eph.v(`moon_${m.name}_x`, t), eph.v(`moon_${m.name}_y`, t), eph.v(`moon_${m.name}_z`, t)]);
+    }
+    return { name: m.name, pts };
+  });
+  orbitCache = { key, paths };
+  return paths;
+}
 
 // --- data ---------------------------------------------------------------------------------------------
 // loading indicator: a thin bar at the top and a spinner where the disc is, shown only if a load takes > 150 ms
@@ -398,6 +421,7 @@ function setSky(m) {
 function moonTabs() {
   const has = eph && eph.moons().length > 0;
   $('tabO').disabled = !has;
+  $('orbits').hidden = !has; // no orbits to draw for Mercury and Venus
   $('tabO').title = has ? '' : `No moons charted for ${NAMES[st.planet]}`;
   if (has) {
     $('mleg').innerHTML = eph.moons().map((m, i) => `<span><i style="background:${moonColour(m.name, i)}"></i>${m.name.slice(0, 3)}</span>`).join('');
@@ -580,8 +604,23 @@ function drawDisc() {
   const glow = m.createRadialGradient(0, 0, R * .98, 0, 0, R * 1.35);
   glow.addColorStop(0, 'rgba(233,220,196,.08)'); glow.addColorStop(1, 'rgba(233,220,196,0)');
   m.fillStyle = glow; m.beginPath(); m.arc(0, 0, R * 1.35, 0, 7); m.fill();
+  // orbits (option): the half behind the planet first, so the disc hides it; the front half after the disc
+  const orbits = st.orbits ? orbitPaths(j) : [];
+  const orbit = front => orbits.forEach((o, i) => {
+    m.strokeStyle = moonColour(o.name, i); m.globalAlpha = front ? .5 : .3; m.lineWidth = 1.2 * dpr0;
+    m.setLineDash(front ? [] : [3 * dpr0, 4 * dpr0]);
+    m.beginPath(); let on = false;
+    for (const p of o.pts) {
+      if ((p[2] < 0) !== front) { on = false; continue; }
+      const x = -p[0] * R, y = -p[1] * R;
+      if (on) m.lineTo(x, y); else { m.moveTo(x, y); on = true; }
+    }
+    m.stroke();
+  });
+  orbit(false); m.globalAlpha = 1; m.setLineDash([]);
   m.imageSmoothingEnabled = true;
   m.drawImage(off, -B * scale, -B * scale, N * scale, N * scale);
+  orbit(true); m.globalAlpha = 1; m.setLineDash([]);
   m.font = `600 ${Math.round(13.5 * dpr0)}px Geist,system-ui,sans-serif`; m.textBaseline = 'middle'; m.lineJoin = 'round';
   // labels and moons stay readable on a bright disc: a dark halo under every name, a dark rim round every moon
   const halo = (t, x, y) => { m.strokeStyle = 'rgba(7,9,11,.85)'; m.lineWidth = 4 * dpr0; m.strokeText(t, x, y); m.fillText(t, x, y); };
@@ -808,6 +847,7 @@ addEventListener('keydown', ev => {
 $('nvbtn').onclick = () => { const on = document.body.classList.toggle('nv'); $('nvbtn').setAttribute('aria-pressed', on); };
 const ori = v => { st.sky = v; store.set('sky', v); $('oAxis').setAttribute('aria-pressed', !v); $('oSky').setAttribute('aria-pressed', v); schedule(); };
 $('oAxis').onclick = () => ori(false); $('oSky').onclick = () => ori(true);
+$('orbits').onclick = () => { st.orbits = !st.orbits; store.set('orbits', st.orbits); $('orbits').setAttribute('aria-pressed', st.orbits); schedule(); };
 $('names').onclick = () => { st.names = !st.names; store.set('names', st.names); $('names').setAttribute('aria-pressed', st.names); schedule(); };
 
 async function start() {
@@ -817,7 +857,7 @@ async function start() {
   st.ymd = n && /^\d{4}-\d\d-\d\d$/.test(n) ? n.split('-').map(Number) : nightOf(jdFromMs(Date.now()), st.site);
   st.grs = store.get('grs', null) || manifest.grs;
   $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1); $('alim').value = limits().alt;
-  $('axisO').dataset.base = $('axisO').textContent; setTz(st.tz); setZoom(st.zoom); ori(st.sky); $('names').setAttribute('aria-pressed', st.names);
+  $('axisO').dataset.base = $('axisO').textContent; setTz(st.tz); setZoom(st.zoom); ori(st.sky); $('names').setAttribute('aria-pressed', st.names); $('orbits').setAttribute('aria-pressed', st.orbits);
   planets(); credits(); grsNote();
   if (st.tab === 'm') showTab(true);
   const ys = manifest.packs.map(s => +s.split('-').pop());
