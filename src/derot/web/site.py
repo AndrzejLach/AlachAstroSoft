@@ -252,10 +252,7 @@ def build_site(
         dest = out / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(f, dest)
-    fonts = Path(__file__).resolve().parents[1] / "resources" / "fonts"
-    (out / "fonts").mkdir(exist_ok=True)
-    for f in fonts.iterdir():
-        shutil.copy2(f, out / "fonts" / f.name)
+    # fonts: web/fonts holds Geist as WOFF2 (from src/derot/resources/fonts, fonttools) + OFL.txt
     data = out / "data"
     if packs:
         build_packs(planets, years, data, workers, progress)

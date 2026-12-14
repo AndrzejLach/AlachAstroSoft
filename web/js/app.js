@@ -646,6 +646,18 @@ function drawDisc() {
   // labels and moons stay readable on a bright disc: a dark halo under every name, a dark rim round every moon
   const halo = (t, x, y) => { m.strokeStyle = 'rgba(7,9,11,.85)'; m.lineWidth = 4 * dpr0; m.strokeText(t, x, y); m.fillText(t, x, y); };
   const sd = sunDir(g), sl = Math.hypot(sd[0], sd[1]) || 1;
+  // a moon name that would sit on the page's text (night summary, events) is drawn faint
+  const cvR = cv.getBoundingClientRect(), csx = cv.width / (cvR.width || 1);
+  const busy = MQ.matches ? [] : [...document.querySelectorAll('.row2 .verdict > :not(.allsky), .row2 .allsky, .row2 .moment > :not([hidden])')]
+    .map(e => e.getBoundingClientRect()).filter(r => r.width && r.height);
+  const onText = (t, cx0, cy0) => { // label centred at (cx0, cy0) in the current transform
+    if (!busy.length) return false;
+    const T = m.getTransform(), w = m.measureText(t).width / 2, h = 9 * dpr0;
+    const pts = [[cx0 - w, cy0 - h], [cx0 + w, cy0 - h], [cx0 - w, cy0 + h], [cx0 + w, cy0 + h]]
+      .map(([u, v]) => [cvR.left + (T.a * u + T.c * v + T.e) / csx, cvR.top + (T.b * u + T.d * v + T.f) / csx]);
+    const L = Math.min(...pts.map(q => q[0])), Rr = Math.max(...pts.map(q => q[0])), Tp = Math.min(...pts.map(q => q[1])), Bt = Math.max(...pts.map(q => q[1]));
+    return busy.some(r => L < r.right && Rr > r.left && Tp < r.bottom && Bt > r.top);
+  };
   const lx = -sd[0] / sl, ly = -sd[1] / sl; // screen direction of the Sun (east is left)
   moons.forEach((mo, i) => {
     if (mo.occulted) return;
@@ -664,7 +676,9 @@ function drawDisc() {
     if (st.names) {
       m.save(); m.translate(x, y); if (st.sky) m.rotate(g.P * D);
       m.fillStyle = moonColour(mo.name, i); m.textAlign = 'center';
-      halo(mo.name + (mo.eclipsed ? ' (eclipsed)' : ''), 0, -(mr + 12 * dpr0));
+      const txt = mo.name + (mo.eclipsed ? ' (eclipsed)' : '');
+      if (onText(txt, 0, -(mr + 12 * dpr0))) m.globalAlpha = 0.2;
+      halo(txt, 0, -(mr + 12 * dpr0));
       m.restore();
     }
   });
