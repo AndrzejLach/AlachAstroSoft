@@ -259,7 +259,7 @@ Name (owner): **AlachAstro / Planets** (page title "Planets · AlachAstro"; was 
   5,000 brightest stars, Yale BSC via d3-celestial, BSD-3), azimuthal equidistant around the planet's RA/Dec at
   the moment, ~100 deg across the window, turned by -P in Axis up; mouse parallax by brightness layer (off with
   reduced motion).
-  Disc zoom 60-180 % (- / + buttons, - + 0 keys, pinch), remembered; default about a third of the
+  Disc zoom 5-180 % (5 % shows Callisto at greatest elongation between the panels; belt labels hidden below 70 px radius) (- / + buttons, - + 0 keys, pinch), remembered; default about a third of the
   space between the panels.
   Geist from the repository (OFL), no third-party requests. Footer: one small line (data years,
   build date, "How it works" and "Planet map" dialogs with the credits).

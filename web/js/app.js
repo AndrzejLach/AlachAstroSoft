@@ -24,7 +24,7 @@ const rgb = (c, k) => `rgb(${c.map(v => Math.round(Math.min(255, v * k))).join('
 const PLAIN = { mercury: [168, 160, 150], venus: [232, 220, 190], mars: [200, 120, 80], jupiter: [225, 205, 175], saturn: [220, 200, 160], uranus: [170, 215, 220], neptune: [110, 150, 220] };
 const BELTS = [['NTB', 24], ['NEB', 12], ['EZ', 0], ['SEB', -14], ['STB', -27]];
 const GRS_LAT = -22.5;
-const ZOOM = [0.6, 1.8]; // the disc's zoom range (1 = default size)
+const ZOOM = [0.05, 1.8]; // the disc's zoom range (1 = default size); 5 % fits Callisto's orbit between the panels
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem('pt.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -539,7 +539,7 @@ function drawDisc() {
       m.restore();
     }
   });
-  if (st.names && st.planet === 'jupiter') {
+  if (st.names && st.planet === 'jupiter' && R > 70 * dpr0) { // belt and GRS labels only when the disc is big enough
     m.fillStyle = 'rgba(142,214,255,.95)';
     const lab = (t, x, y, al) => { m.save(); m.translate(x, y); if (st.sky) m.rotate(g.P * D); m.textAlign = al; halo(t, 0, 0); m.restore(); };
     for (const [n, la] of BELTS) {
@@ -652,12 +652,14 @@ function setTz(tz) {
 $('tzUT').onclick = () => setTz('ut'); $('tzLocal').onclick = () => setTz('local');
 
 function setZoom(z) {
-  st.zoom = Math.round(Math.min(ZOOM[1], Math.max(ZOOM[0], z)) * 100) / 100; store.set('zoom', st.zoom);
+  st.zoom = Math.round(Math.min(ZOOM[1], Math.max(ZOOM[0], z)) * 1000) / 1000; store.set('zoom', st.zoom);
   $('zout').disabled = st.zoom <= ZOOM[0]; $('zin').disabled = st.zoom >= ZOOM[1];
   $('zin').title = `Zoom in (${Math.round(st.zoom * 100)} %)`; $('zout').title = `Zoom out (${Math.round(st.zoom * 100)} %)`;
   schedule();
 }
-$('zin').onclick = () => setZoom(st.zoom * 1.2); $('zout').onclick = () => setZoom(st.zoom / 1.2);
+// finer steps near the default size, bigger ones when zoomed far out
+const zstep = z => (z < 0.5 ? 1.5 : 1.2);
+$('zin').onclick = () => setZoom(st.zoom * zstep(st.zoom)); $('zout').onclick = () => setZoom(st.zoom / zstep(st.zoom / 1.2));
 $('zout').ondblclick = $('zin').ondblclick = ev => { ev.preventDefault(); };
 cv.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); setZoom(st.zoom * Math.exp(-ev.deltaY * 0.01)); }, { passive: false });
 addEventListener('keydown', ev => {
