@@ -605,16 +605,40 @@ const showTab = mom => {
   $('paneE').hidden = mom; $('paneM').hidden = !mom; schedule();
 };
 $('tabE').onclick = () => showTab(false); $('tabM').onclick = () => showTab(true);
-// calendar: the night label opens the browser's date picker (limited to the years the data covers)
-const ymdStr = y => `${y[0]}-${pad(y[1])}-${pad(y[2])}`;
-$('nightlbl').onclick = () => {
-  const p = $('pickdate'); p.value = ymdStr(st.ymd);
-  try { p.showPicker(); } catch { p.focus(); p.click(); }
+// calendar: the night label opens a small month view (Monday first), limited to the years the data covers
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const cal = { y: 0, m: 0, min: [2025, 1, 1], max: [2027, 12, 31] };
+const ymdNum = y => y[0] * 10000 + y[1] * 100 + y[2];
+function calDraw() {
+  const today = nightOf(jdFromMs(Date.now()), st.site), first = new Date(Date.UTC(cal.y, cal.m - 1, 1));
+  const lead = (first.getUTCDay() + 6) % 7, days = new Date(Date.UTC(cal.y, cal.m, 0)).getUTCDate();
+  const canPrev = ymdNum([cal.y, cal.m, 1]) > ymdNum(cal.min), canNext = ymdNum([cal.y, cal.m, days]) < ymdNum(cal.max);
+  let o = `<div class="calh"><button data-c="-1" aria-label="Previous month"${canPrev ? '' : ' disabled'}>‹</button>` +
+    `<strong>${MONTHS[cal.m - 1]} ${cal.y}</strong><button data-c="1" aria-label="Next month"${canNext ? '' : ' disabled'}>›</button></div>` +
+    '<div class="calg">' + ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(d => `<span class="wd">${d}</span>`).join('');
+  for (let i = 0; i < lead; i++) o += '<span></span>';
+  for (let d = 1; d <= days; d++) {
+    const y = [cal.y, cal.m, d], n = ymdNum(y), off = n < ymdNum(cal.min) || n > ymdNum(cal.max);
+    const cls = [n === ymdNum(st.ymd) ? 'sel' : '', n === ymdNum(today) ? 'today' : ''].join(' ').trim();
+    o += `<button data-d="${d}" class="${cls}"${off ? ' disabled' : ''}${cls.includes('sel') ? ' aria-current="date"' : ''}>${d}</button>`;
+  }
+  o += `</div><div class="calf"><button data-t="1">Tonight</button></div>`;
+  $('cal').innerHTML = o;
+}
+function calOpen(open) {
+  $('cal').hidden = !open; $('nightlbl').setAttribute('aria-expanded', open);
+  if (open) { [cal.y, cal.m] = st.ymd; calDraw(); $('cal').querySelector('.sel,button[data-d]:not([disabled])')?.focus(); }
+}
+$('nightlbl').onclick = e => { e.stopPropagation(); calOpen($('cal').hidden); };
+$('cal').onclick = e => {
+  e.stopPropagation();
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.c) { cal.m += +b.dataset.c; if (cal.m < 1) { cal.m = 12; cal.y--; } if (cal.m > 12) { cal.m = 1; cal.y++; } calDraw(); return; }
+  st.ymd = b.dataset.t ? nightOf(jdFromMs(Date.now()), st.site) : [cal.y, cal.m, +b.dataset.d];
+  calOpen(false); urlState(); full();
 };
-$('pickdate').onchange = e => {
-  const v = e.target.value.split('-').map(Number);
-  if (v.length === 3 && v.every(n => n > 0)) { st.ymd = v; urlState(); full(); }
-};
+document.addEventListener('click', () => { if (!$('cal').hidden) calOpen(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('cal').hidden) { calOpen(false); $('nightlbl').focus(); } });
 $('prev').onclick = () => { st.ymd = addDays(st.ymd, -1); urlState(); full(); };
 $('next').onclick = () => { st.ymd = addDays(st.ymd, 1); urlState(); full(); };
 $('tonight').onclick = () => { st.ymd = nightOf(jdFromMs(Date.now()), st.site); urlState(); full(); };
@@ -695,7 +719,7 @@ async function start() {
   if (st.tab === 'm') showTab(true);
   const ys = manifest.packs.map(s => +s.split('-').pop());
   $('span').textContent = `Data ${Math.min(...ys)}–${Math.max(...ys)}`;
-  $('pickdate').min = `${Math.min(...ys)}-01-01`; $('pickdate').max = `${Math.max(...ys)}-12-31`;
+  cal.min = [Math.min(...ys), 1, 1]; cal.max = [Math.max(...ys), 12, 31];
   $('built').textContent = `built ${manifest.built.slice(0, 10)}`;
   await full(); moonTabs(); urlState();
   const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement);
