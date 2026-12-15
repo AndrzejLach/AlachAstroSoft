@@ -427,6 +427,8 @@ function drawSky() {
     if (plan.maxAlt > 0) o += `<circle cx="${X(plan.maxJd)}" cy="${Y(plan.maxAlt)}" r="3" fill="#e7eaec"/>`;
     const short = n => n.slice(0, 2), clip = t => Math.max(t0, Math.min(t1, t));
     const labelled = new Set();
+    // a faint guide line along each lane, under its bars, so a label and its events read as one row
+    for (let li = 0; li < lanes.length; li++) o += `<line x1="${nar ? L : L - 4}" x2="${W - R}" y1="${6 + li * LH + 3.5}" y2="${6 + li * LH + 3.5}" stroke="rgba(231,234,236,.11)" stroke-width="1"/>`;
     for (const e of inNight.sort((p, q) => p.a - q.a)) {
       const li = lanes.indexOf(laneOf(e)), y = 6 + li * LH, c = evTint(e), tt = `<title>${hm(e.a)}${e.b > e.a + 1e-6 ? '–' + hm(e.b) : ''} ${esc(label(e))}</title>`;
       const xa = X(clip(e.a)), xb = X(clip(e.b));
