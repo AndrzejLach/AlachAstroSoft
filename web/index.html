@@ -35,7 +35,7 @@
     <div class="discctl">
       <button id="setbtn" class="gear" aria-haspopup="true" aria-expanded="false" aria-controls="setmenu" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Settings</span></button>
       <div class="setmenu glass" id="setmenu" role="group" aria-label="Settings" hidden>
-        <div class="setrow"><span>Times</span><span class="seg" role="group" aria-label="Times in"><button id="tzUT" aria-pressed="false" title="Times in Universal Time">UT</button><button id="tzLocal" aria-pressed="true" title="Times in this device's time zone">Local</button></span></div>
+        <div class="setrow"><span>Times</span><span class="seg" role="group" aria-label="Times in"><button id="tzUT" aria-pressed="false" title="Times in Universal Time">UT</button><button id="tzLocal" aria-pressed="true" title="Times in the site's time zone">Local</button></span></div>
         <div class="setrow"><span>Disc</span><span class="seg" role="group" aria-label="Disc orientation"><button id="oAxis" aria-pressed="false" title="The planet's north pole up">Axis up</button><button id="oSky" aria-pressed="true" title="Celestial north up, east left">Sky</button></span></div>
         <div class="setrow"><span>Zoom <small id="zpct"></small></span><span class="zoom" role="group" aria-label="Zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></span></div>
         <div class="setsep"></div>
@@ -62,6 +62,8 @@
         <span class="unit" data-u="°N"><input id="lat" inputmode="decimal" aria-label="Latitude, degrees north"></span>
         <span class="unit" data-u="°E"><input id="lon" inputmode="decimal" aria-label="Longitude, degrees east"></span>
         <button id="geo">Use my location</button>
+        <label for="zone" class="zonel">Time zone <select id="zone" aria-label="The site's time zone"></select></label>
+        <span class="note zonehint" id="zonehint" hidden>This zone looks far from the site's longitude: check it.</span>
         <label for="alim" class="alim" title="The lowest altitude you image at: hours below it are not counted as observable">Limit <span class="unit" data-u="°"><input id="alim" inputmode="numeric" aria-label="Altitude limit, degrees"></span></label>
       </div>
       <div class="note" id="geonote">Your location stays in this browser: the page has no server.</div>
@@ -129,7 +131,6 @@
   <div id="mapcredit"></div>
   <form method="dialog"><button>Close</button></form>
 </dialog>
-<script src="js/stars.js"></script>
 <script src="js/constellations.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>

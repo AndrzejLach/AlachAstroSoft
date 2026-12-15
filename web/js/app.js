@@ -49,19 +49,31 @@ const store = {
 let manifest = null, eph = null, plan = null, events = [], strip = null;
 const ephs = {}, textures = {};
 const params = new URLSearchParams(location.search);
+const DEV_ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } })();
 const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
   ymd: null, cur: null, sky: store.get('sky', true), names: store.get('names', true), orbits: store.get('orbits', true), grid: store.get('grid', true), axis: store.get('axis', true),
-  showOut: false, openEv: null, grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
+  showOut: false, openEv: null, grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zone: store.get('zone', null) || DEV_ZONE, zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
 };
 
 // --- formatting ---------------------------------------------------------------------------------------
 const pad = n => String(n).padStart(2, '0');
 // One time everywhere: UT or the browser's local time (the time setting in the top bar).
-const offMs = ms => (st.tz === 'local' ? -new Date(ms).getTimezoneOffset() * 6e4 : 0);
+// "local time" is the site's time zone (an IANA zone kept with the site; this device's zone until one is chosen),
+// so planning for another place shows that place's clock
+const zoneFmt = {};
+const zoneOff = (zone, ms) => { // the zone's offset from UT at that instant, in ms
+  try {
+    const f = zoneFmt[zone] ||= new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+    const p = Object.fromEntries(f.formatToParts(new Date(ms)).map(x => [x.type, +x.value]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second) - Math.floor(ms / 1000) * 1000;
+  } catch { return -new Date(ms).getTimezoneOffset() * 6e4; }
+};
+const offMs = ms => (st.tz === 'local' ? zoneOff(st.zone, ms) : 0);
+const zoneShort = z => z.split('/').pop().replace(/_/g, ' ');
 const hm = jd => { const ms = msFromJd(jd) + 30e3, d = new Date(ms + offMs(ms)); return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); };
-const tzName = () => (st.tz === 'local' ? 'local time' : 'UT');
+const tzName = () => (st.tz === 'local' ? (st.zone === DEV_ZONE ? 'local time' : `${zoneShort(st.zone)} time`) : 'UT');
 const day = jd => { const ms = msFromJd(jd); return new Date(ms + offMs(ms)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
 const span = days => { const m = Math.round(days * 1440); return Math.floor(m / 60) + ' h ' + pad(m % 60) + ' m'; };
 const dateLabel = ymd => new Date(Date.UTC(ymd[0], ymd[1] - 1, ymd[2])).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -555,7 +567,13 @@ function layout(ringB) {
 // on the planet's true position at the moment, north up and east left (turned with the disc in "Axis up").
 // A wide field (~100 deg across the window), so the stars around the planet are the real ones, not to its scale.
 const starCv = $('stars'), starCat = [];
-{
+// the catalogue (77 kB) loads after the first picture is up; the sky fades in when it arrives
+function loadStars() {
+  const el = document.createElement('script'); el.src = 'js/stars.js';
+  el.onload = () => { buildStars(); starKey = ''; schedule(); };
+  document.head.append(el);
+}
+function buildStars() {
   const S = window.STAR_CAT_DATA || [];
   const T = [[-0.3,155,176,255],[0,202,215,255],[0.5,248,247,255],[1,255,214,165],[1.5,255,183,110],[2.2,255,150,80]];
   for (let i = 0; i < S.length; i += 4) {
@@ -1032,18 +1050,31 @@ $('tonight').onclick = () => { st.ymd = nightOf(jdFromMs(Date.now()), st.site); 
 // the site and limit as one quiet line; "Edit" opens the inputs
 function siteText() {
   const la = st.site.lat, lo = st.site.lon;
-  $('sitetxt').textContent = `${Math.abs(la).toFixed(1)}° ${la < 0 ? 'S' : 'N'}  ${Math.abs(lo).toFixed(1)}° ${lo < 0 ? 'W' : 'E'} · limit ${limits().alt}°`;
+  $('sitetxt').textContent = `${Math.abs(la).toFixed(1)}° ${la < 0 ? 'S' : 'N'}  ${Math.abs(lo).toFixed(1)}° ${lo < 0 ? 'W' : 'E'} · ${zoneShort(st.zone)} · limit ${limits().alt}°`;
 }
 $('siteedit').onclick = () => {
   const on = $('vbox').classList.toggle('editsite');
   $('siteedit').setAttribute('aria-expanded', on); $('siteedit').textContent = on ? 'Done' : 'Edit';
   if (on) $('lat').focus();
 };
+function zoneUI() {
+  const sel = $('zone');
+  if (!sel.options.length) {
+    let zones = []; try { zones = Intl.supportedValuesOf('timeZone'); } catch { zones = [DEV_ZONE, 'UTC']; }
+    if (!zones.includes(st.zone)) zones.unshift(st.zone);
+    sel.innerHTML = zones.map(z => `<option value="${z}">${z.replace(/_/g, ' ')}</option>`).join('');
+  }
+  sel.value = st.zone;
+  // a site far from its zone's offset is probably somewhere else: say so
+  const off = zoneOff(st.zone, Date.now()) / 36e5, guess = st.site.lon / 15;
+  $('zonehint').hidden = Math.abs(off - guess) < 2.5;
+}
+$('zone').addEventListener('change', () => { st.zone = $('zone').value; store.set('zone', st.zone); zoneUI(); setTz(st.tz); siteText(); });
 function siteChanged() {
   st.site = { lat: Math.round(st.site.lat * 10) / 10, lon: Math.round(st.site.lon * 10) / 10 };
   $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1);
   $('alim').value = limits().alt;
-  store.set('site', st.site); siteText(); full(true);
+  store.set('site', st.site); zoneUI(); siteText(); full(true);
 }
 for (const id of ['lat', 'lon']) $(id).addEventListener('change', () => {
   const v = parseFloat($(id).value.replace(',', '.'));
@@ -1066,7 +1097,7 @@ function locate(auto) {
     const lat = Math.round(p.coords.latitude * 10) / 10, lon = Math.round(p.coords.longitude * 10) / 10;
     $('geonote').textContent = 'Your location, rounded to 0.1° and kept in this browser only.';
     if (lat === st.site.lat && lon === st.site.lon) return; // the same place: nothing to redo
-    st.site = { lat, lon };
+    st.site = { lat, lon }; st.zone = DEV_ZONE; store.set('zone', null); // where you are: this device's clock
     if (!params.get('n')) st.ymd = nightOf(jdFromMs(Date.now()), st.site); // "tonight" where you are
     siteChanged();
   }, err => {
@@ -1198,7 +1229,7 @@ async function start() {
   const n = params.get('n');
   st.ymd = n && /^\d{4}-\d\d-\d\d$/.test(n) ? n.split('-').map(Number) : nightOf(jdFromMs(Date.now()), st.site);
   st.grs = store.get('grs', null) || manifest.grs;
-  $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1); $('alim').value = limits().alt; siteText();
+  $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1); $('alim').value = limits().alt; zoneUI(); siteText();
   $('axisO').dataset.base = $('axisO').textContent; setTz(st.tz); setZoom(st.zoom); ori(st.sky); $('names').setAttribute('aria-pressed', st.names); $('orbits').setAttribute('aria-pressed', st.orbits);
   planets(); credits(); grsNote();
   if (st.tab === 'm') showTab(true);
@@ -1207,6 +1238,7 @@ async function start() {
   cal.min = [Math.min(...ys), 1, 1]; cal.max = [Math.max(...ys), 12, 30];
   $('built').textContent = `built ${manifest.built.slice(0, 10)}`;
   await full(); moonTabs(); urlState(); setZoom(st.zoom);
+  requestAnimationFrame(() => setTimeout(loadStars, 0));
   autoLocate();
   const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement); ro.observe(document.querySelector('.stage>.sky'));
 }

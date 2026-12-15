@@ -1,0 +1,21 @@
+# AlachPlanets on alach.pl (Apache / LiteSpeed). Every rule is guarded, so a server without the module ignores it.
+# Packs, maps and fonts change only with a rebuild: cache them for 30 days; the manifest and the page are checked
+# on every visit, so a rebuild is seen at once. JSON and JS are compressed (the .bin packs barely compress: skipped).
+<IfModule mod_mime.c>
+  AddType application/octet-stream .bin
+  AddType font/woff2 .woff2
+</IfModule>
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE application/json text/javascript application/javascript text/css text/html image/svg+xml
+</IfModule>
+<IfModule mod_headers.c>
+  <FilesMatch "\.(bin|jpg|png|webp|woff2)$">
+    Header set Cache-Control "public, max-age=2592000"
+  </FilesMatch>
+  <FilesMatch "^(manifest\.json|index\.html|sw\.js)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  <FilesMatch "^[a-z]+-[0-9]{4}\.json$">
+    Header set Cache-Control "public, max-age=2592000"
+  </FilesMatch>
+</IfModule>
