@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { Pack, Ephemeris, altaz, nightPlan, geometry, moonsAt, grsTransits, msFromJd } from '../js/ephem.js';
+import { Pack, Ephemeris, altaz, nightPlan, geometry, moonsAt, grsTransits, msFromJd, constellation, magnitude } from '../js/ephem.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const gdir = join(here, '..', '..', 'tests', 'data', 'web');
@@ -94,3 +94,16 @@ for (const c of golden.cases) {
     mine.forEach((t, i) => assert.ok(secs(t, c.grs.transits[i]) < 2, `GRS ${secs(t, c.grs.transits[i])} s`));
   });
 }
+
+// Constellation and magnitude against Skyfield (load_constellation_map, planetary_magnitude) at 70 random
+// moments 2020-2032 (tests/data/web/constellations.json). Saturn and Uranus need sub-latitudes: not checked here.
+test('constellation and magnitude match Skyfield', () => {
+  globalThis.window = globalThis;
+  new Function(readFileSync(join(here, '..', 'js', 'constellations.js'), 'utf8'))();
+  const rows = JSON.parse(readFileSync(join(gdir, 'constellations.json'), 'utf8'));
+  for (const [p, jd, ra, dec, con, r, d, ph, mag] of rows) {
+    assert.equal(constellation(ra, dec, jd), con, `${p} at JD ${jd}`);
+    if (mag !== null && p !== 'saturn' && p !== 'uranus')
+      assert.ok(Math.abs(magnitude(p, r, d, ph, { year: 2000 + (jd - 2451545) / 365.25 }) - mag) < (p === 'mercury' ? 0.2 : 0.05), `${p} mag at JD ${jd}`);
+  }
+});

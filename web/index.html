@@ -50,10 +50,12 @@
     <section class="verdict glass" id="vbox">
       <div class="night"><button id="prev" aria-label="Previous night">‹</button><span class="pick"><button id="nightlbl" class="lbl" title="Pick a night" aria-haspopup="dialog" aria-expanded="false"></button><div class="cal" id="cal" role="dialog" aria-label="Pick a night" hidden></div></span><button id="next" aria-label="Next night">›</button><button id="tonight" class="small">Tonight</button></div>
       <h1 id="vh">Loading…</h1>
+      <p id="vc" class="ctx"></p>
       <p id="vw"></p>
       <p id="vb"></p>
       <dl class="facts" id="facts"></dl>
-      <div class="site">
+      <div class="siteline"><span id="sitetxt"></span><button id="siteedit" class="linkbtn" aria-expanded="false" aria-controls="siteform">Edit</button></div>
+      <div class="site" id="siteform">
         <label for="lat">Site</label>
         <span class="unit" data-u="°N"><input id="lat" inputmode="decimal" aria-label="Latitude, degrees north"></span>
         <span class="unit" data-u="°E"><input id="lon" inputmode="decimal" aria-label="Longitude, degrees east"></span>
@@ -111,6 +113,8 @@
   P, De, Ds within 0.01°, moon offsets within 0.1″) and stored as compact tables; your browser adds your site.</p>
   <p>Altitudes are without refraction; times are the centre of a moon or shadow on the limb, as IMCCE gives them.
   Your location never leaves this browser: the page has no server.</p>
+  <p>The constellation follows the IAU boundaries (Roman 1987, as in <a href="https://rhodesmill.org/skyfield/" target="_blank" rel="noopener">Skyfield</a>);
+  brightness is the visual magnitude from Mallama &amp; Hilton (2018), Mars without its rotation and season terms.</p>
   <p>The stars behind the planet are the real sky around it at the moment (the 5,000 brightest stars of the
   Yale Bright Star Catalogue via <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a>,
   <a href="licenses/d3-celestial-BSD-3-Clause.txt">BSD-3-Clause</a>), at the planet's own scale: north up and east left, turned with the planet in "Axis up". Zoom out (up to 90° across) to see the planet among them; the brightest stars are named.</p>
@@ -122,6 +126,7 @@
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <script src="js/stars.js"></script>
+<script src="js/constellations.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

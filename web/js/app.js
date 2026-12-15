@@ -2,7 +2,7 @@
 // numbers from ephem.js over the packs that `derot web build` writes into data/.
 import {
   D, Pack, Ephemeris, jdFromMs, msFromJd, nightOf, nightPlan, altaz, airmass, parallactic,
-  geometry, moonsAt, sunDir, nightEvents, grsLon, SUN_HORIZON, gast,
+  geometry, moonsAt, sunDir, nightEvents, grsLon, SUN_HORIZON, gast, constellation, magnitude,
 } from './ephem.js';
 
 const $ = id => document.getElementById(id);
@@ -53,7 +53,7 @@ const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
   ymd: null, cur: null, sky: store.get('sky', true), names: store.get('names', true), orbits: store.get('orbits', true),
-  grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
+  showOut: false, grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
 };
 
 // --- formatting ---------------------------------------------------------------------------------------
@@ -184,6 +184,14 @@ async function full(keepCur = false) {
 }
 let lastKey = '';
 function swapIn(ids) {
+  // the disc crossfades: the old picture stays on top in a copy and fades out while the new one fades in
+  const dc = $('disc');
+  if (ids.includes('disc') && dc.width && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
+    for (const g of document.querySelectorAll('canvas.discghost')) g.remove();
+    const g = document.createElement('canvas'); g.className = 'discghost'; g.width = dc.width; g.height = dc.height;
+    g.getContext('2d').drawImage(dc, 0, 0); dc.after(g);
+    g.addEventListener('animationend', () => g.remove());
+  }
   for (const id of ids) { const el = $(id); if (!el) continue; el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); }
 }
 
@@ -244,6 +252,16 @@ function header() {
     const b = best(), ab = altaz(eph, 'planet', b, st.site)[0];
     $('vw').textContent = `In darkness it reaches ${ab.toFixed(0)}° at ${hm(b)} ${tzName()} · limit ${lim.alt}°, Sun below ${lim.sun}°`;
     $('vb').textContent = '';
+  }
+  // context: where it is among the stars and how bright and big, at the best moment (or the middle of the night)
+  {
+    const j = plan.observable.length ? best() : (plan.start + plan.end) / 2, g = geometry(eph, j);
+    const ra = eph.v('ra', j), dec = eph.v('dec', j), con = constellation(ra, dec, j);
+    const kk = (eph.info.polar_radius_km / eph.info.eq_radius_km) ** 2, cen = x => Math.atan(kk * Math.tan(x * D)) / D;
+    const mg = magnitude(st.planet, eph.v('sundist', j), eph.v('dist', j), g.phase ?? eph.v('phase', j),
+      { year: 2000 + (j - 2451545) / 365.25, sunLat: st.planet === 'saturn' ? cen(g.Ds) : g.Ds, earthLat: st.planet === 'saturn' ? cen(g.De) : g.De });
+    const sz = g.eqd >= 10 ? g.eqd.toFixed(1) : g.eqd.toFixed(2);
+    $('vc').textContent = [con && `${name} in ${con}`, isFinite(mg) && `mag ${mg < 0 ? '−' : ''}${Math.abs(mg).toFixed(1)}`, `${sz}″ across`].filter(Boolean).join(' · ');
   }
   const dark = plan.dark;
   const rows = [['Sunset', plan.sunset], [lim.sun === 0 ? 'Sun down' : 'Dark', dark && dark[0] > plan.start ? dark[0] : null],
@@ -321,7 +339,12 @@ function evlist() {
     c.textContent = nObs; c.hidden = !nObs;
     c.parentElement.setAttribute('aria-label', nObs ? `Events, ${nObs} observable` : 'Events');
   }
-  $('ev').innerHTML = events.map((e, i) => `<li data-i="${i}" class="s-${e.observable === 'all' ? 'ok' : e.observable === 'part' ? 'part' : 'ko'}">${evIcon(e)}<span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span></li>`).join('') ||
+  // events in the observable window first; the rest under a divider, folded to one line until opened
+  const row = (e, i) => `<li data-i="${i}" class="s-${e.observable === 'all' ? 'ok' : e.observable === 'part' ? 'part' : 'ko'}">${evIcon(e)}<span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span></li>`;
+  const inW = [], outW = [];
+  events.forEach((e, i) => (e.observable === 'none' ? outW : inW).push(row(e, i)));
+  const fold = outW.length ? `<li class="outhdr"><button id="outbtn" aria-expanded="${st.showOut}">${inW.length ? 'Outside the window' : 'Not observable tonight'} · ${outW.length} ${outW.length === 1 ? 'event' : 'events'}<span class="chev" aria-hidden="true">${st.showOut ? '▴' : '▾'}</span></button></li>` : '';
+  $('ev').innerHTML = (inW.join('') + fold + (st.showOut ? outW.join('') : '')) ||
     (hasMoons ? (st.planet === 'uranus' || st.planet === 'neptune'
       ? `<li class="none">No moon events this night: ${NAMES[st.planet]}'s moons pass in front of it only around its equinoxes, years apart.</li>`
       : '<li class="none">No events this night.</li>') : '');
@@ -377,8 +400,22 @@ function drawSky() {
       const ws = S.filter(s => s.jd >= w[0] && s.jd <= w[1]);
       o += `<path d="M${X(w[0])} ${Y(0)}${ws.map(s => 'L' + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1)).join('')}L${X(w[1])} ${Y(0)}Z" fill="url(#obs)"/>`;
     }
+    // twilight names in their bands, faint, along the top of the plot (only where there is room)
+    const band = sun => sun > -0.833 ? 0 : sun > -6 ? 1 : sun > -12 ? 2 : sun > -18 ? 3 : 4, BN = ['', 'civil', 'nautical', 'astro', 'night'];
+    for (let i = 0; i < S.length;) {
+      const k = band(S[i].sun); let e = i; while (e + 1 < S.length && band(S[e + 1].sun) === k) e++;
+      const xa = X(S[i].jd), xb = X(S[e].jd);
+      if (k && xb - xa > (k === 4 ? 40 : BN[k].length * 6.5 + 10)) o += `<text x="${(xa + xb) / 2}" y="${top + 13}" fill="rgba(147,160,168,.5)" font-size="10.5" text-anchor="middle">${BN[k]}</text>`;
+      i = e + 1;
+    }
     o += '</g>';
     for (const a of [0, 30, 60, 90]) o += `<text ${AX} y="${Y(a) + 4}" fill="#93a0a8" font-size="12">${a}°</text>`;
+    // the observable window's start and end, in green on the time axis
+    for (const w of plan.observable) for (const [t, anc] of [[w[0], 'end'], [w[1], 'start']]) {
+      const x = X(t);
+      o += `<line x1="${x}" x2="${x}" y1="${bot - 6}" y2="${bot + 5}" stroke="#6FD39A" stroke-width="1.5"/>`;
+      if (!nar) o += `<text x="${x + (anc === 'end' ? -4 : 4)}" y="${bot - 8}" fill="#6FD39A" font-size="11" font-weight="600" text-anchor="${anc}">${hm(t)}</text>`;
+    }
     o += `<line x1="${L}" x2="${W - R}" y1="${Y(lim.alt)}" y2="${Y(lim.alt)}" stroke="#E2B65C" stroke-dasharray="5 4" opacity=".8"/><text x="${L + 2}" y="${Y(lim.alt) - 6}" fill="#E2B65C" font-size="12">limit ${lim.alt}°</text>`;
     let d = '', prev = false;
     for (const s of S) { const up = s.alt > -1; d += up ? (prev ? 'L' : 'M') + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1) : ''; prev = up; }
@@ -443,8 +480,10 @@ function drawSky() {
   o += `<line x1="${cx}" x2="${cx}" y1="${top}" y2="${bot}" stroke="${ACC}" stroke-width="1.5"/>`;
   if (alt) o += `<circle cx="${cx}" cy="${Y(ca)}" r="5.5" fill="${ACC}" stroke="#121518" stroke-width="1.5"/>`;
   else for (const [mi, m] of moonsAt(eph, j).entries()) if (Math.abs(m.x) < RG) o += `<circle cx="${cx}" cy="${MY(m.x)}" r="3.5" fill="${moonColour(m.name, mi)}" stroke="#121518"/>`;
-  const lbl = `${hm(j)} · ${ca.toFixed(0)}°`, lw = lbl.length * 6.8 + 18, lx = Math.min(Math.max(cx + 10, L), W - R - lw), ly = alt ? Math.max(top + 4, Y(ca) - 30) : top + 4;
-  o += `<rect x="${lx}" y="${ly}" width="${lw}" height="22" rx="5" fill="#121518" stroke="${ACC}"/><text x="${lx + lw / 2}" y="${ly + 15}" fill="#e7eaec" font-size="12" text-anchor="middle">${lbl}</text>`;
+  // the moment: an accent pill on the line with the time, altitude and central meridian
+  const lbl = `${hm(j)} · ${ca.toFixed(0)}° · ${sys} ${eph.v('cm_' + sys, j).toFixed(0)}°`, lw = lbl.length * 6.6 + 20;
+  const lx = Math.min(Math.max(cx - lw / 2, L + 2), W - R - lw - 2), ly = alt ? Math.max(top + 2, Y(ca) - 32) : top + 4;
+  o += `<rect x="${lx}" y="${ly}" width="${lw}" height="22" rx="11" fill="${ACC}"/><text x="${lx + lw / 2}" y="${ly + 15}" fill="#06283A" font-size="12" font-weight="600" text-anchor="middle">${lbl}</text>`;
   skyEl.innerHTML = o;
   skyEl._inv = px => t0 + (px - L) / (W - L - R) * (t1 - t0);
 }
@@ -836,6 +875,7 @@ function credits() {
 }
 
 $('ev').addEventListener('click', ev => {
+  if (ev.target.closest('#outbtn')) { st.showOut = !st.showOut; evlist(); return; }
   const li = ev.target.closest('li[data-i]'); if (!li) return;
   const e = events[+li.dataset.i]; st.cur = (e.a + e.b) / 2; schedule();
 });
@@ -892,11 +932,21 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('cal').
 $('prev').onclick = () => { st.ymd = addDays(st.ymd, -1); urlState(); full(); };
 $('next').onclick = () => { st.ymd = addDays(st.ymd, 1); urlState(); full(); };
 $('tonight').onclick = () => { st.ymd = nightOf(jdFromMs(Date.now()), st.site); urlState(); full(); };
+// the site and limit as one quiet line; "Edit" opens the inputs
+function siteText() {
+  const la = st.site.lat, lo = st.site.lon;
+  $('sitetxt').textContent = `${Math.abs(la).toFixed(1)}° ${la < 0 ? 'S' : 'N'}  ${Math.abs(lo).toFixed(1)}° ${lo < 0 ? 'W' : 'E'} · limit ${limits().alt}°`;
+}
+$('siteedit').onclick = () => {
+  const on = $('vbox').classList.toggle('editsite');
+  $('siteedit').setAttribute('aria-expanded', on); $('siteedit').textContent = on ? 'Done' : 'Edit';
+  if (on) $('lat').focus();
+};
 function siteChanged() {
   st.site = { lat: Math.round(st.site.lat * 10) / 10, lon: Math.round(st.site.lon * 10) / 10 };
   $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1);
   $('alim').value = limits().alt;
-  store.set('site', st.site); full(true);
+  store.set('site', st.site); siteText(); full(true);
 }
 for (const id of ['lat', 'lon']) $(id).addEventListener('change', () => {
   const v = parseFloat($(id).value.replace(',', '.'));
@@ -907,7 +957,7 @@ for (const id of ['lat', 'lon']) $(id).addEventListener('change', () => {
 $('alim').addEventListener('change', () => {
   const t = $('alim').value.trim(), v = parseFloat(t.replace(',', '.'));
   st.alim = t === '' || !isFinite(v) ? null : Math.round(Math.max(0, Math.min(80, v)));
-  store.set('alim', st.alim); $('alim').value = limits().alt; full(true);
+  store.set('alim', st.alim); $('alim').value = limits().alt; siteText(); full(true);
 });
 // The visitor's location: used silently when the browser already allows it, asked for once on the first visit
 // (nothing saved yet), else only on "Use my location". Failures say why, so they can be fixed in the settings.
@@ -1020,7 +1070,7 @@ async function start() {
   const n = params.get('n');
   st.ymd = n && /^\d{4}-\d\d-\d\d$/.test(n) ? n.split('-').map(Number) : nightOf(jdFromMs(Date.now()), st.site);
   st.grs = store.get('grs', null) || manifest.grs;
-  $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1); $('alim').value = limits().alt;
+  $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1); $('alim').value = limits().alt; siteText();
   $('axisO').dataset.base = $('axisO').textContent; setTz(st.tz); setZoom(st.zoom); ori(st.sky); $('names').setAttribute('aria-pressed', st.names); $('orbits').setAttribute('aria-pressed', st.orbits);
   planets(); credits(); grsNote();
   if (st.tab === 'm') showTab(true);
@@ -1081,9 +1131,14 @@ function drawAllSky() {
   const P = (alt, az) => { const r = (90 - alt) / 90 * R, a = az * D; return [cx - r * Math.sin(a), cy - r * Math.cos(a)]; };
   // sky colour from the Sun: night, twilight, day
   const sun = altaz(eph, 'sun', j, st.site)[0], k = Math.max(0, Math.min(1, (sun + 18) / 18));
-  c.fillStyle = mix('#0a0d11', '#151d25', k); // day: only a faint blue-grey c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.fill();
-  c.strokeStyle = 'rgba(255,255,255,.08)'; c.lineWidth = 1;
+  // the dome: darkest at the zenith, a soft glow towards the horizon (day: only a faint blue-grey)
+  const dome = c.createRadialGradient(cx, cy, 0, cx, cy, R);
+  dome.addColorStop(0, mix('#080b0e', '#131a21', k)); dome.addColorStop(.75, mix('#0c1015', '#161f28', k)); dome.addColorStop(1, mix('#18212a', '#1d2731', k));
+  c.fillStyle = dome; c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,.07)'; c.lineWidth = 1;
   for (const a of [30, 60]) { c.beginPath(); c.arc(cx, cy, (90 - a) / 90 * R, 0, 2 * Math.PI); c.stroke(); }
+  c.fillStyle = 'rgba(147,160,168,.45)'; c.font = '500 9px Geist, system-ui, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
+  for (const a of [30, 60]) c.fillText(a + '°', cx + 3, cy - (90 - a) / 90 * R + 6);
   for (let az = 0; az < 360; az += 45) { const [x, y] = P(0, az); c.beginPath(); c.moveTo(cx, cy); c.lineTo(x, y); c.stroke(); }
   // limit circle (the lowest altitude you image at)
   const lim = limits(); c.strokeStyle = 'rgba(226,182,92,.45)'; c.setLineDash([3, 4]);
@@ -1102,9 +1157,12 @@ function drawAllSky() {
     }
     c.restore(); c.globalAlpha = 1;
   }
-  c.strokeStyle = 'rgba(231,234,236,.28)'; c.lineWidth = 1.2; c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.stroke();
-  c.fillStyle = '#93a0a8'; c.font = '600 11px Geist, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  for (const [t, az] of [['N', 0], ['E', 90], ['S', 180], ['W', 270]]) { const [x, y] = P(-13, az); c.fillText(t, x, y); }
+  // a soft horizon edge, then the compass (N in the accent)
+  const edge = c.createRadialGradient(cx, cy, R - 6, cx, cy, R + 3);
+  edge.addColorStop(0, 'rgba(142,214,255,0)'); edge.addColorStop(1, 'rgba(142,214,255,.22)');
+  c.fillStyle = edge; c.beginPath(); c.arc(cx, cy, R + 3, 0, 2 * Math.PI); c.arc(cx, cy, R - 6, 0, 2 * Math.PI, true); c.fill();
+  c.font = '600 12.5px Geist, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const [t, az] of [['N', 0], ['E', 90], ['S', 180], ['W', 270]]) { const [x, y] = P(-14, az); c.fillStyle = t === 'N' ? ACC : '#a9b4bb'; c.fillText(t, x, y); }
   // the planet
   const [pa, pz] = altaz(eph, 'planet', j, st.site);
   if (pa > 0) {
@@ -1115,4 +1173,17 @@ function drawAllSky() {
   $('allskycap').textContent = pa > 0
     ? `${NAMES[st.planet]} at ${Math.round(pa)}° altitude, ${DIRS[Math.round(pz / 45) % 8]} · ${hm(j)}`
     : `${NAMES[st.planet]} below the horizon · ${hm(j)}`;
+}
+
+// tab underlines slide from tab to tab: one accent bar per tab list follows the selected tab
+for (const tl of document.querySelectorAll('.tabs[role=tablist]')) {
+  const bar = document.createElement('span'); bar.className = 'tabbar'; bar.setAttribute('aria-hidden', 'true'); tl.append(bar); tl.classList.add('slide');
+  const place = () => {
+    const on = tl.querySelector('button[aria-selected=true]');
+    if (!on || !on.offsetWidth) { bar.style.opacity = 0; return; }
+    bar.style.opacity = 1; bar.style.width = on.offsetWidth + 'px'; bar.style.transform = `translateX(${on.offsetLeft}px)`;
+  };
+  new MutationObserver(place).observe(tl, { subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
+  new ResizeObserver(place).observe(tl);
+  place();
 }

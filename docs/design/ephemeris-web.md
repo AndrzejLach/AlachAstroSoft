@@ -248,6 +248,11 @@ Name (owner): **AlachPlanets** (page title "AlachPlanets"; was "AlachAstro Plane
   Saturn): x / y / depth in equatorial radii, segments of 1/6 orbit, 12 coefficients. Fit error far
   under 1 % of the phase-1 tolerances (tests/test_web_packs.py). Seven planets x three years: 10 MB,
   ~30 s to build on 6 cores; a night loads one planet's year (~0.7 MB for Jupiter).
+  Constellation and magnitude are worked out in the browser: the IAU boundaries as Skyfield's B1875
+  lookup grid (`web/js/constellations.js`, 21 kB, from `scripts/build_constellations.py`; RA/Dec of
+  date -> mean (main nutation term) -> precessed to B1875), magnitudes from Mallama & Hilton (2018)
+  as in Skyfield's magnitudelib; both equal Skyfield on 280 random moments 2020-2032 (Mercury within
+  0.15 mag from the page's phase angle, the rest within 0.03).
 - **Browser maths** (`web/js/ephem.js`): pack evaluation, alt/az with diurnal parallax, crossings
   bisected to 1 s, night plan as `core/ephem/night.py`, GRS transits from CM II, moon states and
   shadows from ray hits on the spheroid (the shadow is drawn where the moon's shadow falls, its

@@ -270,3 +270,61 @@ export function nightEvents(eph, a, b, site, sunLimit, minAlt, grs) {
   }
   return evs.sort((p, q) => p.a - q.a || (p.kind < q.kind ? -1 : 1));
 }
+
+// --- constellation and brightness ------------------------------------------------------------------------
+// Precession (IAU 1976, Lieske et al. 1977) from the equator and equinox of jd0 to those of jd1: RA/Dec in degrees.
+export function precess(ra, dec, jd0, jd1) {
+  const T = (jd0 - 2451545) / 36525, t = (jd1 - jd0) / 36525, as = D / 3600;
+  const zeta = ((2306.2181 + 1.39656 * T - 0.000139 * T * T) * t + (0.30188 - 0.000344 * T) * t * t + 0.017998 * t ** 3) * as;
+  const z = ((2306.2181 + 1.39656 * T - 0.000139 * T * T) * t + (1.09468 + 0.000066 * T) * t * t + 0.018203 * t ** 3) * as;
+  const th = ((2004.3109 - 0.8533 * T - 0.000217 * T * T) * t - (0.42665 + 0.000217 * T) * t * t - 0.041833 * t ** 3) * as;
+  const a0 = ra * D + zeta, d0 = dec * D;
+  const A = Math.cos(d0) * Math.sin(a0);
+  const B = Math.cos(th) * Math.cos(d0) * Math.cos(a0) - Math.sin(th) * Math.sin(d0);
+  const C = Math.sin(th) * Math.cos(d0) * Math.cos(a0) + Math.cos(th) * Math.sin(d0);
+  return [((Math.atan2(A, B) + z) / D % 360 + 360) % 360, Math.asin(Math.max(-1, Math.min(1, C))) / D];
+}
+const B1875 = 2405889.258550475;
+const firstAbove = (arr, x, right) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (right ? arr[m] <= x : arr[m] < x) lo = m + 1; else hi = m; } return lo; };
+// The constellation a position of date lies in (IAU boundaries, as Skyfield's lookup): needs constellations.js.
+export function constellation(ra, dec, jd) {
+  const C = globalThis.CONSTELLATIONS;
+  if (!C) return '';
+  // true equator of date -> mean (main nutation term only, ~17"), then precess to B1875
+  const T = (jd - 2451545) / 36525, Om = (125.04452 - 1934.136261 * T) * D, eps = 23.4393 * D;
+  const dpsi = -17.2 / 3600 * Math.sin(Om), deps = 9.2 / 3600 * Math.cos(Om), a = ra * D, dd = dec * D;
+  const ram = ra - ((Math.cos(eps) + Math.sin(eps) * Math.sin(a) * Math.tan(dd)) * dpsi - Math.cos(a) * Math.tan(dd) * deps);
+  const decm = dec - (Math.sin(eps) * Math.cos(a) * dpsi + Math.sin(a) * deps);
+  const [r, d] = precess(ram, decm, jd, B1875);
+  const i = firstAbove(C.ra, r / 15, false), j = firstAbove(C.dec, d, true);
+  const runs = C.rows[i];
+  for (let k = 0, n = 0; k < runs.length; k += 2) { n += runs[k + 1]; if (j < n) return C.names[runs[k]]; }
+  return '';
+}
+// Apparent V magnitude (Mallama & Hilton 2018, as in Skyfield's magnitudelib; Mars without its rotation and
+// season terms). r, delta in au, phase in degrees; Saturn and Uranus need the sub-Earth and sub-Sun latitudes.
+export function magnitude(planet, r, delta, ph, o = {}) {
+  const L5 = 5 * Math.log10(r * delta), y = o.year || 2026;
+  switch (planet) {
+    case 'mercury': return -0.613 + L5 + 6.328e-2 * ph - 1.6336e-3 * ph ** 2 + 3.3644e-5 * ph ** 3 - 3.4265e-7 * ph ** 4 + 1.6893e-9 * ph ** 5 - 3.0334e-12 * ph ** 6;
+    case 'venus': return ph < 163.7
+      ? -4.384 + L5 - 1.044e-3 * ph + 3.687e-4 * ph ** 2 - 2.814e-6 * ph ** 3 + 8.938e-9 * ph ** 4
+      : -4.384 + L5 + 236.05828 + 4.384 - 2.81914 * ph + 8.39034e-3 * ph ** 2;
+    case 'mars': return ph <= 50 ? -1.601 + L5 + 2.267e-2 * ph - 1.302e-4 * ph ** 2 : -0.367 + L5 - 0.02573 * ph + 0.0003445 * ph ** 2;
+    case 'jupiter': {
+      if (ph <= 12) return -9.395 + L5 + (6.16e-4 * ph - 3.7e-4) * ph;
+      const p = ph / 180;
+      return -9.428 + L5 - 2.5 * Math.log10(((((-1.876 * p + 2.809) * p - 0.062) * p - 0.363) * p - 1.507) * p + 1);
+    }
+    case 'saturn': {
+      const prod = (o.sunLat || 0) * (o.earthLat || 0), b = prod >= 0 ? Math.sqrt(prod) : 0, s = Math.sin(b * D);
+      return ph <= 6.5 && b <= 27 ? -8.914 + L5 - 1.825 * s + 0.026 * ph - 0.378 * s * Math.exp(-2.25 * ph) : NaN;
+    }
+    case 'uranus': return -7.11 + L5 - 0.00084 * (Math.abs(o.sunLat || 0) + Math.abs(o.earthLat || 0)) / 2 + (ph > 3.1 ? (1.045e-4 * ph + 6.587e-3) * ph : 0);
+    case 'neptune': {
+      const m = Math.min(-6.89, Math.max(-7, -6.89 - 0.0054 * (y - 1980))) + L5;
+      return ph > 1.9 ? m + 7.944e-3 * ph + 9.617e-5 * ph ** 2 : m;
+    }
+  }
+  return NaN;
+}
