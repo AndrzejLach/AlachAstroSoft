@@ -383,10 +383,10 @@ function drawSky() {
   // event lanes above the chart, as in the app: GRS, one per moon, double shadows last (only lanes with events)
   const laneOf = e => e.kind === 'grs' ? -1 : e.kind === 'double-shadow' ? 999
     : Math.max(0, eph.moons().findIndex(m => m.name === (e.kind.startsWith('mutual') ? e.moons[e.moons.length - 1] : e.moons[0])));
-  // the lanes' room is kept in both views, so switching Altitude / Moons does not move the plot
+  // the lanes sit above the altitude chart only; the moon chart takes their room too (owner: more height for the moons)
   const inNight = events.filter(e => e.b >= t0 && e.a <= t1);
   const lanes = [...new Set(inNight.map(laneOf))].sort((p, q) => p - q), LH = nar ? 13 : 15;
-  const top = lanes.length ? 14 + lanes.length * LH : 26, bot = H - 44;
+  const top = !alt ? 10 : lanes.length ? 14 + lanes.length * LH : 26, bot = H - 44;
   const X = t => L + (t - t0) / (t1 - t0) * (W - L - R), Y = a => bot - Math.max(0, Math.min(90, a)) / 90 * (bot - top);
   const MY = x => top + (RG - x) / (2 * RG) * (bot - top);
   const S = plan.samples, dx = (W - L - R) / (S.length - 1);
