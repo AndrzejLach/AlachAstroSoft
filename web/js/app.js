@@ -863,15 +863,34 @@ $('alim').addEventListener('change', () => {
   st.alim = t === '' || !isFinite(v) ? null : Math.round(Math.max(0, Math.min(80, v)));
   store.set('alim', st.alim); $('alim').value = limits().alt; full(true);
 });
-$('geo').onclick = () => {
-  if (!navigator.geolocation) { $('geonote').textContent = 'This browser cannot give a location: type it.'; return; }
-  $('geonote').textContent = 'Asking your browser…';
+// The visitor's location: used silently when the browser already allows it, asked for once on the first visit
+// (nothing saved yet), else only on "Use my location". Failures say why, so they can be fixed in the settings.
+function locate(auto) {
+  if (!navigator.geolocation) { if (!auto) $('geonote').textContent = 'This browser cannot give a location: type it.'; return; }
+  if (!auto) $('geonote').textContent = 'Asking your browser…';
+  store.set('geoAsked', true);
   navigator.geolocation.getCurrentPosition(p => {
-    st.site = { lat: p.coords.latitude, lon: p.coords.longitude };
-    $('geonote').textContent = 'Rounded to 0.1° and kept in this browser only.';
+    const lat = Math.round(p.coords.latitude * 10) / 10, lon = Math.round(p.coords.longitude * 10) / 10;
+    $('geonote').textContent = 'Your location, rounded to 0.1° and kept in this browser only.';
+    if (lat === st.site.lat && lon === st.site.lon) return; // the same place: nothing to redo
+    st.site = { lat, lon };
+    if (!params.get('n')) st.ymd = nightOf(jdFromMs(Date.now()), st.site); // "tonight" where you are
     siteChanged();
-  }, () => { $('geonote').textContent = 'No location given: type it instead.'; }, { maximumAge: 36e5, timeout: 15e3 });
-};
+  }, err => {
+    if (auto && err.code === 1) return; // declined on the first visit: keep the typed or default site quietly
+    $('geonote').textContent = err.code === 1
+      ? 'Location not allowed: allow it for this site in the browser (on a phone also Settings → Privacy → Location for the browser), or type it.'
+      : err.code === 3 ? 'No location fix within 15 s: try again, or type it.'
+      : 'The browser has no location (location services may be off on this device): type it.';
+  }, { maximumAge: 36e5, timeout: 15e3 });
+}
+$('geo').onclick = () => locate(false);
+async function autoLocate() {
+  if (!navigator.geolocation) return;
+  let state = 'prompt';
+  try { state = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch { /* no Permissions API: treat as not asked */ }
+  if (state === 'granted' || (state === 'prompt' && !store.get('geoAsked', false) && store.get('site', null) === null)) locate(true);
+}
 $('grs').addEventListener('change', () => {
   const v = parseFloat($('grs').value.replace(',', '.'));
   if (!isFinite(v)) return;
@@ -947,6 +966,7 @@ async function start() {
   cal.min = [Math.min(...ys), 1, 1]; cal.max = [Math.max(...ys), 12, 30];
   $('built').textContent = `built ${manifest.built.slice(0, 10)}`;
   await full(); moonTabs(); urlState();
+  autoLocate();
   const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement);
 }
 start().catch(e => { $('vh').textContent = 'Could not load the ephemerides'; $('vw').textContent = String(e); });
