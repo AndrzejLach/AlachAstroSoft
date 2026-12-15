@@ -341,16 +341,19 @@ function evlist() {
   }
   // events in the observable window first; the rest under a divider, folded to one line until opened
   // an event with a duration opens to its start, middle and end: each with the planet's altitude, a tap goes there
-  const span3 = e => e.b > e.a + 1e-6;
+  // only events of 5 minutes or more open: the times are good to about a minute, so a shorter one (a double shadow of
+  // a minute) would show three nearly equal times
+  const span3 = e => e.b - e.a >= 5 / 1440;
   const detail = e => {
     const pt = (name, t, hidden) => {
       const al = altaz(eph, 'planet', t, st.site)[0], sun = altaz(eph, 'sun', t, st.site)[0], lim = limits();
       const ok = al > lim.alt && sun < lim.sun;
-      return `<button data-t="${t}" class="${ok ? "pt-ok" : "pt-no"}"><b>${name}</b><span>${hm(t)}</span><small>${al < 0 ? 'below horizon' : `${al.toFixed(0)}° high`}${hidden ? ' · hidden' : ''}</small></button>`;
+      const cur = Math.abs(st.cur - t) < 30 / 86400 ? ' cur' : '';
+      return `<button data-t="${t}" class="${ok ? 'pt-ok' : 'pt-no'}${cur}"><b>${name}</b><span>${hm(t)}</span><small>${al < 0 ? 'below horizon' : `${al.toFixed(0)}° high`}${hidden ? ' · hidden' : ''}</small></button>`;
     };
     return `<div class="evx">${pt('Start', e.a, e.hiddenA)}${pt('Middle', (e.a + e.b) / 2, false)}${pt('End', e.b, e.hiddenB)}</div>`;
   };
-  const row = (e, i) => `<li data-i="${i}" class="s-${e.observable === 'all' ? 'ok' : e.observable === 'part' ? 'part' : 'ko'}${span3(e) ? ' exp' : ''}${st.openEv === evKey(e) ? ' open' : ''}"${span3(e) ? ` aria-expanded="${st.openEv === evKey(e)}"` : ''}>${evIcon(e)}<span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${span3(e) ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span>${st.openEv === evKey(e) && span3(e) ? detail(e) : ''}</li>`;
+  const row = (e, i) => `<li data-i="${i}" class="s-${e.observable === 'all' ? 'ok' : e.observable === 'part' ? 'part' : 'ko'}${span3(e) ? ' exp' : ''}${st.openEv === evKey(e) ? ' open' : ''}"${span3(e) ? ` aria-expanded="${st.openEv === evKey(e)}"` : ''}>${evIcon(e)}<span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span>${st.openEv === evKey(e) && span3(e) ? detail(e) : ''}</li>`;
   const inW = [], outW = [];
   events.forEach((e, i) => (e.observable === 'none' ? outW : inW).push(row(e, i)));
   const fold = outW.length ? `<li class="outhdr"><button id="outbtn" aria-expanded="${st.showOut}">${inW.length ? 'Outside the window' : 'Not observable tonight'} · ${outW.length} ${outW.length === 1 ? 'event' : 'events'}<span class="chev" aria-hidden="true">${st.showOut ? '▴' : '▾'}</span></button></li>` : '';
@@ -966,11 +969,11 @@ const evKey = e => e.kind + e.a.toFixed(6);
 $('ev').addEventListener('click', ev => {
   if (ev.target.closest('#outbtn')) { st.showOut = !st.showOut; evlist(); return; }
   const bt = ev.target.closest('.evx button');
-  if (bt) { st.cur = +bt.dataset.t; schedule(); return; }
+  if (bt) { st.cur = +bt.dataset.t; evlist(); schedule(); return; }
   const li = ev.target.closest('li[data-i]'); if (!li) return;
   const e = events[+li.dataset.i];
   // a tap goes to the middle; an event with a duration also opens (or closes) its start / middle / end
-  if (e.b > e.a + 1e-6) st.openEv = st.openEv === evKey(e) ? null : evKey(e);
+  if (e.b - e.a >= 5 / 1440) st.openEv = st.openEv === evKey(e) ? null : evKey(e);
   st.cur = (e.a + e.b) / 2; evlist(); schedule();
 });
 let drag = false;

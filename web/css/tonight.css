@@ -511,3 +511,6 @@ canvas.discghost{position:absolute;inset:0;width:100%;height:100%;z-index:0;poin
 .events li.exp .what::after{content:"";position:absolute;right:11px;top:13px;margin:0;width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);opacity:.8;transition:transform .2s ease}
 .events li.exp.open .what::after{content:"";transform:translateY(4px) rotate(-135deg)}
 .events li.exp:hover .what::after{border-color:var(--ink)}
+/* the tile of the moment shown: accent outline (not the focus ring, which only keyboard use shows) */
+.evx button.cur{box-shadow:inset 0 0 0 1.5px var(--acc)}
+.evx button:focus:not(:focus-visible){outline:none}
