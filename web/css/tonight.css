@@ -561,3 +561,7 @@ dialog.plan .tabs{margin:0 0 8px}
 }
 .plv{white-space:nowrap}
 dialog h2:focus{outline:none}
+/* aperture (Settings), seeing link, add to calendar */
+.setrow #aperture{width:78px;min-height:30px;padding:0 30px 0 8px;font:inherit;font-size:13px;color:var(--ink);background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:6px;text-align:right}
+.siteline .seeing{margin-left:10px;text-decoration:none!important}
+.evics{display:block;margin:8px 0 2px}

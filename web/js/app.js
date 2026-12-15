@@ -2,7 +2,7 @@
 // numbers from ephem.js over the packs that `derot web build` writes into data/.
 import {
   D, Pack, Ephemeris, jdFromMs, msFromJd, nightOf, nightPlan, altaz, airmass, parallactic,
-  geometry, moonsAt, sunDir, nightEvents, grsLon, SUN_HORIZON, gast, constellation, magnitude,
+  geometry, moonsAt, sunDir, nightEvents, grsLon, SUN_HORIZON, gast, constellation, magnitude, moonInfo,
 } from './ephem.js';
 
 const $ = id => document.getElementById(id);
@@ -54,7 +54,7 @@ const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
   ymd: null, cur: null, sky: store.get('sky', true), names: store.get('names', true), orbits: store.get('orbits', true), grid: store.get('grid', true), axis: store.get('axis', true),
-  showOut: false, openEv: null, grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zone: store.get('zone', null) || DEV_ZONE, zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
+  showOut: false, openEv: null, grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', aperture: +store.get('aperture', 200) || 200, zone: store.get('zone', null) || DEV_ZONE, zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
 };
 
 // --- formatting ---------------------------------------------------------------------------------------
@@ -307,6 +307,16 @@ function moment() {
   if (g.ringB !== undefined) rows.push(['Ring tilt B', g.ringB.toFixed(2) + '°']);
   if (g.illum < 0.995) rows.push(['Illuminated', (g.illum * 100).toFixed(1) + ' %']);
   if (a > 0) rows.push(['Parallactic angle', parallactic(eph, j, st.site).toFixed(1) + '°']);
+  // the Moon: a bright one near the planet brightens the sky around it
+  const mo = moonInfo(eph, j, st.site);
+  rows.push(['Moon', `${(mo.lit * 100).toFixed(0)} % · ${mo.alt > 0 ? mo.alt.toFixed(0) + '° high' : 'down'} · ${mo.away.toFixed(0)}° away`, mo.alt > 0 && mo.lit > 0.5 && mo.away < 15]);
+  // how long one capture may run before the planet's turning blurs detail at your aperture's resolution:
+  // a feature at the disc centre moves pi * D / P arcsec per unit time; limit = resolution / that speed
+  const sysR = cmSys(), rate = Math.abs(eph.v('cm_' + sysR, j + 0.01) - eph.v('cm_' + sysR, j)) % 360 / 0.01; // deg per day
+  if (rate > 0.5) {
+    const res = 116 / st.aperture, secs = res / (Math.PI * g.eqd * rate / 360 / 86400);
+    rows.push(['Capture limit', `<span title="Longest capture before the planet's rotation smears detail of ${res.toFixed(2)}″ (Dawes limit of ${st.aperture} mm) at the disc centre; derotation lets you stack longer">${secs >= 3600 ? '> 1 h' : secs >= 60 ? Math.floor(secs / 60) + ' min ' + pad(Math.round(secs % 60)) + ' s' : Math.round(secs) + ' s'} · ${st.aperture} mm</span>`]);
+  }
   $('mkv').innerHTML = rows.map(([k, v, w]) => `<dt>${k}</dt><dd class="${w ? 'warn' : ''}">${v}</dd>`).join('');
   const nx = events.filter(e => e.a > j).slice(0, 2);
   $('mnext').innerHTML = nx.length ? nx.map(e => `<dt>${esc(label(e))}</dt><dd>in ${span(e.a - j)}</dd>`).join('') : '<dt>Nothing more tonight</dt><dd></dd>';
@@ -369,7 +379,8 @@ function evlist() {
       const cur = Math.abs(st.cur - t) < 30 / 86400 ? ' cur' : '';
       return `<button data-t="${t}" class="${ok ? 'pt-ok' : 'pt-no'}${cur}"><b>${name}</b><span>${hm(t)}</span><small>${al < 0 ? 'below horizon' : `${al.toFixed(0)}° high`}${hidden ? ' · hidden' : ''}</small></button>`;
     };
-    return `<div class="evx">${pt('Start', e.a, e.hiddenA)}${pt('Middle', (e.a + e.b) / 2, false)}${pt('End', e.b, e.hiddenB)}</div>`;
+    return `<div class="evx">${pt('Start', e.a, e.hiddenA)}${pt('Middle', (e.a + e.b) / 2, false)}${pt('End', e.b, e.hiddenB)}</div>`
+      + `<button class="linkbtn evics" data-ics="${evKey(e)}">Add to calendar</button>`;
   };
   const row = (e, i) => `<li data-i="${i}" class="s-${e.observable === 'all' ? 'ok' : e.observable === 'part' ? 'part' : 'ko'}${span3(e) ? ' exp' : ''}${st.openEv === evKey(e) ? ' open' : ''}"${span3(e) ? ` aria-expanded="${st.openEv === evKey(e)}"` : ''}>${evIcon(e)}<span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span>${st.openEv === evKey(e) && span3(e) ? detail(e) : ''}</li>`;
   const inW = [], outW = [];
@@ -1064,6 +1075,8 @@ function credits() {
 const evKey = e => e.kind + e.a.toFixed(6);
 $('ev').addEventListener('click', ev => {
   if (ev.target.closest('#outbtn')) { st.showOut = !st.showOut; evlist(); return; }
+  const ic = ev.target.closest('[data-ics]');
+  if (ic) { const e = events.find(x => evKey(x) === ic.dataset.ics); if (e) ics(e); return; }
   const bt = ev.target.closest('.evx button');
   if (bt) { st.cur = +bt.dataset.t; evlist(); schedule(); return; }
   const li = ev.target.closest('li[data-i]'); if (!li) return;
@@ -1071,6 +1084,25 @@ $('ev').addEventListener('click', ev => {
   // a tap goes to the middle; an event with a duration also opens (or closes) its start / middle / end
   if (e.b - e.a >= 5 / 1440) st.openEv = st.openEv === evKey(e) ? null : evKey(e);
   st.cur = (e.a + e.b) / 2; evlist(); schedule();
+});
+// an event as a calendar file (.ics, times in UT): opens in Calendar, Outlook, Google Calendar
+function ics(e) {
+  const f = j => new Date(msFromJd(j) + 30e3).toISOString().replace(/[-:]/g, '').slice(0, 13) + '00Z';
+  const t = `${NAMES[st.planet]}: ${label(e)}`, al = altaz(eph, 'planet', e.a, st.site)[0];
+  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//alach.pl//AlachPlanets//EN', 'BEGIN:VEVENT',
+    `UID:${st.planet}-${e.kind}-${f(e.a)}@alach.pl/planets`, `DTSTAMP:${f(jdFromMs(Date.now()))}`, `DTSTART:${f(e.a)}`,
+    `DTEND:${f(Math.max(e.b, e.a + 5 / 1440))}`, `SUMMARY:${t.replace(/[,;]/g, '\\$&')}`,
+    `DESCRIPTION:${NAMES[st.planet]} ${al.toFixed(0)}° high at the start. Times ± 1 min. https://www.alach.pl/planets/`,
+    'BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', `DESCRIPTION:${t}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([body], { type: 'text/calendar' }));
+  a.download = `${st.planet}-${e.kind}-${f(e.a).slice(0, 13)}.ics`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$('aperture').addEventListener('change', () => {
+  const v = Math.round(parseFloat($('aperture').value.replace(',', '.')));
+  st.aperture = isFinite(v) && v >= 30 && v <= 2000 ? v : 200; store.set('aperture', st.aperture);
+  $('aperture').value = st.aperture; schedule();
 });
 let drag = false;
 const setFrom = ev => { const r = skyEl.getBoundingClientRect(); st.cur = Math.min(plan.end, Math.max(plan.start, skyEl._inv(ev.clientX - r.left))); schedule(); };
@@ -1145,6 +1177,8 @@ $('vb').addEventListener('click', ev => { const b = ev.target.closest('[data-go]
 function siteText() {
   const la = st.site.lat, lo = st.site.lon;
   $('sitetxt').textContent = `${Math.abs(la).toFixed(1)}° ${la < 0 ? 'S' : 'N'}  ${Math.abs(lo).toFixed(1)}° ${lo < 0 ? 'W' : 'E'} · ${zoneShort(st.zone)} · limit ${limits().alt}°`;
+  // seeing forecast for the site (meteoblue's astronomy seeing page; the link carries only the rounded site)
+  $('seeing').href = `https://www.meteoblue.com/en/weather/outdoorsports/seeing/${Math.abs(la).toFixed(1)}${la < 0 ? 'S' : 'N'}${Math.abs(lo).toFixed(1)}${lo < 0 ? 'W' : 'E'}`;
 }
 $('siteedit').onclick = () => {
   const on = $('vbox').classList.toggle('editsite');
@@ -1327,7 +1361,7 @@ async function start() {
   const n = params.get('n');
   st.ymd = n && /^\d{4}-\d\d-\d\d$/.test(n) ? n.split('-').map(Number) : nightOf(jdFromMs(Date.now()), st.site);
   st.grs = store.get('grs', null) || manifest.grs;
-  $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1); $('alim').value = limits().alt; zoneUI(); siteText();
+  $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1); $('alim').value = limits().alt; $('aperture').value = st.aperture; zoneUI(); siteText();
   $('axisO').dataset.base = $('axisO').textContent; setTz(st.tz); setZoom(st.zoom); ori(st.sky); $('names').setAttribute('aria-pressed', st.names); $('orbits').setAttribute('aria-pressed', st.orbits);
   planets(); credits(); grsNote();
   if (st.tab === 'm') showTab(true);

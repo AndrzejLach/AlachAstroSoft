@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { Pack, Ephemeris, altaz, nightPlan, geometry, moonsAt, grsTransits, msFromJd, constellation, magnitude } from '../js/ephem.js';
+import { Pack, Ephemeris, altaz, nightPlan, geometry, moonsAt, grsTransits, msFromJd, constellation, magnitude, moonRaDec } from '../js/ephem.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const gdir = join(here, '..', '..', 'tests', 'data', 'web');
@@ -115,5 +115,18 @@ test('Saturn and Uranus magnitudes match Skyfield', () => {
   for (const [p, jd, r, d, ph, sunLat, earthLat, mag] of rows) {
     const m = magnitude(p, r, d, ph, { year: 2000 + (jd - 2451545) / 365.25, sunLat, earthLat });
     assert.ok(Math.abs(m - mag) < 0.03, `${p} mag at JD ${jd}: ${m} vs ${mag}`);
+  }
+});
+
+// The low-precision Moon against Skyfield at 40 random moments 2020-2032 (tests/data/web/moon.json): within 0.3 deg
+// on the sky and 1 % in distance (enough for its phase, altitude and distance from the planet)
+test('Moon position matches Skyfield', () => {
+  const rows = JSON.parse(readFileSync(join(gdir, 'moon.json'), 'utf8')), r = Math.PI / 180;
+  for (const [jd, ra, dec, dist] of rows) {
+    const [a, d, km] = moonRaDec(jd);
+    const c = Math.sin(d * r) * Math.sin(dec * r) + Math.cos(d * r) * Math.cos(dec * r) * Math.cos((a - ra) * r);
+    const off = Math.acos(Math.min(1, c)) / r;
+    assert.ok(off < 0.3, `Moon at JD ${jd} off by ${off.toFixed(3)} deg`);
+    assert.ok(Math.abs(km / dist - 1) < 0.01, `Moon distance at JD ${jd}`);
   }
 });

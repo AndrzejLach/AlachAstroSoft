@@ -40,6 +40,7 @@
         <div class="setrow"><span>Disc</span><span class="seg" role="group" aria-label="Disc orientation"><button id="oAxis" aria-pressed="false" title="The planet's north pole up">Axis up</button><button id="oSky" aria-pressed="true" title="Celestial north up, east left">Sky</button></span></div>
         <div class="setrow"><span>Zoom <small id="zpct"></small></span><span class="zoom" role="group" aria-label="Zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></span></div>
         <div class="setrow"><span>Night vision</span><button id="nvbtn" class="sw" role="switch" aria-pressed="false" aria-label="Night vision"></button></div>
+        <div class="setrow"><span>Aperture</span><span class="unit" data-u="mm"><input id="aperture" inputmode="numeric" aria-label="Telescope aperture, mm" title="For the capture limit in the Moment panel"></span></div>
         <div class="setsep"></div>
         <div class="setgrp">On the disc</div>
         <div class="setrow"><span>Names</span><button id="names" class="sw" role="switch" aria-pressed="true" aria-label="Names"></button></div>
@@ -58,7 +59,7 @@
       <p id="vw"></p>
       <p id="vb"></p>
       <dl class="facts" id="facts"></dl>
-      <div class="siteline"><span id="sitetxt"></span><button id="siteedit" class="linkbtn" aria-expanded="false" aria-controls="siteform">Edit</button></div>
+      <div class="siteline"><span id="sitetxt"></span><button id="siteedit" class="linkbtn" aria-expanded="false" aria-controls="siteform">Edit</button><a id="seeing" class="linkbtn seeing" target="_blank" rel="noopener" title="Seeing forecast for your site at meteoblue (opens their page with your rounded site)">Seeing ↗</a></div>
       <div class="site" id="siteform">
         <label for="lat">Site</label>
         <span class="unit" data-u="°N"><input id="lat" inputmode="decimal" aria-label="Latitude, degrees north"></span>

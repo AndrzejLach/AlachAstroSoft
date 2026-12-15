@@ -1,6 +1,7 @@
-"""Saturn + Uranus magnitudes (Skyfield) with the core's sub-latitudes, for the browser test.
+"""Saturn + Uranus magnitudes and Moon positions (Skyfield) for the browser tests.
 
-Writes tests/data/web/magnitudes.json. Run: uv run python scripts/web_magnitudes_fixture.py
+Writes tests/data/web/magnitudes.json and moon.json.
+Run: uv run python scripts/web_magnitudes_fixture.py
 """
 
 import json
@@ -43,7 +44,16 @@ def main() -> None:
             )
     with open("tests/data/web/magnitudes.json", "w") as f:
         json.dump(rows, f, indent=0)
-    print(len(rows), "rows")
+    # the Moon: geocentric apparent RA/Dec of date and distance, for the page's low-precision Moon
+    moon = []
+    for _ in range(40):
+        jd = 2458849.5 + random.random() * 4748
+        ra, dec, dist = earth.at(ts.tt_jd(jd)).observe(eph["moon"]).apparent().radec(epoch="date")
+        row = [round(jd, 6), round(ra.hours * 15, 4), round(dec.degrees, 4), round(dist.km, 1)]
+        moon.append(row)
+    with open("tests/data/web/moon.json", "w") as f:
+        json.dump(moon, f, indent=0)
+    print(len(rows), "magnitudes,", len(moon), "moon rows")
 
 
 if __name__ == "__main__":

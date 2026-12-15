@@ -80,6 +80,29 @@ export function altaz(eph, body, jd, site) {
   return [alt / D, ((az / D) + 360) % 360];
 }
 
+// --- the Moon -------------------------------------------------------------------------------------------
+// Low-precision Moon (Astronomical Almanac, "low-precision formulae": ~0.3 deg, enough for its phase, altitude
+// and distance from the planet), geocentric RA/Dec of date (deg) and distance (km).
+export function moonRaDec(jd) {
+  const T = (jd - 2451545) / 36525, s = x => Math.sin(x * D), c = x => Math.cos(x * D);
+  const l = 218.32 + 481267.881 * T + 6.29 * s(135.0 + 477198.87 * T) - 1.27 * s(259.3 - 413335.36 * T)
+    + 0.66 * s(235.7 + 890534.22 * T) + 0.21 * s(269.9 + 954397.74 * T) - 0.19 * s(357.5 + 35999.05 * T) - 0.11 * s(186.5 + 966404.03 * T);
+  const b = 5.13 * s(93.3 + 483202.02 * T) + 0.28 * s(228.2 + 960400.89 * T) - 0.28 * s(318.3 + 6003.15 * T) - 0.17 * s(217.6 - 407332.21 * T);
+  const par = 0.9508 + 0.0518 * c(135.0 + 477198.87 * T) + 0.0095 * c(259.3 - 413335.36 * T) + 0.0078 * c(235.7 + 890534.22 * T) + 0.0028 * c(269.9 + 954397.74 * T);
+  const e = 23.439 - 0.0130 * T, x = c(b) * c(l), y = c(e) * c(b) * s(l) - s(e) * s(b), z = s(e) * c(b) * s(l) + c(e) * s(b);
+  return [((Math.atan2(y, x) / D) + 360) % 360, Math.asin(z) / D, RE_KM / Math.sin(par * D)];
+}
+const sep = (r1, d1, r2, d2) => Math.acos(Math.max(-1, Math.min(1, Math.sin(d1 * D) * Math.sin(d2 * D) + Math.cos(d1 * D) * Math.cos(d2 * D) * Math.cos((r1 - r2) * D)))) / D;
+// The Moon at a moment and site: altitude (deg, with its large parallax), lit fraction, distance from the planet (deg)
+export function moonInfo(eph, jd, site) {
+  const [ra, dec, dist] = moonRaDec(jd);
+  const H = (gast(eph, jd) * 15 + site.lon - ra) * D, f = site.lat * D, d = dec * D;
+  let alt = Math.asin(Math.max(-1, Math.min(1, Math.sin(f) * Math.sin(d) + Math.cos(f) * Math.cos(d) * Math.cos(H))));
+  alt -= Math.asin((RE_KM / dist) * Math.cos(alt));
+  const elong = sep(ra, dec, eph.v('sun_ra', jd), eph.v('sun_dec', jd));
+  return { alt: alt / D, lit: (1 - Math.cos(elong * D)) / 2, away: sep(ra, dec, eph.v('ra', jd), eph.v('dec', jd)), ra, dec };
+}
+
 export function hourAngle(eph, jd, site) {
   const h = gast(eph, jd) * 15 + site.lon - eph.v('ra', jd);
   return ((h + 180) % 360 + 360) % 360 - 180;
