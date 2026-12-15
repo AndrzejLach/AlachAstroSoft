@@ -997,7 +997,7 @@ const plRow = (key, head, p, extra) => {
     + `<span class="plbar"><i style="width:${Math.min(100, mins / 6).toFixed(1)}%"></i></span>`
     + `<span class="plv">${mins ? span(mins / 1440) : 'not observable'}</span>`
     + `<span class="plw">${w ? hm(w[0]) + '–' + hm(w[1]) : ''}</span>`
-    + `<span class="plb">${mins ? 'best ' + hm(b) + ' · ' + ab.toFixed(0) + '°' : ''}</span>${extra}</button>`;
+    + `<span class="plb">${mins ? hm(b) + ' · ' + ab.toFixed(0) + '°' : ''}</span>${extra}</button>`;
 };
 let plEph = null;
 async function planFill() {
@@ -1020,7 +1020,8 @@ async function planFill() {
       const ev = moons ? nightEvents(e, p.start, p.end, site, lim.sun, lim.alt, st.planet === 'jupiter' ? st.grs : null).filter(x => x.observable !== 'none') : [];
       const sh = ev.filter(x => x.kind === 'shadow' || x.kind === 'double-shadow').length;
       const lbl = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-      html += plRow(ymd.join('-'), lbl, p, `<span class="ple">${g.eqd.toFixed(1)}″${moons ? ` · ${ev.length} event${ev.length === 1 ? '' : 's'}${sh ? ` <b title="shadow transits">● ${sh}</b>` : ''}` : ''}</span>`);
+      html += plRow(ymd.join('-'), lbl, p, `<span class="ple">${g.eqd.toFixed(1)}″</span>`
+        + (moons ? `<span class="plx">${ev.length || ''}${sh ? ` <b title="shadow transits">● ${sh}</b>` : ''}</span>` : ''));
       if (i % 8 === 7) { await new Promise(r => setTimeout(r, 0)); if (run !== plRun) return; }
     }
   } else {
@@ -1033,9 +1034,14 @@ async function planFill() {
       plEph = e;
       const p = nightPlan(e, st.ymd, site, lim.sun, lim.alt), g = geometry(e, p.maxJd);
       html += plRow('p:' + pl, `<i class="pdot" style="--pc:${PLANET_COL[pl]}"></i>${NAMES[pl]}`, p, `<span class="ple">${g.eqd.toFixed(1)}″</span>`);
+      if (run !== plRun) return;
     }
   }
-  if (run === plRun) tab.innerHTML = html || '<p class="note">No data for these nights.</p>';
+  // one header row; the season has an Events column (shadow transits after ●) when the planet has moons
+  const evc = plTab === 'season' && (eph && (eph.moons().length || st.planet === 'jupiter'));
+  tab.className = 'pltable' + (evc ? ' evc' : '');
+  const head = `<div class="plrow plhead" aria-hidden="true"><span>${plTab === 'season' ? 'Night' : 'Planet'}</span><span></span><span class="plv">Observable</span><span>Window</span><span>Best · alt</span><span class="ple">Size</span>${evc ? '<span class="plx">Events</span>' : ''}</div>`;
+  if (run === plRun) tab.innerHTML = html ? head + html : '<p class="note">No data for these nights.</p>';
 }
 $('planbtn').onclick = () => { $('dlgPlan').showModal(); planFill(); };
 $('plS').onclick = () => { plTab = 'season'; planFill(); };

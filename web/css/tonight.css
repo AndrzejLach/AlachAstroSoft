@@ -565,3 +565,17 @@ dialog h2:focus{outline:none}
 .setrow #aperture{width:78px;min-height:30px;padding:0 30px 0 8px;font:inherit;font-size:13px;color:var(--ink);background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:6px;text-align:right}
 .siteline .seeing{margin-left:10px;text-decoration:none!important}
 .evics{display:block;margin:8px 0 2px}
+/* Plan ahead columns: fixed widths so every row lines up, numbers right-aligned, one header row */
+.pltable .plrow{grid-template-columns:118px minmax(60px,1fr) 92px 104px 92px 56px}
+.pltable.evc .plrow{grid-template-columns:118px minmax(60px,1fr) 92px 104px 92px 56px 56px}
+.plv,.ple,.plx{text-align:right}
+.plw,.plb{white-space:nowrap}
+.plx{color:var(--muted);white-space:nowrap}
+.plx b{color:var(--ink);font-weight:500}
+.plrow.plhead{cursor:default;padding-top:2px;padding-bottom:4px;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);position:sticky;top:0;background:var(--panel);z-index:1}
+.plrow.plhead:hover{background:var(--panel)}
+@media (max-width:640px){
+  .pltable .plrow,.pltable.evc .plrow{grid-template-columns:96px 1fr 76px}
+  .plw{grid-column:1}.plb{grid-column:2}.ple{grid-column:3}.plx{grid-column:1 / 4;text-align:left;font-size:12px}
+  .plrow.plhead{display:none}
+}
