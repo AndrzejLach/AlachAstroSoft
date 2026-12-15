@@ -474,7 +474,12 @@ function drawSky() {
     for (const e of inNight.sort((p, q) => p.a - q.a)) {
       const li = lanes.indexOf(laneOf(e)), y = 6 + li * LH, c = evTint(e), tt = `<title>${hm(e.a)}${e.b > e.a + 1e-6 ? '–' + hm(e.b) : ''} ${esc(label(e))}</title>`;
       const xa = X(clip(e.a)), xb = X(clip(e.b));
-      if (e.kind === 'grs') o += `<circle cx="${xa}" cy="${y + 3.5}" r="3.5" fill="${c}">${tt}</circle>`;
+      // the GRS: a faint bar for the good hour either side of the transit (within ~35 deg of the CM), the dot at the transit
+      if (e.kind === 'grs') {
+        const ga = X(clip(e.a - 1 / 24)), gb = X(clip(e.a + 1 / 24));
+        o += `<rect x="${ga}" y="${y + 1}" width="${Math.max(0, gb - ga)}" height="5" rx="2.5" fill="${c}" opacity=".28"><title>GRS well placed ${hm(e.a - 1 / 24)}–${hm(e.a + 1 / 24)} (within ~35° of the central meridian)</title></rect>`
+          + `<circle cx="${xa}" cy="${y + 3.5}" r="3.5" fill="${c}">${tt}</circle>`;
+      }
       else if (e.kind.startsWith('mutual')) o += `<path d="M${X(clip((e.a + e.b) / 2))} ${y - 1}l4 4.5-4 4.5-4-4.5z" fill="${c}">${tt}</path>`;
       else o += `<rect x="${xa}" y="${y}" width="${Math.max(7, xb - xa)}" height="7" rx="3.5" fill="${c}" opacity="${e.kind === 'shadow' || e.kind === 'double-shadow' || e.kind === 'ring-shadow' ? 1 : 0.5}">${tt}</rect>`;
       if (!labelled.has(li)) { // the lane's name: in the left margin on wide screens, else just before its first event
