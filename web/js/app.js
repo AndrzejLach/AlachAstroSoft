@@ -1065,6 +1065,8 @@ function urlState() {
   const u = new URL(location.href);
   u.searchParams.set('p', st.planet); u.searchParams.set('n', iso(st.ymd)); u.searchParams.delete('t');
   history.replaceState(null, '', u);
+  // the tab names the planet (the static <title> stays for search engines and links)
+  document.title = `${NAMES[st.planet]} · AlachPlanets`;
 }
 
 function credits() {
