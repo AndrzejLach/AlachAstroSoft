@@ -474,10 +474,13 @@ function drawSky() {
     for (const e of inNight.sort((p, q) => p.a - q.a)) {
       const li = lanes.indexOf(laneOf(e)), y = 6 + li * LH, c = evTint(e), tt = `<title>${hm(e.a)}${e.b > e.a + 1e-6 ? '–' + hm(e.b) : ''} ${esc(label(e))}</title>`;
       const xa = X(clip(e.a)), xb = X(clip(e.b));
-      // the GRS: a faint bar for the good hour either side of the transit (within ~35 deg of the CM), the dot at the transit
+      // the GRS: a very faint bar while it is on the side facing us (a quarter turn either side of the transit,
+      // from System II's rate), a stronger one for the good hour either side (within ~35 deg of the CM), the dot at the transit
       if (e.kind === 'grs') {
-        const ga = X(clip(e.a - 1 / 24)), gb = X(clip(e.a + 1 / 24));
-        o += `<rect x="${ga}" y="${y + 1}" width="${Math.max(0, gb - ga)}" height="5" rx="2.5" fill="${c}" opacity=".28"><title>GRS well placed ${hm(e.a - 1 / 24)}–${hm(e.a + 1 / 24)} (within ~35° of the central meridian)</title></rect>`
+        const q = 90 / (Math.abs(eph.v('cm_II', e.a + 0.01) - eph.v('cm_II', e.a)) / 0.01 || 870.27);
+        const va = X(clip(e.a - q)), vb = X(clip(e.a + q)), ga = X(clip(e.a - 1 / 24)), gb = X(clip(e.a + 1 / 24));
+        o += `<rect x="${va}" y="${y + 1.5}" width="${Math.max(0, vb - va)}" height="4" rx="2" fill="${c}" opacity=".18"><title>GRS on the visible side ${hm(e.a - q)}–${hm(e.a + q)}</title></rect>`
+          + `<rect x="${ga}" y="${y + 1}" width="${Math.max(0, gb - ga)}" height="5" rx="2.5" fill="${c}" opacity=".32"><title>GRS well placed ${hm(e.a - 1 / 24)}–${hm(e.a + 1 / 24)} (within ~35° of the central meridian)</title></rect>`
           + `<circle cx="${xa}" cy="${y + 3.5}" r="3.5" fill="${c}">${tt}</circle>`;
       }
       else if (e.kind.startsWith('mutual')) o += `<path d="M${X(clip((e.a + e.b) / 2))} ${y - 1}l4 4.5-4 4.5-4-4.5z" fill="${c}">${tt}</path>`;
