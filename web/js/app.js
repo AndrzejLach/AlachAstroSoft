@@ -810,18 +810,21 @@ function drawDisc() {
   if (st.axis && R > 12 * dpr0) {
     const yn = Math.cos(de) * kd * R, out = R * (saturn ? 1.35 : 1.28), limb = kd * R;
     const north = de >= 0, mm = m.getTransform();
-    // a dark casing under the accent line keeps it visible on bright discs (Venus, Saturn) and on the dark sky
-    const seg = (a0, a1) => { m.beginPath(); m.moveTo(0, a0); m.lineTo(0, a1); m.stroke(); };
-    const nSeg = [-(north ? yn : limb), -out], sSeg = [north ? limb : yn, out], pY = north ? -yn : yn;
+    // thin accent line with a soft dark casing: visible on bright discs (Venus, Uranus, Saturn) without shouting;
+    // the part over the disc (near pole to limb) fainter than the part out on the sky
+    const sgn = north ? -1 : 1;
+    const draw = (a0, a1, al) => {
+      m.globalAlpha = al; m.strokeStyle = 'rgba(7,9,11,.4)'; m.lineWidth = 2.6 * dpr0; m.beginPath(); m.moveTo(0, a0); m.lineTo(0, a1); m.stroke();
+      m.strokeStyle = ACC; m.lineWidth = 1.1 * dpr0; m.beginPath(); m.moveTo(0, a0); m.lineTo(0, a1); m.stroke();
+    };
     m.save(); m.lineCap = 'round';
-    m.strokeStyle = 'rgba(7,9,11,.55)'; m.lineWidth = 3.6 * dpr0; seg(...nSeg); seg(...sSeg);
-    m.strokeStyle = ACC; m.lineWidth = 1.6 * dpr0; seg(...nSeg); seg(...sSeg);
-    // the pole facing us, as a small ring where the axis pierces the disc
-    m.lineWidth = 3.4 * dpr0; m.strokeStyle = 'rgba(7,9,11,.55)'; m.beginPath(); m.arc(0, pY, 3 * dpr0, 0, 7); m.stroke();
-    m.lineWidth = 1.5 * dpr0; m.strokeStyle = ACC; m.beginPath(); m.arc(0, pY, 3 * dpr0, 0, 7); m.stroke();
-    m.fillStyle = ACC; m.font = `600 ${Math.round(12 * dpr0)}px Geist,system-ui,sans-serif`; m.textAlign = 'center'; m.textBaseline = 'middle';
+    draw(sgn * yn, sgn * limb, .5);                 // near pole to the limb, over the disc
+    draw(sgn * limb, sgn * out, .85);               // near side, out on the sky
+    draw(-sgn * limb, -sgn * out, .85);             // far pole's side, from the limb
+    m.globalAlpha = .75; m.fillStyle = ACC; m.beginPath(); m.arc(0, sgn * yn, 1.8 * dpr0, 0, 7); m.fill(); // the pole facing us
+    m.globalAlpha = .9; m.font = `600 ${Math.round(11 * dpr0)}px Geist,system-ui,sans-serif`; m.textAlign = 'center'; m.textBaseline = 'middle';
     m.translate(0, -out - 10 * dpr0); if (st.sky) m.rotate(g.P * D);
-    m.strokeStyle = 'rgba(7,9,11,.7)'; m.lineWidth = 3 * dpr0; m.strokeText('N', 0, 0); m.fillText('N', 0, 0);
+    m.strokeStyle = 'rgba(7,9,11,.6)'; m.lineWidth = 2.6 * dpr0; m.strokeText('N', 0, 0); m.fillText('N', 0, 0);
     m.restore(); m.setTransform(mm);
   }
   orbit(true); m.globalAlpha = 1; m.setLineDash([]);
