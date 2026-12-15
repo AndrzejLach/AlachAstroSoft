@@ -1270,6 +1270,12 @@ $('grsedit').onclick = () => {
   if (on) $('grs').focus();
 };
 for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => $(b.dataset.open).showModal();
+// every dialog closes on a click outside it (a click on the backdrop lands on the dialog element, outside its box)
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', ev => {
+  if (ev.target !== d) return;
+  const r = d.getBoundingClientRect();
+  if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) d.close();
+});
 function setTz(tz) {
   st.tz = tz; store.set('tz', tz);
   $('tzUT').setAttribute('aria-pressed', tz === 'ut'); $('tzLocal').setAttribute('aria-pressed', tz === 'local');
