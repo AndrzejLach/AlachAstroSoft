@@ -373,14 +373,14 @@ function setMt(t) {
   $('mscrim').hidden = !t;
   for (const b of document.querySelectorAll('#mtabs button[data-mt]')) b.setAttribute('aria-selected', b.dataset.mt === t);
   if (!t) return;
-  document.querySelector('.stage>.sky').scrollTop = 0;
+  $('skybody').scrollTop = 0;
   if (t === 'events' || t === 'moment') showTab(t === 'moment');
   if (t === 'alt' || t === 'moons') setSky(t === 'moons' ? 'o' : 'a');
   schedule();
 }
 function placePanels() {
   const v = $('vbox'), m = document.querySelector('.moment'), sky = document.querySelector('.stage>.sky');
-  if (MQ.matches) { sky.insertBefore(v, skyEl); sky.insertBefore(m, skyEl); setMt(st.mt || ''); }
+  if (MQ.matches) { const sb = $('skybody'); sb.insertBefore(v, skyEl); sb.insertBefore(m, skyEl); setMt(st.mt || ''); }
   else { document.querySelector('.row2').append(v, m); delete document.body.dataset.mt; showTab(st.tab === 'm'); setSky(st.skyMode); }
 }
 const mix = (a, b, k) => '#' + [0, 2, 4].map(i => Math.round(parseInt(a.substr(i + 1, 2), 16) * (1 - k) + parseInt(b.substr(i + 1, 2), 16) * k).toString(16).padStart(2, '0')).join('');
