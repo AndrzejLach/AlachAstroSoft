@@ -329,7 +329,7 @@ const evIcon = e => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true" styl
 function evlist() {
   const hasMoons = eph.moons().length > 0;
   $('grsrow').hidden = st.planet !== 'jupiter';
-  $('evnote').textContent = hasMoons ? 'Tonight · click one to go there' : `${NAMES[st.planet]} has no moons.`;
+  $('evnote').textContent = !hasMoons ? `${NAMES[st.planet]} has no moons.` : events.length ? 'Tonight · click one to go there' : 'Tonight';
   $('evnote').title = hasMoons ? 'Times are the centre of the moon or shadow on the limb, as IMCCE gives them' : '';
   const obs = e => e.observable === 'all' ? '<span class="ok">observable</span>' : e.observable === 'part' ? '<span class="part">partly observable</span>' : '<span class="ko">not observable</span>';
   const hid = (e, end) => (end ? e.hiddenB : e.hiddenA) ? ' title="this contact is hidden behind the planet"' : '';
@@ -810,11 +810,18 @@ function drawDisc() {
   if (st.axis && R > 12 * dpr0) {
     const yn = Math.cos(de) * kd * R, out = R * (saturn ? 1.35 : 1.28), limb = kd * R;
     const north = de >= 0, mm = m.getTransform();
-    m.save(); m.strokeStyle = ACC; m.lineWidth = 1.2 * dpr0; m.lineCap = 'round'; m.globalAlpha = .75;
-    m.beginPath(); m.moveTo(0, -(north ? yn : limb)); m.lineTo(0, -out); m.stroke();
-    m.beginPath(); m.moveTo(0, north ? limb : yn); m.lineTo(0, out); m.stroke();
-    m.globalAlpha = .9; m.fillStyle = ACC; m.font = `600 ${Math.round(11 * dpr0)}px Geist,system-ui,sans-serif`; m.textAlign = 'center'; m.textBaseline = 'middle';
-    m.translate(0, -out - 9 * dpr0); if (st.sky) m.rotate(g.P * D); m.fillText('N', 0, 0);
+    // a dark casing under the accent line keeps it visible on bright discs (Venus, Saturn) and on the dark sky
+    const seg = (a0, a1) => { m.beginPath(); m.moveTo(0, a0); m.lineTo(0, a1); m.stroke(); };
+    const nSeg = [-(north ? yn : limb), -out], sSeg = [north ? limb : yn, out], pY = north ? -yn : yn;
+    m.save(); m.lineCap = 'round';
+    m.strokeStyle = 'rgba(7,9,11,.55)'; m.lineWidth = 3.6 * dpr0; seg(...nSeg); seg(...sSeg);
+    m.strokeStyle = ACC; m.lineWidth = 1.6 * dpr0; seg(...nSeg); seg(...sSeg);
+    // the pole facing us, as a small ring where the axis pierces the disc
+    m.lineWidth = 3.4 * dpr0; m.strokeStyle = 'rgba(7,9,11,.55)'; m.beginPath(); m.arc(0, pY, 3 * dpr0, 0, 7); m.stroke();
+    m.lineWidth = 1.5 * dpr0; m.strokeStyle = ACC; m.beginPath(); m.arc(0, pY, 3 * dpr0, 0, 7); m.stroke();
+    m.fillStyle = ACC; m.font = `600 ${Math.round(12 * dpr0)}px Geist,system-ui,sans-serif`; m.textAlign = 'center'; m.textBaseline = 'middle';
+    m.translate(0, -out - 10 * dpr0); if (st.sky) m.rotate(g.P * D);
+    m.strokeStyle = 'rgba(7,9,11,.7)'; m.lineWidth = 3 * dpr0; m.strokeText('N', 0, 0); m.fillText('N', 0, 0);
     m.restore(); m.setTransform(mm);
   }
   orbit(true); m.globalAlpha = 1; m.setLineDash([]);
