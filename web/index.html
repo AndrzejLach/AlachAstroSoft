@@ -52,7 +52,7 @@
 
   <div class="row2">
     <section class="verdict glass" id="vbox">
-      <div class="night"><button id="prev" aria-label="Previous night">‹</button><span class="pick"><button id="nightlbl" class="lbl" title="Pick a night" aria-haspopup="dialog" aria-expanded="false"></button><div class="cal" id="cal" role="dialog" aria-label="Pick a night" hidden></div></span><button id="next" aria-label="Next night">›</button><button id="tonight" class="small">Tonight</button></div>
+      <div class="night"><button id="prev" aria-label="Previous night">‹</button><span class="pick"><button id="nightlbl" class="lbl" title="Pick a night" aria-haspopup="dialog" aria-expanded="false"></button><div class="cal" id="cal" role="dialog" aria-label="Pick a night" hidden></div></span><button id="next" aria-label="Next night">›</button><button id="tonight" class="small">Tonight</button><button id="planbtn" class="small" aria-haspopup="dialog" title="The coming nights of this planet, and every planet on this night">Plan</button></div>
       <h1 id="vh">Loading…</h1>
       <p id="vc" class="ctx"></p>
       <p id="vw"></p>
@@ -127,6 +127,13 @@
   <p>The stars behind the planet are the real sky around it at the moment (the 5,000 brightest stars of the
   Yale Bright Star Catalogue via <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a>,
   <a href="licenses/d3-celestial-BSD-3-Clause.txt">BSD-3-Clause</a>), at the planet's own scale: north up and east left, turned with the planet in "Axis up". Zoom out (up to 90° across) to see the planet among them; the brightest stars are named.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<dialog id="dlgPlan" class="plan" aria-labelledby="hPlan">
+  <h2 id="hPlan" tabindex="-1" autofocus>Plan ahead</h2>
+  <div class="tabs" role="tablist"><button role="tab" id="plS" aria-selected="true">Coming nights</button><button role="tab" id="plP" aria-selected="false">All planets</button></div>
+  <p class="note" id="plnote"></p>
+  <div class="pltable" id="pltable"></div>
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <dialog id="dlgMap" aria-labelledby="hMap">

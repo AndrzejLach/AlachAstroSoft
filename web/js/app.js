@@ -207,7 +207,8 @@ function swapIn(ids) {
   for (const id of ids) { const el = $(id); if (!el) continue; el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); }
 }
 
-function best() {
+function best() { return bestOf(plan); }
+function bestOf(plan) {
   if (plan.observable.length) {
     const w = plan.observable.reduce((p, q) => (q[1] - q[0] > p[1] - p[0] ? q : p));
     const s = plan.samples.filter(s => s.jd >= w[0] && s.jd <= w[1]);
@@ -976,6 +977,65 @@ function planets() {
     else if (r + pad > box.scrollLeft + box.clientWidth) box.scrollLeft = r + pad - box.clientWidth;
   }
 }
+// --- plan ahead: this planet's coming nights, or every planet on this night ---------------------------------
+let plTab = 'season', plRun = 0;
+const plRow = (key, head, p, extra) => {
+  const w = p.observable.length ? p.observable.reduce((x, y) => (y[1] - y[0] > x[1] - x[0] ? y : x)) : null;
+  const b = bestOf(p), ab = altaz(plEph, 'planet', b, st.site)[0], mins = p.observableMinutes;
+  return `<button class="plrow${mins ? '' : ' none'}" data-k="${key}"><span class="plh">${head}</span>`
+    + `<span class="plbar"><i style="width:${Math.min(100, mins / 6).toFixed(1)}%"></i></span>`
+    + `<span class="plv">${mins ? span(mins / 1440) : 'not observable'}</span>`
+    + `<span class="plw">${w ? hm(w[0]) + '–' + hm(w[1]) : ''}</span>`
+    + `<span class="plb">${mins ? 'best ' + hm(b) + ' · ' + ab.toFixed(0) + '°' : ''}</span>${extra}</button>`;
+};
+let plEph = null;
+async function planFill() {
+  const run = ++plRun, site = st.site, lim = limits(), tab = $('pltable');
+  $('plS').setAttribute('aria-selected', plTab === 'season'); $('plP').setAttribute('aria-selected', plTab !== 'season');
+  tab.innerHTML = '<p class="note">Working…</p>';
+  await new Promise(r => setTimeout(r, 20));
+  let html = '';
+  if (plTab === 'season') {
+    const d0 = Date.UTC(st.ymd[0], st.ymd[1] - 1, st.ymd[2]), N = 45, a0 = jdFromMs(d0);
+    const e = await ephemerisFor(st.planet, a0, a0 + N + 1);
+    $('plnote').textContent = `${NAMES[st.planet]}, ${N} nights from ${day(a0 + 0.5)} · ${tzName()}`;
+    const moons = e && (e.moons().length || st.planet === 'jupiter');
+    for (let i = 0; i < N && e; i++) {
+      const d = new Date(d0 + i * 864e5), ymd = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()];
+      const nb = jdFromMs(Date.UTC(ymd[0], ymd[1] - 1, ymd[2], 12)) - site.lon / 360;
+      if (!e.covers(nb) || !e.covers(nb + 1)) break;
+      plEph = e;
+      const p = nightPlan(e, ymd, site, lim.sun, lim.alt, 15), g = geometry(e, p.maxJd);
+      const ev = moons ? nightEvents(e, p.start, p.end, site, lim.sun, lim.alt, st.planet === 'jupiter' ? st.grs : null).filter(x => x.observable !== 'none') : [];
+      const sh = ev.filter(x => x.kind === 'shadow' || x.kind === 'double-shadow').length;
+      const lbl = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+      html += plRow(ymd.join('-'), lbl, p, `<span class="ple">${g.eqd.toFixed(1)}″${moons ? ` · ${ev.length} event${ev.length === 1 ? '' : 's'}${sh ? ` <b title="shadow transits">● ${sh}</b>` : ''}` : ''}</span>`);
+      if (i % 8 === 7) { await new Promise(r => setTimeout(r, 0)); if (run !== plRun) return; }
+    }
+  } else {
+    $('plnote').textContent = `Every planet on the night of ${day(plan ? plan.start + 0.3 : jdFromMs(Date.now()))} · ${tzName()}`;
+    const nb = jdFromMs(Date.UTC(st.ymd[0], st.ymd[1] - 1, st.ymd[2], 12)) - site.lon / 360;
+    for (const pl of manifest.planets) {
+      const e = await ephemerisFor(pl, nb, nb + 1);
+      if (run !== plRun) return;
+      if (!e || !e.covers(nb) || !e.covers(nb + 1)) continue;
+      plEph = e;
+      const p = nightPlan(e, st.ymd, site, lim.sun, lim.alt, 10), g = geometry(e, p.maxJd);
+      html += plRow('p:' + pl, `<i class="pdot" style="--pc:${PLANET_COL[pl]}"></i>${NAMES[pl]}`, p, `<span class="ple">${g.eqd.toFixed(1)}″</span>`);
+    }
+  }
+  if (run === plRun) tab.innerHTML = html || '<p class="note">No data for these nights.</p>';
+}
+$('planbtn').onclick = () => { $('dlgPlan').showModal(); planFill(); };
+$('plS').onclick = () => { plTab = 'season'; planFill(); };
+$('plP').onclick = () => { plTab = 'planets'; planFill(); };
+$('pltable').addEventListener('click', async ev => {
+  const b = ev.target.closest('.plrow'); if (!b) return;
+  $('dlgPlan').close();
+  const k = b.dataset.k;
+  if (k.startsWith('p:')) { st.planet = k.slice(2); store.set('planet', st.planet); planets(); credits(); urlState(); await full(true); moonTabs(); setZoom(st.zoom); }
+  else { st.ymd = k.split('-').map(Number); urlState(); await full(); }
+});
 $('planets').addEventListener('click', async ev => {
   const b = ev.target.closest('button[data-p]');
   if (!b || b.dataset.p === st.planet) return;

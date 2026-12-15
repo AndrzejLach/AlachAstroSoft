@@ -542,3 +542,22 @@ canvas.discghost{position:absolute;inset:0;width:100%;height:100%;z-index:0;poin
 /* Settings in two groups */
 .setgrp{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:6px 0 2px}
 .legend .mhelp{color:var(--muted);cursor:help;text-decoration:underline dotted rgba(147,160,168,.5);text-underline-offset:3px}
+/* Plan ahead: coming nights of the planet, or every planet on the night */
+dialog.plan{max-width:min(760px,calc(100vw - 24px));width:760px}
+dialog.plan .tabs{margin:0 0 8px}
+.pltable{max-height:min(60vh,520px);overflow-y:auto;margin:0 -8px;scrollbar-width:thin}
+.plrow{display:grid;grid-template-columns:118px 1fr 98px 96px 112px auto;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:7px 8px;color:var(--ink);font:inherit;font-size:13.5px;font-variant-numeric:tabular-nums;cursor:pointer}
+.plrow:hover{background:rgba(255,255,255,.05)}
+.plrow.none{color:var(--muted)}
+.plh{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.plbar{height:6px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden}
+.plbar i{display:block;height:100%;background:var(--good);border-radius:3px}
+.plw,.plb,.ple{color:var(--muted);white-space:nowrap}
+.ple b{color:var(--ink);font-weight:500}
+.plrow .pdot{width:8px;height:8px;border-radius:50%;background:var(--pc);display:inline-block}
+@media (max-width:640px){
+  .plrow{grid-template-columns:96px 1fr 76px;row-gap:2px}
+  .plw{grid-column:1}.plb{grid-column:2 / 4}.ple{grid-column:1 / 4;font-size:12px}
+}
+.plv{white-space:nowrap}
+dialog h2:focus{outline:none}
