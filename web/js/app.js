@@ -1281,6 +1281,8 @@ async function start() {
   if (isFinite(tq)) { const jt = jdFromMs(tq); if (jt >= plan.start && jt <= plan.end) goTo(jt); }
   urlState();
   requestAnimationFrame(() => setTimeout(loadStars, 0));
+  // offline at the telescope: the page and the nights already opened are kept (sw.js)
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
   autoLocate();
   const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement); ro.observe(document.querySelector('.stage>.sky'));
 }
