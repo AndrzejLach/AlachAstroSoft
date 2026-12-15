@@ -495,3 +495,14 @@ canvas.discghost{position:absolute;inset:0;width:100%;height:100%;z-index:0;poin
 /* the "no events" line: plain text aligned with the note above, not an event row */
 .events li.none{padding:2px 0 0;margin:0;background:none!important;border:0}
 .events li.none::after{content:none}
+/* an event opened to its start, middle and end */
+.events li.exp .what::after{content:"▾";margin-left:6px;font-size:10px;color:var(--muted);opacity:.7}
+.events li.exp.open .what::after{content:"▴"}
+.evx{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0 2px}
+.evx button{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:1px;padding:6px 8px;border-radius:6px;background:rgba(0,0,0,.22);font-variant-numeric:tabular-nums}
+.evx button:hover{background:rgba(0,0,0,.34)}
+.evx button:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+.evx b{font-size:11px;font-weight:500;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.evx span{font-size:14px;color:var(--ink)}
+.evx small{font-size:11.5px;color:var(--muted)}
+.evx button.pt-no span{color:#9aa5ad}
