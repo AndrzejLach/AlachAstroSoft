@@ -472,7 +472,15 @@ function layout(ringB) {
   const stg = cv.parentElement.getBoundingClientRect(), narrow = MQ.matches, sp = document.querySelector('.space').getBoundingClientRect();
   cv.style.height = narrow ? (sp.bottom - stg.top + 20) + 'px' : '';
   const ex = st.planet === 'saturn' ? 2.35 : 1, ey = ringB === undefined ? 1 : Math.max(1, 2.35 * Math.abs(Math.sin(ringB * D)));
-  if (narrow) { const W = stg.width; return { W, cx: W / 2, cy: (sp.top + sp.bottom) / 2 - stg.top, R: Math.min(W * .3 / ex, sp.height * .36 / ey) * st.zoom }; }
+  if (narrow) {
+    const W = stg.width;
+    if (st.mt) { // a sheet is open: centre the planet in what is left between the top bar and the sheet
+      const t = Math.max(document.querySelector('.top').getBoundingClientRect().bottom, 0), b = document.querySelector('.stage>.sky').getBoundingClientRect().top;
+      const h = Math.max(60, b - t);
+      return { W, cx: W / 2, cy: (t + b) / 2 - stg.top, R: Math.min(W * .3 / ex, h * .36 / ey) * st.zoom };
+    }
+    return { W, cx: W / 2, cy: (sp.top + sp.bottom) / 2 - stg.top, R: Math.min(W * .3 / ex, sp.height * .36 / ey) * st.zoom };
+  }
   const W = stg.width, topY = document.querySelector('.top').getBoundingClientRect().bottom - stg.top;
   const botY = document.querySelector('.sky').getBoundingClientRect().top - stg.top;
   const R = Math.min(W * .15 * (ex > 1 ? 1.42 : 1) / ex, Math.max(90, (botY - topY) * .33) / ey) * st.zoom;
@@ -1010,7 +1018,7 @@ async function start() {
   $('built').textContent = `built ${manifest.built.slice(0, 10)}`;
   await full(); moonTabs(); urlState(); setZoom(st.zoom);
   autoLocate();
-  const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement);
+  const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement); ro.observe(document.querySelector('.stage>.sky'));
 }
 start().catch(e => { $('vh').textContent = 'Could not load the ephemerides'; $('vw').textContent = String(e); });
 
