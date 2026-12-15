@@ -429,3 +429,29 @@ div.brand b{color:var(--acc);font-weight:700}
 /* observable events tonight, as a small badge on the Events tab */
 .tabs .cnt{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;margin-left:6px;padding:0 5px;border-radius:999px;background:rgba(111,211,154,.18);color:var(--good);font-size:11px;font-weight:600;line-height:1;vertical-align:1px}
 .tabs .cnt[hidden]{display:none}
+/* --- polish (owner, 2026-12-15) --- */
+/* planet buttons: a dot in the planet's colour; the chosen one a lit pill in that colour */
+.top .chips button{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:0 13px 0 11px}
+.top .chips .pdot{width:8px;height:8px;border-radius:50%;background:var(--pc);flex:none;opacity:.8}
+.top .chips button[aria-pressed=true]{background:color-mix(in srgb,var(--pc) 22%,#171b1f);color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pc) 60%,transparent)}
+.top .chips button[aria-pressed=true] .pdot{opacity:1;box-shadow:0 0 8px var(--pc)}
+.top .chips button[aria-pressed=true]:hover{background:color-mix(in srgb,var(--pc) 28%,#171b1f)}
+/* map credit behind a small (i): only the orientation shows under the planet */
+.credit .ori{display:inline-block}
+.credit .cinfo{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;min-height:0;margin-left:8px;padding:0;border-radius:50%;border:1px solid rgba(147,160,168,.45);background:none;color:rgba(147,160,168,.9);font:italic 600 10.5px/1 Geist,system-ui,sans-serif;vertical-align:1px;cursor:pointer}
+.credit .cinfo:hover,.credit .cinfo[aria-expanded=true]{color:var(--ink);border-color:var(--ink)}
+.credit .cmap{display:none}
+.credit.open .cmap{display:block;margin-top:4px}
+/* fixed-width digits wherever times and numbers line up */
+.events,.facts,.verdict,.moment,#sky,.night .lbl{font-variant-numeric:tabular-nums}
+/* event status: a coloured dot after the time; the words stay for screen readers */
+.events .ok,.events .ko,.events .part{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.events li{position:relative}
+.events li .t::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:9px;vertical-align:1px;background:#4a545c}
+.events li.s-ok .t::after{background:var(--good);box-shadow:0 0 6px rgba(111,211,154,.6)}
+.events li.s-part .t::after{background:var(--warn)}
+/* night summary: more air between the headline, the facts and the site */
+.verdict .night{margin-bottom:10px}
+.verdict p{margin-top:6px}
+.facts{margin-top:18px;row-gap:10px}
+.site{margin-top:16px}

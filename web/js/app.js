@@ -353,7 +353,7 @@ function drawSky() {
   if (!plan) return;
   const hasMoons = !!strip, alt = st.skyMode === 'a' || !hasMoons;
   // phone layout: the chart runs edge to edge and its axis labels sit inside the plot, on the left
-  const nar = MQ.matches, W = skyEl.clientWidth, H = skyEl.clientHeight, L = nar ? 14 : 52, R = nar ? 14 : 16, t0 = plan.start, t1 = plan.end;
+  const nar = MQ.matches, W = skyEl.clientWidth, H = skyEl.clientHeight, L = nar ? 14 : 72, R = nar ? 14 : 16, t0 = plan.start, t1 = plan.end;
   const AX = nar ? `x="${L + 5}" text-anchor="start" paint-order="stroke" stroke="#121518" stroke-width="3"` : `x="${L - 8}" text-anchor="end"`;
   if (!W || !H) return; // the chart's tab is not shown (phone layout)
   const lim = limits(), RG = st.planet === 'saturn' ? 22 : 28;
@@ -362,27 +362,30 @@ function drawSky() {
     : Math.max(0, eph.moons().findIndex(m => m.name === (e.kind.startsWith('mutual') ? e.moons[e.moons.length - 1] : e.moons[0])));
   // the lanes' room is kept in both views, so switching Altitude / Moons does not move the plot
   const inNight = events.filter(e => e.b >= t0 && e.a <= t1);
-  const lanes = [...new Set(inNight.map(laneOf))].sort((p, q) => p - q), LH = 13;
+  const lanes = [...new Set(inNight.map(laneOf))].sort((p, q) => p - q), LH = nar ? 13 : 15;
   const top = lanes.length ? 14 + lanes.length * LH : 26, bot = H - 44;
   const X = t => L + (t - t0) / (t1 - t0) * (W - L - R), Y = a => bot - Math.max(0, Math.min(90, a)) / 90 * (bot - top);
   const MY = x => top + (RG - x) / (2 * RG) * (bot - top);
   const S = plan.samples, dx = (W - L - R) / (S.length - 1);
-  let o = '<defs><linearGradient id="obs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e7eaec" stop-opacity=".22"/><stop offset="1" stop-color="#e7eaec" stop-opacity=".03"/></linearGradient></defs>';
+  // the plot has rounded corners (a clip), the observable stretch a green wash fading to the horizon
+  let o = `<defs><linearGradient id="obs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6FD39A" stop-opacity=".34"/><stop offset=".6" stop-color="#6FD39A" stop-opacity=".1"/><stop offset="1" stop-color="#6FD39A" stop-opacity=".02"/></linearGradient>`
+    + `<clipPath id="plot"><rect x="${L}" y="${top}" width="${W - L - R}" height="${bot - top}" rx="8"/></clipPath></defs><g clip-path="url(#plot)">`;
   o += S.map(s => `<rect x="${(X(s.jd) - dx / 2).toFixed(1)}" y="${top}" width="${(dx + .6).toFixed(1)}" height="${bot - top}" fill="${mix('#3b4652', '#1c1f23', Math.min(1, Math.max(0, (-s.sun - .833) / 17.2)))}"/>`).join('');
   if (alt) {
-    for (const a of [30, 60, 90]) o += `<line x1="${L}" x2="${W - R}" y1="${Y(a)}" y2="${Y(a)}" stroke="rgba(255,255,255,.05)"/>`;
-    for (const a of [0, 30, 60, 90]) o += `<text ${AX} y="${Y(a) + 4}" fill="#93a0a8" font-size="12">${a}°</text>`;
+    for (const a of [30, 60]) o += `<line x1="${L}" x2="${W - R}" y1="${Y(a)}" y2="${Y(a)}" stroke="rgba(255,255,255,.06)"/>`;
     for (const w of plan.observable) {
       const ws = S.filter(s => s.jd >= w[0] && s.jd <= w[1]);
       o += `<path d="M${X(w[0])} ${Y(0)}${ws.map(s => 'L' + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1)).join('')}L${X(w[1])} ${Y(0)}Z" fill="url(#obs)"/>`;
     }
+    o += '</g>';
+    for (const a of [0, 30, 60, 90]) o += `<text ${AX} y="${Y(a) + 4}" fill="#93a0a8" font-size="12">${a}°</text>`;
     o += `<line x1="${L}" x2="${W - R}" y1="${Y(lim.alt)}" y2="${Y(lim.alt)}" stroke="#E2B65C" stroke-dasharray="5 4" opacity=".8"/><text x="${L + 2}" y="${Y(lim.alt) - 6}" fill="#E2B65C" font-size="12">limit ${lim.alt}°</text>`;
     let d = '', prev = false;
     for (const s of S) { const up = s.alt > -1; d += up ? (prev ? 'L' : 'M') + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1) : ''; prev = up; }
     o += `<path d="${d}" fill="none" stroke="#7d878e" stroke-width="1.2"/>`;
     for (const w of plan.observable) {
       const ws = S.filter(s => s.jd >= w[0] && s.jd <= w[1]);
-      o += `<path d="${ws.map((s, i) => (i ? 'L' : 'M') + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1)).join('')}" fill="none" stroke="#f3f5f6" stroke-width="2.4"/>`;
+      o += `<path d="${ws.map((s, i) => (i ? 'L' : 'M') + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1)).join('')}" fill="none" stroke="#f3f5f6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
     if (plan.maxAlt > 0) o += `<circle cx="${X(plan.maxJd)}" cy="${Y(plan.maxAlt)}" r="3" fill="#e7eaec"/>`;
     const short = n => n.slice(0, 2), clip = t => Math.max(t0, Math.min(t1, t));
@@ -392,12 +395,16 @@ function drawSky() {
       const xa = X(clip(e.a)), xb = X(clip(e.b));
       if (e.kind === 'grs') o += `<circle cx="${xa}" cy="${y + 3.5}" r="3.5" fill="${c}">${tt}</circle>`;
       else if (e.kind.startsWith('mutual')) o += `<path d="M${X(clip((e.a + e.b) / 2))} ${y - 1}l4 4.5-4 4.5-4-4.5z" fill="${c}">${tt}</path>`;
-      else o += `<rect x="${xa}" y="${y}" width="${Math.max(2, xb - xa)}" height="7" rx="2" fill="${c}" opacity="${e.kind === 'shadow' || e.kind === 'double-shadow' || e.kind === 'ring-shadow' ? 1 : 0.5}">${tt}</rect>`;
-      if (!labelled.has(li)) { // the lane's name, just before its first event
+      else o += `<rect x="${xa}" y="${y}" width="${Math.max(7, xb - xa)}" height="7" rx="3.5" fill="${c}" opacity="${e.kind === 'shadow' || e.kind === 'double-shadow' || e.kind === 'ring-shadow' ? 1 : 0.5}">${tt}</rect>`;
+      if (!labelled.has(li)) { // the lane's name: in the left margin on wide screens, else just before its first event
         labelled.add(li);
-        const n = e.kind === 'grs' ? 'GRS' : e.kind === 'double-shadow' ? e.moons.map(short).join('+') : short(e.kind.startsWith('mutual') ? e.moons[e.moons.length - 1] : e.moons[0]);
-        const lx = Math.max(L, xa - 4);
-        o += `<text x="${lx}" y="${y + 7}" fill="${c}" font-size="11.5" font-weight="500" text-anchor="${lx > L ? 'end' : 'start'}">${n}</text>`;
+        const one = e.kind.startsWith('mutual') ? e.moons[e.moons.length - 1] : e.moons[0];
+        const n = e.kind === 'grs' ? 'GRS' : e.kind === 'double-shadow' ? e.moons.map(short).join('+') : nar ? short(one) : one;
+        if (!nar) o += `<text x="${L - 8}" y="${y + 7}" fill="${c}" font-size="11.5" font-weight="500" text-anchor="end">${n}</text>`;
+        else {
+          const lx = Math.max(L, xa - 4);
+          o += `<text x="${lx}" y="${y + 7}" fill="${c}" font-size="11.5" font-weight="500" text-anchor="${lx > L ? 'end' : 'start'}">${n}</text>`;
+        }
       }
     }
   } else {
@@ -419,6 +426,7 @@ function drawSky() {
       });
       o += `<path d="${vis}" fill="none" stroke="${c}" stroke-width="1.6"/><path d="${hid}" fill="none" stroke="${c}" stroke-width="1.3" stroke-dasharray="2 3"/>`;
     });
+    o += '</g>';
     o += `<text ${AX} y="${top + 11}" fill="#e7eaec" font-size="12" font-weight="600">E</text><text ${AX} y="${MY(0) + 4}" fill="#93a0a8" font-size="11">±${RG} R</text><text ${AX} y="${bot - (nar ? 4 : 0)}" fill="#e7eaec" font-size="12" font-weight="600">W</text>`;
   }
   const sys = cmSys(), every = W < 600 ? 4 : 2;
@@ -682,9 +690,10 @@ function drawDisc() {
   drawStars(lay, g, j);
   m.save(); m.translate(cx, cy);
   if (st.sky) m.rotate(-g.P * D);
-  const glow = m.createRadialGradient(0, 0, R * .98, 0, 0, R * 1.35);
-  glow.addColorStop(0, 'rgba(233,220,196,.08)'); glow.addColorStop(1, 'rgba(233,220,196,0)');
-  m.fillStyle = glow; m.beginPath(); m.arc(0, 0, R * 1.35, 0, 7); m.fill();
+  // a soft glow round the disc (as through a telescope), so the planet does not look cut out of the black sky
+  const glow = m.createRadialGradient(0, 0, R * .96, 0, 0, R * 2.1);
+  glow.addColorStop(0, 'rgba(233,220,196,.13)'); glow.addColorStop(.35, 'rgba(233,220,196,.045)'); glow.addColorStop(1, 'rgba(233,220,196,0)');
+  m.fillStyle = glow; m.beginPath(); m.arc(0, 0, R * 2.1, 0, 7); m.fill();
   // orbits (option): the half behind the planet first, so the disc hides it; the front half after the disc
   const orbits = st.orbits ? orbitPaths(j) : [];
   const orbit = front => orbits.forEach((o, i) => {
@@ -792,7 +801,7 @@ function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; dra
 
 function planets() {
   const box = $('planets'), keep = box.scrollLeft;
-  box.innerHTML = manifest.planets.map(p => `<button data-p="${p}" aria-pressed="${p === st.planet}">${NAMES[p]}</button>`).join('');
+  box.innerHTML = manifest.planets.map(p => `<button data-p="${p}" aria-pressed="${p === st.planet}" style="--pc:${PLANET_COL[p]}"><i class="pdot" aria-hidden="true"></i>${NAMES[p]}</button>`).join('');
   box.scrollLeft = keep;
   // phones: the planets scroll sideways; keep the chosen one in view
   const on = box.querySelector('[aria-pressed=true]');
@@ -819,7 +828,10 @@ function urlState() {
 function credits() {
   const t = manifest.textures[st.planet];
   const o = st.sky ? 'North up · east left' : `${NAMES[st.planet]}'s north up · east left`;
-  $('credit').innerHTML = `<span class="ori">${o}</span>` + (t ? `<br>Map: ${esc(t.title)} · ${esc(t.credit.split(';')[0])} · ${esc(t.licence.split(' (')[0])}` : '');
+  const open = $('credit').classList.contains('open');
+  $('credit').innerHTML = `<span class="ori">${o}</span>` + (t ? `<button class="cinfo" id="cinfo" aria-expanded="${open}" aria-controls="cmap" title="Map credit">i</button>`
+    + `<span class="cmap" id="cmap">Map: ${esc(t.title)} · ${esc(t.credit.split(';')[0])} · ${esc(t.licence.split(' (')[0])}</span>` : '');
+  if (t) $('cinfo').onclick = () => { const on = $('credit').classList.toggle('open'); $('cinfo').setAttribute('aria-expanded', on); };
   $('mapcredit').innerHTML = t ? `<p>${esc(t.title)}. ${esc(t.credit)}.</p><p>Licence: ${esc(t.licence)}; ${esc(t.changes)}.</p><p>It shows the surface as it was then: features move, so the disc is a guide, not a forecast.</p>` : `<p>No map for ${NAMES[st.planet]}: the disc is a plain shaded globe.</p>`;
 }
 
