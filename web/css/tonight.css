@@ -405,7 +405,7 @@ div.brand b{color:var(--acc);font-weight:700}
 }
 /* no sticky underline on touch screens */
 @media (hover:none){div.brand a:hover span{text-decoration:none}}
-/* phones and tablets: a tab bar fixed to the bottom; a tab opens as a sheet over the page, closed with ✕, the dimmed page or Esc */
+/* phones and tablets: a tab bar fixed to the bottom; a tab opens as a sheet over the page (not dimmed), closed with ✕, a tap on the page or Esc */
 .mclose,.mscrim{display:none}
 @media (max-width:1023px){
   .stage{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
@@ -416,7 +416,7 @@ div.brand b{color:var(--acc);font-weight:700}
   body[data-mt]:not([data-mt=""]) .mclose{display:inline-flex}
   .mtabs .mclose{flex:none;align-items:center;justify-content:center;width:34px;min-height:34px;margin-left:4px;padding:0;border:0;border-radius:50%;background:#232a30;color:var(--ink);font-size:14px}
   .mtabs .mclose:hover{background:#2d353c}
-  .mscrim:not([hidden]){display:block;position:fixed;inset:0;z-index:39;background:rgba(0,0,0,.5)}
+  .mscrim:not([hidden]){display:block;position:fixed;inset:0;z-index:39;background:none}
 }
 /* phones: the planet fills the screen between the top bar and the tab bar, centred; the notes sit at the bottom */
 @media (max-width:1023px){
