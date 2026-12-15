@@ -720,7 +720,16 @@ let raf = 0;
 function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawSky(); moment(); drawDisc(); drawAllSky(); }); }
 
 function planets() {
-  $('planets').innerHTML = manifest.planets.map(p => `<button data-p="${p}" aria-pressed="${p === st.planet}">${NAMES[p]}</button>`).join('');
+  const box = $('planets'), keep = box.scrollLeft;
+  box.innerHTML = manifest.planets.map(p => `<button data-p="${p}" aria-pressed="${p === st.planet}">${NAMES[p]}</button>`).join('');
+  box.scrollLeft = keep;
+  // phones: the planets scroll sideways; keep the chosen one in view
+  const on = box.querySelector('[aria-pressed=true]');
+  if (on && box.scrollWidth > box.clientWidth) {
+    const l = on.offsetLeft - box.offsetLeft, r = l + on.offsetWidth, pad = 16;
+    if (l - pad < box.scrollLeft) box.scrollLeft = l - pad;
+    else if (r + pad > box.scrollLeft + box.clientWidth) box.scrollLeft = r + pad - box.clientWidth;
+  }
 }
 $('planets').addEventListener('click', async ev => {
   const b = ev.target.closest('button[data-p]');

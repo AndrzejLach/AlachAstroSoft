@@ -393,3 +393,15 @@ div.brand img{width:34px;height:34px;border-radius:50%;object-fit:cover;flex:non
 div.brand a span{color:var(--ink);margin:0;font-weight:700}
 div.brand a:hover span{text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:2px}
 div.brand b{color:var(--acc);font-weight:700}
+/* phones: brand and Settings on the first line, the planets in one line below that scrolls sideways */
+@media (max-width:760px){
+  .top{row-gap:10px}
+  .top .grow{display:none}
+  .top .discctl{order:1;margin-left:auto}
+  .top .chips{order:2;flex:1 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+    margin:0 calc(-1 * max(16px, 2.4vw));padding:0 max(16px, 2.4vw);scroll-padding:0 max(16px, 2.4vw)}
+  .top .chips::-webkit-scrollbar{display:none}
+  .top .chips button{flex:none}
+}
+/* no sticky underline on touch screens */
+@media (hover:none){div.brand a:hover span{text-decoration:none}}
