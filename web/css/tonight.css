@@ -478,3 +478,7 @@ div.brand b{color:var(--acc);font-weight:700}
 /* planet switch: the old disc fades out over the new one */
 canvas.discghost{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;animation:discOut .45s ease forwards}
 @keyframes discOut{from{opacity:1}to{opacity:0}}
+/* GRS longitude as one quiet line; Edit opens the input */
+.grs{gap:10px;align-items:baseline}
+#grsrow:not(.editing) .grsform{display:none}
+.grsform{display:flex;gap:6px;align-items:center;flex-basis:100%}

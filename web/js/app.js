@@ -1047,14 +1047,21 @@ $('grs').addEventListener('change', () => {
   st.grs = { lon_ii: ((v % 360) + 360) % 360, epoch_jd: jdFromMs(Date.now()), drift_deg_per_month: drift, source: 'yours' };
   store.set('grs', st.grs); grsNote(); full(true);
 });
+// the GRS longitude as one quiet line, like the site; "Edit" opens the input
 function grsNote() {
-  if (!st.grs) { $('grs').value = ''; $('grssrc').textContent = 'type one for GRS times'; $('grssrc').title = ''; return; }
+  if (!st.grs) { $('grs').value = ''; $('grstxt').textContent = 'GRS longitude not set · type one for GRS times'; $('grstxt').title = ''; return; }
   $('grs').value = grsLon(st.grs, st.cur ?? jdFromMs(Date.now())).toFixed(0);
   const src = st.grs.source || 'the author\'s maps';
-  // short in the row; the whole source on hover
-  $('grssrc').textContent = st.grs.source === 'yours' ? 'your value' : /Sky ?& ?Telescope/i.test(src) ? 'from S&T' : 'from author';
-  $('grssrc').title = st.grs.source === 'yours' ? 'Your value' : `From ${src}`;
+  // short in the line; the whole source on hover
+  const from = st.grs.source === 'yours' ? 'your value' : /Sky ?& ?Telescope/i.test(src) ? 'from S&T' : 'from author';
+  $('grstxt').textContent = `GRS at ${$('grs').value}° II · ${from}`;
+  $('grstxt').title = st.grs.source === 'yours' ? 'Your value' : `From ${src}`;
 }
+$('grsedit').onclick = () => {
+  const on = $('grsrow').classList.toggle('editing');
+  $('grsedit').setAttribute('aria-expanded', on); $('grsedit').textContent = on ? 'Done' : 'Edit';
+  if (on) $('grs').focus();
+};
 for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => $(b.dataset.open).showModal();
 function setTz(tz) {
   st.tz = tz; store.set('tz', tz);
