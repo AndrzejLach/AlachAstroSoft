@@ -65,7 +65,7 @@
     </section>
     <section class="moment glass">
       <div class="tabs" role="tablist">
-        <button role="tab" id="tabE" aria-selected="true" aria-controls="paneE">Events</button>
+        <button role="tab" id="tabE" aria-selected="true" aria-controls="paneE">Events<span class="cnt" data-evcnt hidden></span></button>
         <button role="tab" id="tabM" aria-selected="false" aria-controls="paneM">Moment</button>
       </div>
       <div id="paneE" role="tabpanel" aria-labelledby="tabE">
@@ -88,7 +88,7 @@
 
   <div class="mscrim" id="mscrim" hidden></div>
   <section class="glass sky">
-    <div class="tabs mtabs" role="tablist" id="mtabs" aria-label="Tonight"><button role="tab" data-mt="night">Night</button><button role="tab" data-mt="events">Events</button><button role="tab" data-mt="alt">Altitude</button><button role="tab" data-mt="moons">Moons</button><button role="tab" data-mt="moment">Moment</button><button class="mclose" id="mclose" aria-label="Close" title="Close">✕</button></div>
+    <div class="tabs mtabs" role="tablist" id="mtabs" aria-label="Tonight"><button role="tab" data-mt="night">Night</button><button role="tab" data-mt="events">Events<span class="cnt" data-evcnt hidden></span></button><button role="tab" data-mt="alt">Altitude</button><button role="tab" data-mt="moons">Moons</button><button role="tab" data-mt="moment">Moment</button><button class="mclose" id="mclose" aria-label="Close" title="Close">✕</button></div>
     <div class="skyh"><h2>Tonight's sky</h2>
       <div class="tabs stabs" role="tablist"><button role="tab" id="tabA" aria-selected="true">Altitude</button><button role="tab" id="tabO" aria-selected="false">Moons</button></div>
       <span class="note" id="skynote">drag anywhere to set the moment · ← → keys</span></div>

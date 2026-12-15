@@ -315,6 +315,12 @@ function evlist() {
   $('evnote').title = hasMoons ? 'Times are the centre of the moon or shadow on the limb, as IMCCE gives them' : '';
   const obs = e => e.observable === 'all' ? '<span class="ok">observable</span>' : e.observable === 'part' ? '<span class="part">partly observable</span>' : '<span class="ko">not observable</span>';
   const hid = (e, end) => (end ? e.hiddenB : e.hiddenA) ? ' title="this contact is hidden behind the planet"' : '';
+  // the number of events that can be watched (wholly or partly) tonight, as a badge on the Events tabs
+  const nObs = events.filter(e => e.observable === 'all' || e.observable === 'part').length;
+  for (const c of document.querySelectorAll('[data-evcnt]')) {
+    c.textContent = nObs; c.hidden = !nObs;
+    c.parentElement.setAttribute('aria-label', nObs ? `Events, ${nObs} observable` : 'Events');
+  }
   $('ev').innerHTML = events.map((e, i) => `<li data-i="${i}" class="s-${e.observable === 'all' ? 'ok' : e.observable === 'part' ? 'part' : 'ko'}">${evIcon(e)}<span class="t"><span${hid(e, 0)}>${hm(e.a)}</span>${e.b > e.a + 1e-6 ? `–<span${hid(e, 1)}>${hm(e.b)}</span>` : ''}</span>${obs(e)}<span class="what">${esc(label(e))}${e.note && e.kind !== 'grs' ? `<small>${esc(e.note)}</small>` : ''}</span></li>`).join('') ||
     (hasMoons ? (st.planet === 'uranus' || st.planet === 'neptune'
       ? `<li class="none">No moon events this night: ${NAMES[st.planet]}'s moons pass in front of it only around its equinoxes, years apart.</li>`
