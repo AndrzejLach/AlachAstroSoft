@@ -418,3 +418,9 @@ div.brand b{color:var(--acc);font-weight:700}
   .mtabs .mclose:hover{background:#2d353c}
   .mscrim:not([hidden]){display:block;position:fixed;inset:0;z-index:39;background:rgba(0,0,0,.5)}
 }
+/* phones: the planet fills the screen between the top bar and the tab bar, centred; the notes sit at the bottom */
+@media (max-width:1023px){
+  .stage{min-height:100vh;min-height:100dvh}
+  .stage>.space{flex:1 0 auto;height:auto;min-height:min(84vw,58vh);padding-bottom:6px}
+  .stage>.credit{padding-bottom:6px}
+}

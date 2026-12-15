@@ -485,40 +485,70 @@ const starCv = $('stars'), starCat = [];
     let k = 0; while (k < T.length - 2 && bv > T[k + 1][0]) k++;
     const t = Math.max(0, Math.min(1, (bv - T[k][0]) / (T[k + 1][0] - T[k][0])));
     const col = [1, 2, 3].map(n => Math.round(T[k][n] + (T[k + 1][n] - T[k][n]) * t));
-    starCat.push({ ra: S[i] / 10 * D, de: S[i + 1] / 10 * D, m, col: `rgb(${col})`, dp: m < 2.6 ? 1 : m < 4.4 ? 0.4 : 0.08,
+    starCat.push({ ra: S[i] / 10 * D, de: S[i + 1] / 10 * D, m, col: `rgb(${col})`,
       r: Math.max(0.5, (6.3 - m) * 0.38), a: Math.min(1, 0.22 + (6.5 - m) * 0.11) });
   }
 }
-let starKey = '', starArgs = null;
-addEventListener('scroll', () => { if (starArgs) drawStars(...starArgs); }, { passive: true });
-// parallax: brighter stars sit "nearer" and drift further with the mouse (as on the AlachAstroSoft page)
-let pmx = 0, pmy = 0, ptx = 0, pty = 0, pq = false;
-const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
-function pstep() {
-  pq = false;
-  pmx += (ptx - pmx) * 0.08; pmy += (pty - pmy) * 0.08;
-  if (starArgs) drawStars(...starArgs);
-  if (Math.abs(ptx - pmx) > 0.002 || Math.abs(pty - pmy) > 0.002) { pq = true; requestAnimationFrame(pstep); }
+// Names of the brightest stars (and the Pleiades), J2000 RA in hours, Dec in degrees; each is pinned to the
+// catalogue star nearest to it, so the label sits on the dot drawn.
+const STAR_NAMES = [['Sirius',6.752,-16.716],['Canopus',6.399,-52.696],['Arcturus',14.261,19.182],['Rigil Kentaurus',14.660,-60.835],
+  ['Vega',18.616,38.784],['Capella',5.278,45.998],['Rigel',5.242,-8.202],['Procyon',7.655,5.225],['Achernar',1.629,-57.237],
+  ['Betelgeuse',5.919,7.407],['Hadar',14.064,-60.373],['Altair',19.846,8.868],['Acrux',12.443,-63.099],['Aldebaran',4.599,16.509],
+  ['Antares',16.490,-26.432],['Spica',13.420,-11.161],['Pollux',7.755,28.026],['Fomalhaut',22.961,-29.622],['Deneb',20.690,45.280],
+  ['Mimosa',12.795,-59.689],['Regulus',10.140,11.967],['Adhara',6.977,-28.972],['Castor',7.577,31.888],['Shaula',17.560,-37.104],
+  ['Gacrux',12.519,-57.113],['Bellatrix',5.419,6.350],['Elnath',5.438,28.608],['Miaplacidus',9.220,-69.717],['Alnilam',5.604,-1.202],
+  ['Alnair',22.137,-46.961],['Alnitak',5.679,-1.943],['Alioth',12.900,55.960],['Dubhe',11.062,61.751],['Mirfak',3.405,49.861],
+  ['Wezen',7.140,-26.393],['Kaus Australis',18.403,-34.385],['Avior',8.375,-59.510],['Alkaid',13.792,49.313],['Menkalinan',5.992,44.948],
+  ['Atria',16.811,-69.028],['Alhena',6.629,16.399],['Peacock',20.427,-56.735],['Polaris',2.530,89.264],['Mirzam',6.378,-17.956],
+  ['Alphard',9.460,-8.659],['Hamal',2.120,23.462],['Algieba',10.333,19.842],['Diphda',0.726,-17.987],['Nunki',18.921,-26.297],
+  ['Menkent',14.111,-36.370],['Alpheratz',0.140,29.091],['Mirach',1.162,35.621],['Saiph',5.796,-9.670],['Kochab',14.845,74.156],
+  ['Rasalhague',17.582,12.560],['Algol',3.136,40.956],['Denebola',11.818,14.572],['Schedar',0.675,56.537],['Enif',21.736,9.875],
+  ['Markab',23.079,15.205],['Scheat',23.063,28.083],['Mintaka',5.533,-0.299],['Zubenelgenubi',14.848,-16.042],['Zubeneschamali',15.283,-9.383],
+  ['Unukalhai',15.738,6.426],['Eltanin',17.943,51.489],['Sadr',20.370,40.257],['Dschubba',16.006,-22.622],['Pleiades',3.791,24.105]];
+for (const [name, rh, dd] of STAR_NAMES) {
+  const ra = rh * 15 * D, de = dd * D; let best = null, bd = 0.7 * D;
+  for (const s of starCat) {
+    if (s.m > 3) continue;
+    const c = Math.acos(Math.max(-1, Math.min(1, Math.sin(de) * Math.sin(s.de) + Math.cos(de) * Math.cos(s.de) * Math.cos(s.ra - ra))));
+    if (c < bd) { bd = c; best = s; }
+  }
+  if (best) best.name = name;
 }
-if (!RM) addEventListener('pointermove', e => {
-  if (e.pointerType !== 'mouse') return;
-  ptx = e.clientX / innerWidth * 2 - 1; pty = e.clientY / innerHeight * 2 - 1;
-  if (!pq) { pq = true; requestAnimationFrame(pstep); }
-}, { passive: true });
+// The field is drawn at the planet's place in the sky; when the moment changes it glides there (no mouse parallax).
+let starKey = '', starLay = null, starView = null, starGoal = null, starRaf = 0;
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
+addEventListener('scroll', () => renderStars(), { passive: true });
 function drawStars(lay, g, j) {
   if (!starCv || !starCat.length) return;
-  starArgs = [lay, g, j];
-  const stg = cv.getBoundingClientRect(), W = innerWidth, H = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
-  const ra0 = eph.v('ra', j) * D, de0 = eph.v('dec', j) * D, rot = st.sky ? 0 : -g.P * D;
+  starLay = lay;
+  starGoal = { ra: eph.v('ra', j) * D, de: eph.v('dec', j) * D, rot: st.sky ? 0 : -g.P * D };
+  const v = starView, far = !v || Math.hypot(wrapPi(starGoal.ra - v.ra) * Math.cos(starGoal.de), starGoal.de - v.de) > 30 * D;
+  if (RM || far) { starView = { ...starGoal }; renderStars(); return; }
+  if (!starRaf) starRaf = requestAnimationFrame(starStep);
+}
+function starStep() {
+  starRaf = 0;
+  const v = starView, t = starGoal, k = 0.14;
+  const dra = wrapPi(t.ra - v.ra), dde = t.de - v.de, drot = wrapPi(t.rot - v.rot);
+  if (Math.abs(dra) < 2e-5 && Math.abs(dde) < 2e-5 && Math.abs(drot) < 2e-5) { starView = { ...t }; renderStars(); return; }
+  v.ra += dra * k; v.de += dde * k; v.rot += drot * k;
+  renderStars();
+  starRaf = requestAnimationFrame(starStep);
+}
+function renderStars() {
+  if (!starView || !starLay) return;
+  const lay = starLay, stg = cv.getBoundingClientRect(), W = innerWidth, H = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  const { ra: ra0, de: de0, rot } = starView;
   const cx = stg.left + lay.cx, cy = stg.top + lay.cy;
-  const key = [W, H, dpr, ra0.toFixed(4), de0.toFixed(4), rot.toFixed(3), Math.round(cx), Math.round(cy), pmx.toFixed(3), pmy.toFixed(3)].join();
+  const key = [W, H, dpr, ra0.toFixed(5), de0.toFixed(5), rot.toFixed(4), Math.round(cx), Math.round(cy)].join();
   if (key === starKey) return;
   starKey = key;
-  starCv.width = Math.round(W * dpr); starCv.height = Math.round(H * dpr);
+  if (starCv.width !== Math.round(W * dpr) || starCv.height !== Math.round(H * dpr)) { starCv.width = Math.round(W * dpr); starCv.height = Math.round(H * dpr); }
   const c = starCv.getContext('2d');
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
   const f = Math.max(W, H * 1.1) / (100 * D), cr = Math.cos(rot), sr = Math.sin(rot);
-  const sd0 = Math.sin(de0), cd0 = Math.cos(de0);
+  const sd0 = Math.sin(de0), cd0 = Math.cos(de0), labels = [];
   for (const s of starCat) {
     const cosc = sd0 * Math.sin(s.de) + cd0 * Math.cos(s.de) * Math.cos(s.ra - ra0);
     const cc = Math.acos(Math.max(-1, Math.min(1, cosc)));
@@ -526,13 +556,16 @@ function drawStars(lay, g, j) {
     const k = cc < 1e-6 ? 1 : cc / Math.sin(cc);           // azimuthal equidistant around the planet
     const x = -k * Math.cos(s.de) * Math.sin(s.ra - ra0);  // east left
     const y = -k * (cd0 * Math.sin(s.de) - sd0 * Math.cos(s.de) * Math.cos(s.ra - ra0)); // north up
-    const X = cx + (x * cr - y * sr) * f - pmx * 110 * s.dp, Y = cy + (x * sr + y * cr) * f - pmy * 80 * s.dp;
-    if (X < -6 || X > W + 6 || Y < -6 || Y > H + 6) continue;
+    const X = cx + (x * cr - y * sr) * f, Y = cy + (x * sr + y * cr) * f;
+    if (X < -60 || X > W + 6 || Y < -6 || Y > H + 6) continue;
     c.globalAlpha = s.a; c.fillStyle = s.col;
     c.beginPath(); c.arc(X, Y, s.r, 0, 7); c.fill();
     if (s.m < 1) { c.globalAlpha = s.a * 0.12; c.beginPath(); c.arc(X, Y, s.r * 2.2, 0, 7); c.fill(); }
+    if (s.name) labels.push([s.name, X + s.r + 5, Y + 3.5]);
   }
-  c.globalAlpha = 1;
+  // names: small and faint, so they give the context without competing with the page
+  c.globalAlpha = 1; c.fillStyle = 'rgba(190,202,212,.42)'; c.font = '500 10.5px Geist, system-ui, sans-serif'; c.textAlign = 'left';
+  for (const [n, X, Y] of labels) c.fillText(n, X, Y);
 }
 
 function drawDisc() {

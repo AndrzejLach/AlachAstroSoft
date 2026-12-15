@@ -265,8 +265,9 @@ Name (owner): **AlachPlanets** (page title "AlachPlanets"; was "AlachAstro Plane
   default, UT by the UT / Local switch in the top bar (remembered).
   Star background (owner, as on the AlachAstroSoft page): web/js/stars.js (copy of alach.pl running/stars.js,
   5,000 brightest stars, Yale BSC via d3-celestial, BSD-3), azimuthal equidistant around the planet's RA/Dec at
-  the moment, ~100 deg across the window, turned by -P in Axis up; mouse parallax by brightness layer (off with
-  reduced motion).
+  the moment, ~100 deg across the window, turned by -P in Axis up; no parallax (owner, 2026-12-15): the field glides
+  to the new place when the moment changes (jumps with reduced motion or > 30 deg); faint names of ~70 bright stars
+  and the Pleiades, pinned to the nearest catalogue star.
   Moons (2026-12-14): Mars (Phobos, Deimos; core kernel mar099, Horizons test within 0.1"), Jupiter, Saturn,
   Uranus (5), Neptune (Triton) on the disc and in the Moons chart; events only for Jupiter and Saturn.
   Mars feature names (20 albedo features / landforms, IAU Gazetteer centres, approximate) with Names on.
