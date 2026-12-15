@@ -538,3 +538,4 @@ canvas.discghost{position:absolute;inset:0;width:100%;height:100%;z-index:0;poin
 .zonehint{flex-basis:100%;color:var(--warn)!important;margin:0}
 #vb .linkbtn{font-size:inherit!important;color:var(--ink)!important;text-decoration-color:rgba(231,234,236,.35)}
 .mshare{display:inline-block;margin:2px 0 10px}
+#grstxt.old{color:var(--warn)}

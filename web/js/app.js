@@ -341,8 +341,8 @@ const evIcon = e => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true" styl
 function evlist() {
   const hasMoons = eph.moons().length > 0;
   $('grsrow').hidden = st.planet !== 'jupiter';
-  $('evnote').textContent = !hasMoons ? `${NAMES[st.planet]} has no moons.` : events.length ? 'Tonight · click one to go there' : 'Tonight';
-  $('evnote').title = hasMoons ? 'Times are the centre of the moon or shadow on the limb, as IMCCE gives them' : '';
+  $('evnote').textContent = !hasMoons ? `${NAMES[st.planet]} has no moons.` : events.length ? 'Tonight · times ± 1 min · click one to go there' : 'Tonight';
+  $('evnote').title = hasMoons ? 'Times are the centre of the moon or shadow on the limb, as IMCCE gives them, good to about a minute' : '';
   const obs = e => e.observable === 'all' ? '<span class="ok">observable</span>' : e.observable === 'part' ? '<span class="part">partly observable</span>' : '<span class="ko">not observable</span>';
   const hid = (e, end) => (end ? e.hiddenB : e.hiddenA) ? ' title="this contact is hidden behind the planet"' : '';
   // the number of events that can be watched (wholly or partly) tonight, as a badge on the Events tabs
@@ -987,7 +987,8 @@ function urlState() {
 
 function credits() {
   const t = manifest.textures[st.planet];
-  const o = st.sky ? 'North up · east left' : `${NAMES[st.planet]}'s north up · east left`;
+  const o = (st.sky ? 'North up · east left' : `${NAMES[st.planet]}'s north up · east left`)
+    + (st.planet === 'venus' ? ' · cloud tops turn in ~4 days (3.5–5): the map is a guide' : '');
   const open = $('credit').classList.contains('open');
   $('credit').innerHTML = `<span class="ori">${o}</span>` + (t ? `<button class="cinfo" id="cinfo" aria-expanded="${open}" aria-controls="cmap" title="Map credit">i</button>`
     + `<span class="cmap" id="cmap">Map: ${esc(t.title)} · ${esc(t.credit.split(';')[0])} · ${esc(t.licence.split(' (')[0])}</span>` : '');
@@ -1158,8 +1159,12 @@ function grsNote() {
   const src = st.grs.source || 'the author\'s maps';
   // short in the line; the whole source on hover
   const from = st.grs.source === 'yours' ? 'your value' : /Sky ?& ?Telescope/i.test(src) ? 'from S&T' : 'from author';
-  $('grstxt').textContent = `GRS at ${$('grs').value}° II · ${from}`;
-  $('grstxt').title = st.grs.source === 'yours' ? 'Your value' : `From ${src}`;
+  // how old the measured value is: the drift model ages, so after ~3 months say so
+  const ep = st.grs.epoch_jd, age = ep ? (jdFromMs(Date.now()) - ep) : 0;
+  const when = ep ? new Date(msFromJd(ep)).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+  $('grstxt').textContent = `GRS at ${$('grs').value}° II · ${from}${when ? ', ' + when : ''}`;
+  $('grstxt').classList.toggle('old', age > 92);
+  $('grstxt').title = (st.grs.source === 'yours' ? 'Your value' : `From ${src}`) + (age > 92 ? ` · measured ${Math.round(age / 30.4)} months ago: the GRS drifts, check a recent value` : '');
 }
 $('grsedit').onclick = () => {
   const on = $('grsrow').classList.toggle('editing');

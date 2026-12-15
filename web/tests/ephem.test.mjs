@@ -107,3 +107,13 @@ test('constellation and magnitude match Skyfield', () => {
       assert.ok(Math.abs(magnitude(p, r, d, ph, { year: 2000 + (jd - 2451545) / 365.25 }) - mag) < (p === 'mercury' ? 0.2 : 0.05), `${p} mag at JD ${jd}`);
   }
 });
+
+// Saturn (rings included) and Uranus against Skyfield's planetary_magnitude, with the core's sub-latitudes
+// (Saturn planetocentric, as the page passes them) at 30 random moments each 2020-2032 (tests/data/web/magnitudes.json)
+test('Saturn and Uranus magnitudes match Skyfield', () => {
+  const rows = JSON.parse(readFileSync(join(gdir, 'magnitudes.json'), 'utf8'));
+  for (const [p, jd, r, d, ph, sunLat, earthLat, mag] of rows) {
+    const m = magnitude(p, r, d, ph, { year: 2000 + (jd - 2451545) / 365.25, sunLat, earthLat });
+    assert.ok(Math.abs(m - mag) < 0.03, `${p} mag at JD ${jd}: ${m} vs ${mag}`);
+  }
+});
