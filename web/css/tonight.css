@@ -577,3 +577,7 @@ dialog h2:focus{outline:none}
   .plw{grid-column:1}.plb{grid-column:2}.ple{grid-column:3}.plx{grid-column:1 / 4;text-align:left;font-size:12px}
   .plrow.plhead{display:none}
 }
+/* close ✕ in a dialog's top-right corner */
+dialog form.dlgx{position:absolute;top:12px;right:12px;margin:0}
+dialog form.dlgx button{width:32px;height:32px;min-height:0;padding:0;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;line-height:1;background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--ink);cursor:pointer}
+dialog form.dlgx button:hover{background:rgba(255,255,255,.12)}
