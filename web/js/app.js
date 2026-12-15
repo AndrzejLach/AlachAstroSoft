@@ -52,7 +52,7 @@ const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
   ymd: null, cur: null, sky: store.get('sky', true), names: store.get('names', true), orbits: store.get('orbits', true),
-  grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: store.get('mt', 'night'),
+  grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
 };
 
 // --- formatting ---------------------------------------------------------------------------------------
@@ -324,16 +324,20 @@ function evlist() {
 const skyEl = $('sky');
 // below 1024 px: one column (top bar, disc, then one panel); the night, events, moment and the two charts are tabs of it
 const MQ = matchMedia('(max-width:1023px)');
+// phones: only the tab bar shows at the bottom; a tab opens as a sheet over the page ('' = closed)
 function setMt(t) {
-  st.mt = t; store.set('mt', t); document.body.dataset.mt = t;
-  for (const b of document.querySelectorAll('#mtabs button')) b.setAttribute('aria-selected', b.dataset.mt === t);
+  st.mt = t; document.body.dataset.mt = t;
+  $('mscrim').hidden = !t;
+  for (const b of document.querySelectorAll('#mtabs button[data-mt]')) b.setAttribute('aria-selected', b.dataset.mt === t);
+  if (!t) return;
+  document.querySelector('.stage>.sky').scrollTop = 0;
   if (t === 'events' || t === 'moment') showTab(t === 'moment');
   if (t === 'alt' || t === 'moons') setSky(t === 'moons' ? 'o' : 'a');
   schedule();
 }
 function placePanels() {
   const v = $('vbox'), m = document.querySelector('.moment'), sky = document.querySelector('.stage>.sky');
-  if (MQ.matches) { sky.insertBefore(v, skyEl); sky.insertBefore(m, skyEl); setMt(st.mt || 'night'); }
+  if (MQ.matches) { sky.insertBefore(v, skyEl); sky.insertBefore(m, skyEl); setMt(st.mt || ''); }
   else { document.querySelector('.row2').append(v, m); delete document.body.dataset.mt; showTab(st.tab === 'm'); setSky(st.skyMode); }
 }
 const mix = (a, b, k) => '#' + [0, 2, 4].map(i => Math.round(parseInt(a.substr(i + 1, 2), 16) * (1 - k) + parseInt(b.substr(i + 1, 2), 16) * k).toString(16).padStart(2, '0')).join('');
@@ -933,7 +937,10 @@ $('setbtn').onclick = e => { e.stopPropagation(); setOpen($('setmenu').hidden); 
 $('setmenu').onclick = e => e.stopPropagation();
 document.addEventListener('click', () => { if (!$('setmenu').hidden) setOpen(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('setmenu').hidden) { setOpen(false); $('setbtn').focus(); } });
-for (const b of document.querySelectorAll('#mtabs button')) b.onclick = () => setMt(b.dataset.mt);
+for (const b of document.querySelectorAll('#mtabs button[data-mt]')) b.onclick = () => setMt(st.mt === b.dataset.mt ? '' : b.dataset.mt);
+$('mclose').onclick = () => setMt('');
+$('mscrim').onclick = () => setMt('');
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && MQ.matches && st.mt && $('cal').hidden && $('setmenu').hidden) setMt(''); });
 MQ.addEventListener('change', placePanels);
 placePanels();
 

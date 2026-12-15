@@ -405,3 +405,16 @@ div.brand b{color:var(--acc);font-weight:700}
 }
 /* no sticky underline on touch screens */
 @media (hover:none){div.brand a:hover span{text-decoration:none}}
+/* phones and tablets: a tab bar fixed to the bottom; a tab opens as a sheet over the page, closed with ✕, the dimmed page or Esc */
+.mclose,.mscrim{display:none}
+@media (max-width:1023px){
+  .stage{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .stage>.sky{position:fixed;left:0;right:0;bottom:0;z-index:40;margin:0;max-height:85vh;max-height:85dvh;overflow-y:auto;overscroll-behavior:contain;
+    padding:0 max(16px, 2.4vw) calc(10px + env(safe-area-inset-bottom));background:rgba(18,21,24,.97);border-top:1px solid rgba(255,255,255,.1);border-radius:14px 14px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.5)}
+  .mtabs{position:sticky;top:0;z-index:2;margin:0 calc(-1 * max(16px, 2.4vw)) 8px;padding:6px max(16px, 2.4vw) 0;background:rgba(18,21,24,.97);align-items:center}
+  body:not([data-mt]) .mtabs,body[data-mt=""] .mtabs{margin-bottom:0;padding-bottom:4px}
+  body[data-mt]:not([data-mt=""]) .mclose{display:inline-flex}
+  .mtabs .mclose{flex:none;align-items:center;justify-content:center;width:34px;min-height:34px;margin-left:4px;padding:0;border:0;border-radius:50%;background:#232a30;color:var(--ink);font-size:14px}
+  .mtabs .mclose:hover{background:#2d353c}
+  .mscrim:not([hidden]){display:block;position:fixed;inset:0;z-index:39;background:rgba(0,0,0,.5)}
+}
