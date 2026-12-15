@@ -52,7 +52,7 @@ const params = new URLSearchParams(location.search);
 const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
-  ymd: null, cur: null, sky: store.get('sky', true), names: store.get('names', true), orbits: store.get('orbits', true),
+  ymd: null, cur: null, sky: store.get('sky', true), names: store.get('names', true), orbits: store.get('orbits', true), grid: store.get('grid', true),
   showOut: false, grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
 };
 
@@ -751,6 +751,35 @@ function drawDisc() {
   orbit(false); m.globalAlpha = 1; m.setLineDash([]);
   m.imageSmoothingEnabled = true;
   m.drawImage(off, -B * scale, -B * scale, N * scale, N * scale);
+  // grid (option): planetographic latitude every 15 deg, longitude every 30 deg in the page's CM system, on the
+  // visible hemisphere only and under Saturn's rings where they pass in front of the globe
+  if (st.grid && R > 40 * dpr0) {
+    const cm0 = g.cm[cmSys()] ?? 0, ex = [1, 0, 0];
+    const pt = (lgDeg, dlDeg) => {
+      const lc = Math.atan(k * k * Math.tan(lgDeg * D)), dl = dlDeg * D, cl = Math.cos(lc), sl0 = Math.sin(lc);
+      const u = [0, 1, 2].map(i => cl * (Math.cos(dl) * obs[i] + Math.sin(dl) * ex[i]) + sl0 * pole[i]);
+      if (u[2] >= -0.02) return null; // far side
+      const x = u[0], y = u[1] * kd;
+      if (saturn && Math.abs(np[2]) > 1e-4) {
+        const zr = (np[0] * x + np[1] * y) / -np[2], rg = ringAt(Math.hypot(x, y, zr));
+        if (rg && rg[3] > 0.3 && zr < u[2]) return null;
+      }
+      return [-x * R, -y * R, -u[2]];
+    };
+    const line = pts => {
+      let prev = null;
+      for (const p of pts) {
+        if (p && prev) { m.globalAlpha = 0.22 * Math.min(1, Math.min(p[2], prev[2]) * 4); m.beginPath(); m.moveTo(prev[0], prev[1]); m.lineTo(p[0], p[1]); m.stroke(); }
+        prev = p;
+      }
+    };
+    m.strokeStyle = '#0b0e12'; m.lineWidth = 0.9 * dpr0; // dark ink: the disc is bright, white lines vanished on it
+    const steps = n => Array.from({ length: n + 1 }, (_, i) => i);
+    for (let lat = -75; lat <= 75; lat += 15) line(steps(120).map(i => pt(lat, -180 + i * 3)));
+    const first = Math.ceil((cm0 - 180) / 30) * 30;
+    for (let L = first; L < cm0 + 180; L += 30) line(steps(60).map(i => pt(-90 + i * 3, L - cm0)));
+    m.globalAlpha = 1;
+  }
   orbit(true); m.globalAlpha = 1; m.setLineDash([]);
   m.font = `600 ${Math.round(13.5 * dpr0)}px Geist,system-ui,sans-serif`; m.textBaseline = 'middle'; m.lineJoin = 'round';
   // labels and moons stay readable on a bright disc: a dark halo under every name, a dark rim round every moon
@@ -1063,7 +1092,8 @@ addEventListener('keydown', ev => {
 $('nvbtn').onclick = () => { const on = document.documentElement.classList.toggle('nv'); $('nvbtn').setAttribute('aria-pressed', on); };
 const ori = v => { st.sky = v; store.set('sky', v); $('oAxis').setAttribute('aria-pressed', !v); $('oSky').setAttribute('aria-pressed', v); schedule(); };
 $('oAxis').onclick = () => ori(false); $('oSky').onclick = () => ori(true);
-$('orbits').onclick = () => { st.orbits = !st.orbits; store.set('orbits', st.orbits); $('orbits').setAttribute('aria-pressed', st.orbits); schedule(); };
+$('grid').onclick = () => { st.grid = !st.grid; store.set('grid', st.grid); $('grid').setAttribute('aria-pressed', st.grid); schedule(); };
+$('orbits').onclick = () => { st.orbits = !st.orbits; store.set('orbits', st.orbits); $('orbits').setAttribute('aria-pressed', st.orbits); $('grid').setAttribute('aria-pressed', st.grid); schedule(); };
 $('names').onclick = () => { st.names = !st.names; store.set('names', st.names); $('names').setAttribute('aria-pressed', st.names); schedule(); };
 
 async function start() {
