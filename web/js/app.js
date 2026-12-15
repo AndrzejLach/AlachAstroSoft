@@ -766,18 +766,35 @@ function drawDisc() {
       }
       return [-x * R, -y * R, -u[2]];
     };
-    const line = pts => {
+    const line = (pts, al) => {
       let prev = null;
       for (const p of pts) {
-        if (p && prev) { m.globalAlpha = 0.12 * Math.min(1, Math.min(p[2], prev[2]) * 4); m.beginPath(); m.moveTo(prev[0], prev[1]); m.lineTo(p[0], p[1]); m.stroke(); }
+        if (p && prev) { m.globalAlpha = al * Math.min(1, Math.min(p[2], prev[2]) * 4); m.beginPath(); m.moveTo(prev[0], prev[1]); m.lineTo(p[0], p[1]); m.stroke(); }
         prev = p;
       }
     };
-    m.strokeStyle = '#0b0e12'; m.lineWidth = 0.7 * dpr0; // dark ink: the disc is bright, white lines vanished on it
     const steps = n => Array.from({ length: n + 1 }, (_, i) => i);
-    for (let lat = -75; lat <= 75; lat += 15) line(steps(120).map(i => pt(lat, -180 + i * 3)));
-    const first = Math.ceil((cm0 - 180) / 30) * 30;
-    for (let L = first; L < cm0 + 180; L += 30) line(steps(60).map(i => pt(-90 + i * 3, L - cm0)));
+    const parallel = lat => steps(180).map(i => pt(lat, -180 + i * 2)), meridian = dl => steps(90).map(i => pt(-90 + i * 2, dl));
+    // dark ink: the disc is bright, white lines vanished on it. Latitude every 10 deg, longitude every 15 deg
+    m.strokeStyle = '#0b0e12'; m.lineWidth = 0.7 * dpr0;
+    for (let lat = -80; lat <= 80; lat += 10) line(parallel(lat), lat ? 0.17 : 0.3);
+    const first = Math.ceil((cm0 - 180) / 15) * 15;
+    for (let L = first; L < cm0 + 180; L += 15) line(meridian(L - cm0), 0.17);
+    // the central meridian in the accent
+    m.strokeStyle = ACC; m.lineWidth = 1 * dpr0; line(meridian(0), 0.6);
+    // coordinates: latitudes along the central meridian, longitudes along the equator (Saturn: a parallel clear of the rings)
+    if (R > 70 * dpr0) {
+      m.globalAlpha = 1; m.font = `500 ${Math.round(10 * dpr0)}px Geist,system-ui,sans-serif`; m.textAlign = 'center'; m.textBaseline = 'middle';
+      const tag = (t, p) => {
+        if (!p || p[2] < 0.35) return;
+        m.save(); m.translate(p[0], p[1]); if (st.sky) m.rotate(g.P * D);
+        m.strokeStyle = 'rgba(7,9,11,.7)'; m.lineWidth = 3 * dpr0; m.strokeText(t, 0, 0);
+        m.fillStyle = 'rgba(231,234,236,.85)'; m.fillText(t, 0, 0); m.restore();
+      };
+      for (let lat = -60; lat <= 60; lat += 30) if (lat) tag(`${Math.abs(lat)}°${lat > 0 ? 'N' : 'S'}`, pt(lat, 0));
+      const latL = saturn ? (g.De >= 0 ? 45 : -45) : 0;
+      for (let L = Math.ceil((cm0 - 75) / 30) * 30; L <= cm0 + 75; L += 30) tag(`${((L % 360) + 360) % 360}°`, pt(latL, L - cm0));
+    }
     m.globalAlpha = 1;
   }
   orbit(true); m.globalAlpha = 1; m.setLineDash([]);
