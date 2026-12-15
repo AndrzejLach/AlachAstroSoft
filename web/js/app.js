@@ -775,14 +775,14 @@ function drawDisc() {
     };
     const steps = n => Array.from({ length: n + 1 }, (_, i) => i);
     const parallel = lat => steps(180).map(i => pt(lat, -180 + i * 2)), meridian = dl => steps(90).map(i => pt(-90 + i * 2, dl));
-    // dark ink: the disc is bright, white lines vanished on it. Latitude every 10 deg, longitude every 15 deg;
+    // dark ink: the disc is bright, white lines vanished on it. Latitude every 5 deg, longitude every 10 deg;
     // the labelled lines (every 30 deg) stronger and wider than the ones between, the equator strongest
-    const first = Math.ceil((cm0 - 180) / 15) * 15;
+    const first = Math.ceil((cm0 - 180) / 10) * 10;
     m.strokeStyle = '#0b0e12';
     for (const major of [false, true]) {
       m.lineWidth = (major ? 0.9 : 0.6) * dpr0;
-      for (let lat = -80; lat <= 80; lat += 10) if ((lat % 30 === 0) === major) line(parallel(lat), !lat ? 0.34 : major ? 0.24 : 0.11);
-      for (let L = first; L < cm0 + 180; L += 15) if ((L % 30 === 0) === major && L % 360) line(meridian(L - cm0), major ? 0.24 : 0.11);
+      for (let lat = -85; lat <= 85; lat += 5) if ((lat % 30 === 0) === major) line(parallel(lat), !lat ? 0.34 : major ? 0.24 : 0.1);
+      for (let L = first; L < cm0 + 180; L += 10) if ((L % 30 === 0) === major && L % 360) line(meridian(L - cm0), major ? 0.24 : 0.1);
     }
     // longitude 0 in the accent
     m.strokeStyle = ACC; m.lineWidth = 1.1 * dpr0; line(meridian(-cm0), 0.75);
