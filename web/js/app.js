@@ -995,7 +995,7 @@ const plRow = (key, head, p, extra) => {
   const b = bestOf(p), ab = altaz(plEph, 'planet', b, st.site)[0], mins = p.observableMinutes;
   return `<button class="plrow${mins ? '' : ' none'}" data-k="${key}"><span class="plh">${head}</span>`
     + `<span class="plbar"><i style="width:${Math.min(100, mins / 6).toFixed(1)}%"></i></span>`
-    + `<span class="plv">${mins ? span(mins / 1440) : 'not observable'}</span>`
+    + `<span class="plv">${mins ? span(mins / 1440) : '<span title="Not observable" aria-label="Not observable">—</span>'}</span>`
     + `<span class="plw">${w ? hm(w[0]) + '–' + hm(w[1]) : ''}</span>`
     + `<span class="plb">${mins ? hm(b) + ' · ' + ab.toFixed(0) + '°' : ''}</span>${extra}</button>`;
 };
