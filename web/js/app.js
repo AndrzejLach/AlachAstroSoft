@@ -258,7 +258,7 @@ function header() {
     $('vw').innerHTML = `<strong>${hm(w[0])} – ${hm(w[1])}</strong> ${tzName()}` +
       (plan.observable.length > 1 ? ` · ${plan.observable.length} stretches` : '');
     const ab = altaz(eph, 'planet', b, st.site)[0], am = airmass(ab);
-    $('vb').textContent = `Best ${hm(b)} · ${ab.toFixed(0)}° high` + (am ? ` · airmass ${am.toFixed(2)}` : '');
+    $('vb').innerHTML = `<button class="linkbtn" data-go="${b}" title="Show this moment">Best ${hm(b)}</button> · ${ab.toFixed(0)}° high` + (am ? ` · airmass ${am.toFixed(2)}` : '');
   } else {
     vh.textContent = `${name} is not observable this night`; vh.className = 'no';
     const b = best(), ab = altaz(eph, 'planet', b, st.site)[0];
@@ -447,7 +447,7 @@ function drawSky() {
     o += `<path d="${d}" fill="none" stroke="#7d878e" stroke-width="1.2"/>`;
     for (const w of plan.observable) {
       const ws = S.filter(s => s.jd >= w[0] && s.jd <= w[1]);
-      o += `<path d="${ws.map((s, i) => (i ? 'L' : 'M') + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1)).join('')}" fill="none" stroke="#f3f5f6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+      o += `<path d="${ws.map((s, i) => (i ? 'L' : 'M') + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1)).join('')}" fill="none" stroke="${mix(PLANET_COL[st.planet] || '#f3f5f6', '#f3f5f6', 0.35)}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
     if (plan.maxAlt > 0) o += `<circle cx="${X(plan.maxJd)}" cy="${Y(plan.maxAlt)}" r="3" fill="#e7eaec"/>`;
     const short = n => n.slice(0, 2), clip = t => Math.max(t0, Math.min(t1, t));
@@ -502,6 +502,12 @@ function drawSky() {
     const x = X(j);
     o += `<line x1="${x}" x2="${x}" y1="${bot}" y2="${bot + 4}" stroke="#3a434b"/>`;
     o += `<text x="${x}" y="${bot + 17}" fill="#e7eaec" font-size="12" text-anchor="middle">${pad(h)}:00</text><text x="${x}" y="${bot + 32}" fill="#7c8890" font-size="11" text-anchor="middle">${sys} ${eph.v('cm_' + sys, j).toFixed(0)}°</text>`;
+  }
+  // now, when it falls in this night: a quiet dashed line labelled "now"
+  const jn = jdFromMs(Date.now());
+  if (jn > t0 && jn < t1) {
+    const xn = X(jn);
+    o += `<line x1="${xn}" x2="${xn}" y1="${top}" y2="${bot}" stroke="rgba(231,234,236,.55)" stroke-dasharray="2 3"/><text x="${xn}" y="${bot - 6}" fill="rgba(231,234,236,.75)" font-size="10.5" text-anchor="middle" paint-order="stroke" stroke="#121518" stroke-width="3">now</text>`;
   }
   const j = st.cur, cx = X(j), ca = altaz(eph, 'planet', j, st.site)[0];
   o += `<line x1="${cx}" x2="${cx}" y1="${top}" y2="${bot}" stroke="${ACC}" stroke-width="1.5"/>`;
@@ -672,8 +678,14 @@ function renderStars() {
   for (const [n, X, Y] of labels) c.fillText(n, X, Y);
 }
 
+// While the moment moves quickly (dragging, held keys, pinching) the disc is drawn from a smaller texture pass
+// (~4x fewer pixels), and sharp again 150 ms after the last change: smooth on phones, sharp when you stop.
+let discLast = 0, discSettle = 0;
 function drawDisc() {
   if (!plan) return;
+  const tNow = performance.now(), quick = tNow - discLast < 120;
+  discLast = tNow; clearTimeout(discSettle);
+  if (quick) discSettle = setTimeout(() => { discLast = 0; drawDisc(); }, 150);
   const lay = layout(eph.has('ringB') ? eph.v('ringB', st.cur) : undefined), dpr0 = Math.min(1.5, window.devicePixelRatio || 1);
   $('spin').style.left = lay.cx + 'px'; $('spin').style.top = lay.cy + 'px';
   const NW = Math.round(lay.W * dpr0), NH = Math.round(cv.clientHeight * dpr0);
@@ -682,7 +694,7 @@ function drawDisc() {
   const kd = g.pold / g.eqd, sun = sunDir(g), saturn = st.planet === 'saturn';
   const ext = saturn ? 2.3 : 1;
   let R = lay.R * dpr0, scale = 1;
-  const maxPx = 900;
+  const maxPx = quick ? 440 : 900;
   if (R * ext > maxPx / 2) { scale = (R * ext) / (maxPx / 2); }
   const Rr = R / scale, B = Math.ceil(Rr * ext) + 2, N = 2 * B;
   off.width = off.height = N;
@@ -969,7 +981,7 @@ $('planets').addEventListener('click', async ev => {
 
 function urlState() {
   const u = new URL(location.href);
-  u.searchParams.set('p', st.planet); u.searchParams.set('n', iso(st.ymd));
+  u.searchParams.set('p', st.planet); u.searchParams.set('n', iso(st.ymd)); u.searchParams.delete('t');
   history.replaceState(null, '', u);
 }
 
@@ -1046,7 +1058,23 @@ document.addEventListener('click', () => { if (!$('cal').hidden) calOpen(false);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('cal').hidden) { calOpen(false); $('nightlbl').focus(); } });
 $('prev').onclick = () => { st.ymd = addDays(st.ymd, -1); urlState(); full(); };
 $('next').onclick = () => { st.ymd = addDays(st.ymd, 1); urlState(); full(); };
-$('tonight').onclick = () => { st.ymd = nightOf(jdFromMs(Date.now()), st.site); urlState(); full(); };
+// Tonight: this night, at the present moment when it falls in it
+$('tonight').onclick = async () => {
+  st.ymd = nightOf(jdFromMs(Date.now()), st.site); urlState(); await full();
+  const jn = jdFromMs(Date.now()); if (plan && jn > plan.start && jn < plan.end) goTo(jn);
+};
+function goTo(j) { st.cur = j; evlist(); schedule(); }
+// a link that opens this planet, night and moment (UT in the link, shown in the reader's own settings)
+$('share').onclick = async () => {
+  const u = new URL(location.href), d = new Date(msFromJd(st.cur) + 30e3);
+  u.searchParams.set('t', d.toISOString().slice(0, 16) + 'Z');
+  const url = u.toString();
+  try {
+    if (navigator.share && MQ.matches) await navigator.share({ title: `${NAMES[st.planet]} at ${hm(st.cur)}`, url });
+    else { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copied'; setTimeout(() => { $('share').textContent = 'Copy link'; }, 1600); }
+  } catch { /* share sheet closed */ }
+};
+$('vb').addEventListener('click', ev => { const b = ev.target.closest('[data-go]'); if (b) goTo(+b.dataset.go); });
 // the site and limit as one quiet line; "Edit" opens the inputs
 function siteText() {
   const la = st.site.lat, lo = st.site.lon;
@@ -1237,7 +1265,11 @@ async function start() {
   $('span').textContent = `Data ${Math.min(...ys)}–${Math.max(...ys)}`;
   cal.min = [Math.min(...ys), 1, 1]; cal.max = [Math.max(...ys), 12, 30];
   $('built').textContent = `built ${manifest.built.slice(0, 10)}`;
-  await full(); moonTabs(); urlState(); setZoom(st.zoom);
+  await full(); moonTabs(); setZoom(st.zoom);
+  // a shared moment (?t=2026-12-17T03:55Z, UT): shown when it falls in the night
+  const tq = Date.parse((params.get('t') || '').replace(/Z?$/, 'Z'));
+  if (isFinite(tq)) { const jt = jdFromMs(tq); if (jt >= plan.start && jt <= plan.end) goTo(jt); }
+  urlState();
   requestAnimationFrame(() => setTimeout(loadStars, 0));
   autoLocate();
   const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement); ro.observe(document.querySelector('.stage>.sky'));

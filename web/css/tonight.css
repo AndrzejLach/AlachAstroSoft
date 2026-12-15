@@ -536,3 +536,5 @@ canvas.discghost{position:absolute;inset:0;width:100%;height:100%;z-index:0;poin
 .zonel{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
 .zonel select{max-width:190px;min-height:32px;font:inherit;font-size:13px;color:var(--ink);background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:6px;padding:0 6px}
 .zonehint{flex-basis:100%;color:var(--warn)!important;margin:0}
+#vb .linkbtn{font-size:inherit!important;color:var(--ink)!important;text-decoration-color:rgba(231,234,236,.35)}
+.mshare{display:inline-block;margin:2px 0 10px}
