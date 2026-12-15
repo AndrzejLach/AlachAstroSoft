@@ -1183,8 +1183,6 @@ $('vb').addEventListener('click', ev => { const b = ev.target.closest('[data-go]
 function siteText() {
   const la = st.site.lat, lo = st.site.lon;
   $('sitetxt').textContent = `${Math.abs(la).toFixed(1)}° ${la < 0 ? 'S' : 'N'}  ${Math.abs(lo).toFixed(1)}° ${lo < 0 ? 'W' : 'E'} · ${zoneShort(st.zone)} · limit ${limits().alt}°`;
-  // seeing forecast for the site (meteoblue's astronomy seeing page; the link carries only the rounded site)
-  $('seeing').href = `https://www.meteoblue.com/en/weather/outdoorsports/seeing/${Math.abs(la).toFixed(1)}${la < 0 ? 'S' : 'N'}${Math.abs(lo).toFixed(1)}${lo < 0 ? 'W' : 'E'}`;
 }
 $('siteedit').onclick = () => {
   const on = $('vbox').classList.toggle('editsite');
