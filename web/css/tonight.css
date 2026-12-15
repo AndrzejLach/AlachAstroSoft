@@ -514,3 +514,12 @@ canvas.discghost{position:absolute;inset:0;width:100%;height:100%;z-index:0;poin
 /* the tile of the moment shown: accent outline (not the focus ring, which only keyboard use shows) */
 .evx button.cur{box-shadow:inset 0 0 0 1.5px var(--acc)}
 .evx button:focus:not(:focus-visible){outline:none}
+/* phone tabs: all five fit the width, nothing scrolls sideways; a tap leaves no focus box (keyboard still shows it) */
+@media (max-width:1023px){
+  .mtabs{overflow:visible;gap:0;justify-content:space-between}
+  .mtabs button:not(.mclose){flex:0 1 auto;min-width:0;padding-left:0;padding-right:0;white-space:nowrap}
+  /* the close button centred on the tab words (they carry 7 px of underline room below) and at the sheet's edge */
+  .mtabs .mclose{width:30px;min-height:30px;margin:0 -4px 7px 6px}
+  .mtabs button:focus:not(:focus-visible){outline:none;box-shadow:none}
+}
+@media (max-width:360px){.mtabs button:not(.mclose){font-size:13px}}
