@@ -514,6 +514,7 @@ function moonTabs() {
 
 // --- the planet -----------------------------------------------------------------------------------------
 const cv = $('disc'), off = document.createElement('canvas');
+const EAST_POSITIVE = new Set(['venus', 'uranus']);
 const RINGS = [[1.239, 1.526, .22, .30], [1.526, 1.95, .95, .95], [1.95, 2.025, .10, .15], [2.025, 2.214, .70, .75], [2.214, 2.218, .15, .2], [2.218, 2.27, .66, .7]];
 const ringAt = r => { for (const g of RINGS) if (r >= g[0] && r < g[1]) return g; return null; };
 
@@ -666,6 +667,9 @@ function drawDisc() {
       cmTex = g.cm.II - shift - tex.meta.to_ii_offset;
     }
   }
+  // retrograde rotators (Venus, Uranus) have east-positive planetographic longitudes (core: bodies.east_positive):
+  // their longitudes grow to the right on the disc, so the surface turns right to left
+  const lsg = EAST_POSITIVE.has(st.planet) ? -1 : 1;
   const base = PLAIN[st.planet], moons = moonsAt(eph, j, g);
   const shadowMoons = moons.filter(m => m.shadow);
   const B_ring = g.ringB !== undefined ? g.ringB * D : de, np = [0, Math.cos(B_ring), -Math.sin(B_ring)];
@@ -685,7 +689,7 @@ function drawDisc() {
       const dl = Math.atan2(u[0], u[0] * obs[0] + u[1] * obs[1] + u[2] * obs[2]) / D;
       let c = base;
       if (tex) {
-        const lon = (((cmTex + dl) % 360) + 360) % 360;
+        const lon = (((cmTex + lsg * dl) % 360) + 360) % 360;
         const col = Math.min(tex.w - 1, Math.floor((tex.meta.lon_increasing === 'left' ? 360 - lon : lon) / 360 * tex.w) % tex.w);
         const row = Math.min(tex.h - 1, Math.max(0, Math.floor((90 - lg) / 180 * tex.h)));
         const o = (row * tex.w + col) * 4;
@@ -782,10 +786,10 @@ function drawDisc() {
     for (const major of [false, true]) {
       m.lineWidth = (major ? 0.9 : 0.6) * dpr0;
       for (let lat = -85; lat <= 85; lat += 5) if ((lat % 30 === 0) === major) line(parallel(lat), !lat ? 0.34 : major ? 0.24 : 0.1);
-      for (let L = first; L < cm0 + 180; L += 10) if ((L % 30 === 0) === major && L % 360) line(meridian(L - cm0), major ? 0.24 : 0.1);
+      for (let L = first; L < cm0 + 180; L += 10) if ((L % 30 === 0) === major && L % 360) line(meridian(lsg * (L - cm0)), major ? 0.24 : 0.1);
     }
     // longitude 0 in the accent
-    m.strokeStyle = ACC; m.lineWidth = 1.1 * dpr0; line(meridian(-cm0), 0.75);
+    m.strokeStyle = ACC; m.lineWidth = 1.1 * dpr0; line(meridian(-lsg * cm0), 0.75);
     // coordinates: latitudes along the central meridian, longitudes along the equator (Saturn: a parallel clear of the rings)
     if (R > 70 * dpr0) {
       m.globalAlpha = 1; m.font = `500 ${Math.round(10 * dpr0)}px Geist,system-ui,sans-serif`; m.textAlign = 'center'; m.textBaseline = 'middle';
@@ -797,7 +801,7 @@ function drawDisc() {
       };
       for (let lat = -60; lat <= 60; lat += 30) if (lat) tag(`${Math.abs(lat)}°${lat > 0 ? 'N' : 'S'}`, pt(lat, 0));
       const latL = saturn ? (g.De >= 0 ? 45 : -45) : 0;
-      for (let L = Math.ceil((cm0 - 75) / 30) * 30; L <= cm0 + 75; L += 30) tag(`${((L % 360) + 360) % 360}°`, pt(latL, L - cm0));
+      for (let L = Math.ceil((cm0 - 75) / 30) * 30; L <= cm0 + 75; L += 30) tag(`${((L % 360) + 360) % 360}°`, pt(latL, lsg * (L - cm0)));
     }
     m.globalAlpha = 1;
   }
