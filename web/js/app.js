@@ -479,8 +479,8 @@ function drawSky() {
       if (e.kind === 'grs') {
         const q = 90 / (Math.abs(eph.v('cm_II', e.a + 0.01) - eph.v('cm_II', e.a)) / 0.01 || 870.27);
         const va = X(clip(e.a - q)), vb = X(clip(e.a + q)), ga = X(clip(e.a - 1 / 24)), gb = X(clip(e.a + 1 / 24));
-        o += `<rect x="${va}" y="${y + 1.5}" width="${Math.max(0, vb - va)}" height="4" rx="2" fill="${c}" opacity=".18"><title>GRS on the visible side ${hm(e.a - q)}–${hm(e.a + q)}</title></rect>`
-          + `<rect x="${ga}" y="${y + 1}" width="${Math.max(0, gb - ga)}" height="5" rx="2.5" fill="${c}" opacity=".32"><title>GRS well placed ${hm(e.a - 1 / 24)}–${hm(e.a + 1 / 24)} (within ~35° of the central meridian)</title></rect>`
+        o += `<rect x="${va}" y="${y}" width="${Math.max(0, vb - va)}" height="7" rx="3.5" fill="${c}" opacity=".18"><title>GRS on the visible side ${hm(e.a - q)}–${hm(e.a + q)}</title></rect>`
+          + `<rect x="${ga}" y="${y}" width="${Math.max(0, gb - ga)}" height="7" rx="3.5" fill="${c}" opacity=".32"><title>GRS well placed ${hm(e.a - 1 / 24)}–${hm(e.a + 1 / 24)} (within ~35° of the central meridian)</title></rect>`
           + `<circle cx="${xa}" cy="${y + 3.5}" r="3.5" fill="${c}">${tt}</circle>`;
       }
       else if (e.kind.startsWith('mutual')) o += `<path d="M${X(clip((e.a + e.b) / 2))} ${y - 1}l4 4.5-4 4.5-4-4.5z" fill="${c}">${tt}</path>`;
