@@ -4,6 +4,7 @@ Also writes the golden values the browser code is tested against (``derot web go
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import warnings
@@ -234,6 +235,39 @@ def observing_defaults() -> dict[str, Any]:
     }
 
 
+# Code files whose URLs carry ?v=<hash of the code>, so a new build reaches every browser at once
+# (the server caches .js/.css for a week); the service worker's cache is renamed with it, dropping
+# the old copies.
+VERSIONED = ("css/tonight.css", "js/app.js", "js/ephem.js", "js/constellations.js", "js/stars.js")
+
+
+def stamp_versions(out: Path) -> str:
+    """Add ``?v=<hash>`` to the code URLs in the copied page, its import and the service worker."""
+    h = hashlib.sha256()
+    for rel in (*VERSIONED, "index.html", "sw.js"):
+        f = out / rel
+        if f.exists():
+            h.update(f.read_bytes())
+    v = h.hexdigest()[:10]
+    page = out / "index.html"
+    text = page.read_text()
+    for rel in ("css/tonight.css", "js/app.js", "js/constellations.js"):
+        text = text.replace(f'"{rel}"', f'"{rel}?v={v}"')
+    page.write_text(text)
+    app = out / "js" / "app.js"
+    text = app.read_text()
+    text = text.replace("from './ephem.js'", f"from './ephem.js?v={v}'")
+    text = text.replace("'js/stars.js'", f"'js/stars.js?v={v}'")
+    app.write_text(text)
+    sw = out / "sw.js"
+    if sw.exists():
+        text = sw.read_text().replace("'alachplanets-v1'", f"'alachplanets-{v}'")
+        for rel in VERSIONED:
+            text = text.replace(f"'{rel}'", f"'{rel}?v={v}'")
+        sw.write_text(text)
+    return v
+
+
 def build_site(
     out: Path,
     planets: list[Planet],
@@ -252,6 +286,7 @@ def build_site(
         dest = out / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(f, dest)
+    stamp_versions(out)
     # fonts: web/fonts holds Geist as WOFF2 (from src/derot/resources/fonts, fonttools) + OFL.txt
     data = out / "data"
     if packs:
