@@ -482,3 +482,5 @@ canvas.discghost{position:absolute;inset:0;width:100%;height:100%;z-index:0;poin
 .grs{gap:10px;align-items:baseline}
 #grsrow:not(.editing) .grsform{display:none}
 .grsform{display:flex;gap:6px;align-items:center;flex-basis:100%}
+/* pinch over the planet zooms the disc, not the page */
+.stage>.space,#disc{touch-action:pan-y}

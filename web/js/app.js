@@ -1111,6 +1111,28 @@ document.addEventListener('wheel', ev => {
   const d = ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? innerHeight : 1);
   setZoom(st.zoom * Math.exp(-d * (ev.ctrlKey ? 0.01 : 0.0015)));
 }, { passive: false });
+// two-finger pinch over the disc's stage zooms (phones, tablets). Touches land on the stage's empty space, not on the
+// canvas, so this listens on the document with the wheel's filter; that space allows only vertical panning (CSS), so
+// the browser does not zoom the page itself
+{
+  const pts = new Map(); let pinch = null;
+  const gap = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const onStage = t => t.closest('.stage') && !t.closest('.glass, .sky, .top, .cal, dialog, .foot, .mtabs');
+  document.addEventListener('pointerdown', ev => {
+    if (ev.pointerType !== 'touch' || !onStage(ev.target)) return;
+    pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pts.size === 2) pinch = { d: gap(), z: st.zoom };
+  });
+  document.addEventListener('pointermove', ev => {
+    if (!pts.has(ev.pointerId)) return;
+    pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pinch && pts.size === 2 && pinch.d > 10) setZoom(pinch.z * gap() / pinch.d);
+  });
+  const up = ev => { pts.delete(ev.pointerId); if (pts.size < 2) pinch = null; };
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, up);
+  // Safari (iOS) sends its own gesture events too: keep them from zooming the page over the stage
+  for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, ev => { if (onStage(ev.target)) ev.preventDefault(); }, { passive: false });
+}
 addEventListener('keydown', ev => {
   if (ev.target.closest('input')) return;
   if (ev.key === '+' || ev.key === '=') setZoom(st.zoom * 1.2);
