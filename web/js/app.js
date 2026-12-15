@@ -769,11 +769,11 @@ function drawDisc() {
     const line = pts => {
       let prev = null;
       for (const p of pts) {
-        if (p && prev) { m.globalAlpha = 0.22 * Math.min(1, Math.min(p[2], prev[2]) * 4); m.beginPath(); m.moveTo(prev[0], prev[1]); m.lineTo(p[0], p[1]); m.stroke(); }
+        if (p && prev) { m.globalAlpha = 0.12 * Math.min(1, Math.min(p[2], prev[2]) * 4); m.beginPath(); m.moveTo(prev[0], prev[1]); m.lineTo(p[0], p[1]); m.stroke(); }
         prev = p;
       }
     };
-    m.strokeStyle = '#0b0e12'; m.lineWidth = 0.9 * dpr0; // dark ink: the disc is bright, white lines vanished on it
+    m.strokeStyle = '#0b0e12'; m.lineWidth = 0.7 * dpr0; // dark ink: the disc is bright, white lines vanished on it
     const steps = n => Array.from({ length: n + 1 }, (_, i) => i);
     for (let lat = -75; lat <= 75; lat += 15) line(steps(120).map(i => pt(lat, -180 + i * 3)));
     const first = Math.ceil((cm0 - 180) / 30) * 30;
