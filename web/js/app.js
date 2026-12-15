@@ -1016,7 +1016,7 @@ async function planFill() {
       const nb = jdFromMs(Date.UTC(ymd[0], ymd[1] - 1, ymd[2], 12)) - site.lon / 360;
       if (!e.covers(nb) || !e.covers(nb + 1)) break;
       plEph = e;
-      const p = nightPlan(e, ymd, site, lim.sun, lim.alt, 15), g = geometry(e, p.maxJd);
+      const p = nightPlan(e, ymd, site, lim.sun, lim.alt), g = geometry(e, p.maxJd);
       const ev = moons ? nightEvents(e, p.start, p.end, site, lim.sun, lim.alt, st.planet === 'jupiter' ? st.grs : null).filter(x => x.observable !== 'none') : [];
       const sh = ev.filter(x => x.kind === 'shadow' || x.kind === 'double-shadow').length;
       const lbl = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -1031,7 +1031,7 @@ async function planFill() {
       if (run !== plRun) return;
       if (!e || !e.covers(nb) || !e.covers(nb + 1)) continue;
       plEph = e;
-      const p = nightPlan(e, st.ymd, site, lim.sun, lim.alt, 10), g = geometry(e, p.maxJd);
+      const p = nightPlan(e, st.ymd, site, lim.sun, lim.alt), g = geometry(e, p.maxJd);
       html += plRow('p:' + pl, `<i class="pdot" style="--pc:${PLANET_COL[pl]}"></i>${NAMES[pl]}`, p, `<span class="ple">${g.eqd.toFixed(1)}″</span>`);
     }
   }

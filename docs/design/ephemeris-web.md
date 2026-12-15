@@ -266,8 +266,23 @@ Name (owner): **AlachPlanets** (page title "AlachPlanets"; was "AlachAstro Plane
   their mean colour is set to the usual look (`TINT`) and Saturn keeps only 25 % of its own band
   hues (`CHROMA_KEEP`); its equatorial zone, clipped at white, gets a soft shoulder (`KNEE`). Site,
   night, planet, tabs, orientation in localStorage; planet and night also in the URL (never the site).
-  One time everywhere (verdict, facts, events, moment, chart axis): local time of the device by
-  default, UT by the UT / Local switch in the top bar (remembered).
+  One time everywhere (verdict, facts, events, moment, chart axis): local time of the site's time zone
+  (IANA zone kept with the site, the device's own until one is picked in the site form; a hint when it is
+  far from the site's longitude; "Use my location" resets it to the device's), UT by the UT / Local switch.
+  Audit round (2026-12-15): now line on the chart, Best jumps to its moment, observable curve tinted by the
+  planet; Copy link (`?t=YYYY-MM-DDTHH:MMZ`, UT; share sheet on phones); Plan ahead dialog (45 coming nights
+  of the planet with events and shadow transits, or every planet on the night; rows open that night/planet);
+  Moon row in the Moment panel (low-precision formulae of the Astronomical Almanac, within 0.3 deg of Skyfield;
+  amber when > 50 % lit, up and < 15 deg away); capture limit = Dawes(116/aperture mm) / (pi D CMrate), aperture in
+  Settings (default 200 mm); events open to Add to calendar (.ics in UT, 30-min reminder); seeing link to
+  meteoblue's seeing page with the rounded site; event times marked +- 1 min; GRS value dated, amber after
+  3 months; Venus caveat under the disc (cloud tops 3.5-5 days). Speed: lighter disc pass (440 px) while the
+  moment moves, sharp 150 ms after; stars.js loaded after the first picture; Geist subset to Latin
+  (84 -> 39 kB); `.htaccess` caches packs/maps/fonts 30 days (manifest, page and sw.js no-cache) and
+  compresses JSON/JS/CSS (.bin packs compress only 3 %: left alone); `sw.js` keeps the page and every night
+  already opened offline (code network-first, data cache-first with a background refresh). Settings in two
+  groups (View, On the disc); the disc canvas carries a spoken description (moons, transits, shadows).
+  Browser tests also cover Saturn/Uranus magnitudes and the Moon (`scripts/web_magnitudes_fixture.py`).
   Star background (owner, as on the AlachAstroSoft page): web/js/stars.js (copy of alach.pl running/stars.js,
   5,000 brightest stars, Yale BSC via d3-celestial, BSD-3), azimuthal equidistant around the planet's RA/Dec at
   the moment, at the planet's true scale (disc radius = its angular radius; owner, 2026-12-15), turned by -P in
