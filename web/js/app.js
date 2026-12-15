@@ -288,6 +288,11 @@ function moment() {
   if (!plan) return;
   const j = st.cur, g = geometry(eph, j), [a, z] = altaz(eph, 'planet', j, st.site), sa = altaz(eph, 'sun', j, st.site)[0], lim = limits();
   $('mh').textContent = 'At ' + hm(j);
+  // the disc in words, for screen readers: where each moon is
+  const ms = eph.moons().length ? moonsAt(eph, j, g).map(m => m.transit ? `${m.name} in front of the planet`
+    : m.occulted ? `${m.name} behind the planet` : `${m.name} ${Math.abs(m.x).toFixed(1)} radii ${m.x > 0 ? 'east' : 'west'}`
+      + (m.eclipsed ? ', in the shadow' : '')).concat(moonsAt(eph, j, g).filter(m => m.shadow).map(m => `${m.name}'s shadow on the planet`)) : [];
+  $('disc').setAttribute('aria-label', `${NAMES[st.planet]} at ${hm(j)} ${tzName()}, ${a.toFixed(0)}° high` + (ms.length ? '. ' + ms.join('; ') + '.' : '.'));
   $('ms').textContent = tzName() + ' · ' + day(j);
   const am = airmass(a), dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   const rows = [

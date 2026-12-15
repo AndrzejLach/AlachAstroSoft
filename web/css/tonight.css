@@ -539,3 +539,6 @@ canvas.discghost{position:absolute;inset:0;width:100%;height:100%;z-index:0;poin
 #vb .linkbtn{font-size:inherit!important;color:var(--ink)!important;text-decoration-color:rgba(231,234,236,.35)}
 .mshare{display:inline-block;margin:2px 0 10px}
 #grstxt.old{color:var(--warn)}
+/* Settings in two groups */
+.setgrp{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:6px 0 2px}
+.legend .mhelp{color:var(--muted);cursor:help;text-decoration:underline dotted rgba(147,160,168,.5);text-underline-offset:3px}
