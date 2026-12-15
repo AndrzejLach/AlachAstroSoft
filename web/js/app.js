@@ -52,7 +52,7 @@ const params = new URLSearchParams(location.search);
 const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
-  ymd: null, cur: null, sky: store.get('sky', true), names: store.get('names', true), orbits: store.get('orbits', true), grid: store.get('grid', true),
+  ymd: null, cur: null, sky: store.get('sky', true), names: store.get('names', true), orbits: store.get('orbits', true), grid: store.get('grid', true), axis: store.get('axis', true),
   showOut: false, grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
 };
 
@@ -801,6 +801,18 @@ function drawDisc() {
     }
     m.globalAlpha = 1;
   }
+  // rotation axis (option): through the poles and out past the limb, N at the north end; the pole facing us pierces
+  // the disc, the far one starts at the limb
+  if (st.axis && R > 12 * dpr0) {
+    const yn = Math.cos(de) * kd * R, out = R * (saturn ? 1.35 : 1.28), limb = kd * R;
+    const north = de >= 0, mm = m.getTransform();
+    m.save(); m.strokeStyle = ACC; m.lineWidth = 1.2 * dpr0; m.lineCap = 'round'; m.globalAlpha = .75;
+    m.beginPath(); m.moveTo(0, -(north ? yn : limb)); m.lineTo(0, -out); m.stroke();
+    m.beginPath(); m.moveTo(0, north ? limb : yn); m.lineTo(0, out); m.stroke();
+    m.globalAlpha = .9; m.fillStyle = ACC; m.font = `600 ${Math.round(11 * dpr0)}px Geist,system-ui,sans-serif`; m.textAlign = 'center'; m.textBaseline = 'middle';
+    m.translate(0, -out - 9 * dpr0); if (st.sky) m.rotate(g.P * D); m.fillText('N', 0, 0);
+    m.restore(); m.setTransform(mm);
+  }
   orbit(true); m.globalAlpha = 1; m.setLineDash([]);
   m.font = `600 ${Math.round(13.5 * dpr0)}px Geist,system-ui,sans-serif`; m.textBaseline = 'middle'; m.lineJoin = 'round';
   // labels and moons stay readable on a bright disc: a dark halo under every name, a dark rim round every moon
@@ -1142,7 +1154,8 @@ addEventListener('keydown', ev => {
 $('nvbtn').onclick = () => { const on = document.documentElement.classList.toggle('nv'); $('nvbtn').setAttribute('aria-pressed', on); };
 const ori = v => { st.sky = v; store.set('sky', v); $('oAxis').setAttribute('aria-pressed', !v); $('oSky').setAttribute('aria-pressed', v); schedule(); };
 $('oAxis').onclick = () => ori(false); $('oSky').onclick = () => ori(true);
-$('grid').onclick = () => { st.grid = !st.grid; store.set('grid', st.grid); $('grid').setAttribute('aria-pressed', st.grid); schedule(); };
+$('axis').onclick = () => { st.axis = !st.axis; store.set('axis', st.axis); $('axis').setAttribute('aria-pressed', st.axis); schedule(); };
+$('grid').onclick = () => { st.grid = !st.grid; store.set('grid', st.grid); $('grid').setAttribute('aria-pressed', st.grid); $('axis').setAttribute('aria-pressed', st.axis); schedule(); };
 $('orbits').onclick = () => { st.orbits = !st.orbits; store.set('orbits', st.orbits); $('orbits').setAttribute('aria-pressed', st.orbits); $('grid').setAttribute('aria-pressed', st.grid); schedule(); };
 $('names').onclick = () => { st.names = !st.names; store.set('names', st.names); $('names').setAttribute('aria-pressed', st.names); schedule(); };
 
