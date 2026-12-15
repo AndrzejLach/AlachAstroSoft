@@ -38,7 +38,8 @@ const MARS_FEATURES = [
 ];
 // the page's accent, from the CSS (--acc), so the chart follows a colour change
 const ACC = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#8ED6FF';
-const ZOOM = [0.05, 1.8]; // the disc's zoom range (1 = default size); 5 % fits Callisto's orbit between the panels
+const ZOOM = [1e-7, 1.8]; // the disc's zoom range (1 = default size); the real floor is zoomMin(): ~90 deg of sky across the window
+const FIELD_MAX = 90; // deg across the window at the furthest zoom-out
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem('pt.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -514,24 +515,32 @@ for (const [name, rh, dd] of STAR_NAMES) {
   }
   if (best) best.name = name;
 }
-// The field is drawn at the planet's place in the sky; when the moment changes it glides there (no mouse parallax).
+// The field is drawn at the planet's place in the sky and at the planet's own scale (the disc's radius = its angular
+// radius), so it follows the zoom and the planet's motion among the stars shows; when the moment changes it glides
+// there (no mouse parallax).
 let starKey = '', starLay = null, starView = null, starGoal = null, starRaf = 0;
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
 addEventListener('scroll', () => renderStars(), { passive: true });
 function drawStars(lay, g, j) {
   if (!starCv || !starCat.length) return;
-  starLay = lay;
+  starLay = { cx: lay.cx, cy: lay.cy, f: lay.R / (g.eqd / 2 / 206264.8) }; // px per radian
   starGoal = { ra: eph.v('ra', j) * D, de: eph.v('dec', j) * D, rot: st.sky ? 0 : -g.P * D };
-  const v = starView, far = !v || Math.hypot(wrapPi(starGoal.ra - v.ra) * Math.cos(starGoal.de), starGoal.de - v.de) > 30 * D;
-  if (RM || far) { starView = { ...starGoal }; renderStars(); return; }
+  // glide over up to two screens; a longer way (another night, another planet) fades the new field in instead
+  const v = starView, far = !v || Math.hypot(wrapPi(starGoal.ra - v.ra) * Math.cos(starGoal.de), starGoal.de - v.de) * starLay.f > 2 * innerWidth;
+  if (RM || far) {
+    if (starRaf) { cancelAnimationFrame(starRaf); starRaf = 0; }
+    if (v && !RM) { starCv.classList.remove('fadein'); void starCv.offsetWidth; starCv.classList.add('fadein'); }
+    starView = { ...starGoal }; renderStars(); return;
+  }
   if (!starRaf) starRaf = requestAnimationFrame(starStep);
 }
 function starStep() {
   starRaf = 0;
   const v = starView, t = starGoal, k = 0.14;
   const dra = wrapPi(t.ra - v.ra), dde = t.de - v.de, drot = wrapPi(t.rot - v.rot);
-  if (Math.abs(dra) < 2e-5 && Math.abs(dde) < 2e-5 && Math.abs(drot) < 2e-5) { starView = { ...t }; renderStars(); return; }
+  const px = starLay ? starLay.f : 1e4; // settle when the step left is under a third of a pixel
+  if (Math.hypot(dra * Math.cos(t.de), dde) * px < 0.3 && Math.abs(drot) * Math.min(innerWidth, 2000) < 0.3) { starView = { ...t }; renderStars(); return; }
   v.ra += dra * k; v.de += dde * k; v.rot += drot * k;
   renderStars();
   starRaf = requestAnimationFrame(starStep);
@@ -541,18 +550,18 @@ function renderStars() {
   const lay = starLay, stg = cv.getBoundingClientRect(), W = innerWidth, H = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
   const { ra: ra0, de: de0, rot } = starView;
   const cx = stg.left + lay.cx, cy = stg.top + lay.cy;
-  const key = [W, H, dpr, ra0.toFixed(5), de0.toFixed(5), rot.toFixed(4), Math.round(cx), Math.round(cy)].join();
+  const f = lay.f, key = [W, H, dpr, (ra0 * f).toFixed(1), (de0 * f).toFixed(1), rot.toFixed(4), Math.round(cx), Math.round(cy), f.toFixed(1)].join();
   if (key === starKey) return;
   starKey = key;
   if (starCv.width !== Math.round(W * dpr) || starCv.height !== Math.round(H * dpr)) { starCv.width = Math.round(W * dpr); starCv.height = Math.round(H * dpr); }
   const c = starCv.getContext('2d');
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
-  const f = Math.max(W, H * 1.1) / (100 * D), cr = Math.cos(rot), sr = Math.sin(rot);
+  const cr = Math.cos(rot), sr = Math.sin(rot), maxC = Math.hypot(W, H) / f + 0.01; // nothing beyond the screen's corners
   const sd0 = Math.sin(de0), cd0 = Math.cos(de0), labels = [];
   for (const s of starCat) {
     const cosc = sd0 * Math.sin(s.de) + cd0 * Math.cos(s.de) * Math.cos(s.ra - ra0);
     const cc = Math.acos(Math.max(-1, Math.min(1, cosc)));
-    if (cc > 120 * D) continue;
+    if (cc > maxC) continue;
     const k = cc < 1e-6 ? 1 : cc / Math.sin(cc);           // azimuthal equidistant around the planet
     const x = -k * Math.cos(s.de) * Math.sin(s.ra - ra0);  // east left
     const y = -k * (cd0 * Math.sin(s.de) - sd0 * Math.cos(s.de) * Math.cos(s.ra - ra0)); // north up
@@ -682,6 +691,15 @@ function drawDisc() {
   m.font = `600 ${Math.round(13.5 * dpr0)}px Geist,system-ui,sans-serif`; m.textBaseline = 'middle'; m.lineJoin = 'round';
   // labels and moons stay readable on a bright disc: a dark halo under every name, a dark rim round every moon
   const halo = (t, x, y) => { m.strokeStyle = 'rgba(7,9,11,.85)'; m.lineWidth = 4 * dpr0; m.strokeText(t, x, y); m.fillText(t, x, y); };
+  // zoomed far out (true scale among the stars): the planet is a dot with its name; moons too close to it are left out
+  const dotR = 3 * dpr0, tiny = R < dotR;
+  if (tiny) {
+    m.beginPath(); m.arc(0, 0, dotR, 0, 7); m.fillStyle = PLANET_COL[st.planet] || '#e7eaec'; m.fill();
+    m.save(); if (st.sky) m.rotate(g.P * D);
+    m.fillStyle = 'rgba(231,234,236,.9)'; m.textAlign = 'left';
+    halo(NAMES[st.planet], dotR + 7 * dpr0, 0);
+    m.restore();
+  }
   const sd = sunDir(g), sl = Math.hypot(sd[0], sd[1]) || 1;
   // a moon name that would sit on the page's text (night summary, events) is drawn faint
   const cvR = cv.getBoundingClientRect(), csx = cv.width / (cvR.width || 1);
@@ -700,6 +718,8 @@ function drawDisc() {
     if (mo.occulted) return;
     const x = -mo.x * R, y = -mo.y * R;
     if (Math.abs(x) > NW || Math.abs(y) > NH) return;
+    const near = Math.hypot(x, y);
+    if (R < 6 * dpr0 && near < 9 * dpr0) return; // sits on the planet's dot at this scale
     const mr = Math.max(3.5 * dpr0, mo.r * R);
     // a lit sphere: highlight toward the Sun (as projected on the sky), darker towards the limb
     const hx = x + lx * mr * 0.4, hy = y + ly * mr * 0.4;
@@ -710,7 +730,7 @@ function drawDisc() {
       gr.addColorStop(0, rgb(c, 1.15)); gr.addColorStop(0.55, rgb(c, 0.95)); gr.addColorStop(1, rgb(c, 0.45));
     }
     m.beginPath(); m.arc(x, y, mr, 0, 7); m.fillStyle = gr; m.fill();
-    if (st.names) {
+    if (st.names && (R >= 6 * dpr0 || near > 60 * dpr0)) { // no names crowding round a dot
       m.save(); m.translate(x, y); if (st.sky) m.rotate(g.P * D);
       m.fillStyle = moonColour(mo.name, i); m.textAlign = 'center';
       const txt = mo.name + (mo.eclipsed ? ' (eclipsed)' : '');
@@ -773,7 +793,7 @@ $('planets').addEventListener('click', async ev => {
   if (!b || b.dataset.p === st.planet) return;
   st.planet = b.dataset.p; store.set('planet', st.planet);
   planets(); credits(); urlState();
-  await full(true); moonTabs();
+  await full(true); moonTabs(); setZoom(st.zoom);
 });
 
 function urlState() {
@@ -918,15 +938,32 @@ function setTz(tz) {
 }
 $('tzUT').onclick = () => setTz('ut'); $('tzLocal').onclick = () => setTz('local');
 
+// The furthest zoom-out shows FIELD_MAX deg of sky across the window, at the planet's true scale (the stars use it
+// too), so the planet becomes a dot among the stars; it depends on the planet's size tonight and the window.
+function zoomMin() {
+  if (!eph || st.cur === undefined) return 0.05;
+  const g = geometry(eph, st.cur), R1 = layout(eph.has('ringB') ? eph.v('ringB', st.cur) : undefined).R / st.zoom;
+  return (innerWidth * (g.eqd / 2 / 206264.8)) / (R1 * FIELD_MAX * D);
+}
+// the window's width in sky degrees (or arcminutes) at this zoom
+function fieldText() {
+  if (!eph || st.cur === undefined) return '';
+  const g = geometry(eph, st.cur), R = layout(eph.has('ringB') ? eph.v('ringB', st.cur) : undefined).R;
+  const deg = innerWidth / R * (g.eqd / 2) / 3600;
+  return deg >= 1 ? `${deg < 10 ? deg.toFixed(1) : Math.round(deg)}° across` : `${Math.max(1, Math.round(deg * 60))}′ across`;
+}
+const pct = z => { const p = z * 100; return (p >= 10 ? Math.round(p) : p >= 1 ? p.toFixed(1) : +p.toPrecision(2)) + ' %'; };
 function setZoom(z) {
-  st.zoom = Math.round(Math.min(ZOOM[1], Math.max(ZOOM[0], z)) * 1e5) / 1e5; // fine enough for small trackpad steps store.set('zoom', st.zoom);
-  $('zout').disabled = st.zoom <= ZOOM[0]; $('zin').disabled = st.zoom >= ZOOM[1];
-  $('zpct').textContent = Math.round(st.zoom * 100) + ' %';
-  $('zin').title = `Zoom in (${Math.round(st.zoom * 100)} %)`; $('zout').title = `Zoom out (${Math.round(st.zoom * 100)} %)`;
+  const lo = zoomMin();
+  st.zoom = Math.min(ZOOM[1], Math.max(lo, z));
+  $('zout').disabled = st.zoom <= lo * 1.0001; $('zin').disabled = st.zoom >= ZOOM[1];
+  const f = fieldText();
+  $('zpct').textContent = pct(st.zoom) + (f ? ' · ' + f : '');
+  $('zin').title = `Zoom in (${pct(st.zoom)})`; $('zout').title = `Zoom out (${pct(st.zoom)})`;
   schedule();
 }
 // finer steps near the default size, bigger ones when zoomed far out
-const zstep = z => (z < 0.5 ? 1.5 : 1.2);
+const zstep = z => (z < 0.02 ? 2 : z < 0.5 ? 1.5 : 1.2);
 $('zin').onclick = () => setZoom(st.zoom * zstep(st.zoom)); $('zout').onclick = () => setZoom(st.zoom / zstep(st.zoom / 1.2));
 $('zout').ondblclick = $('zin').ondblclick = ev => { ev.preventDefault(); };
 // wheel / trackpad pinch over the disc zooms; a plain wheel only while the page itself does not scroll (desktop fit)
@@ -965,7 +1002,7 @@ async function start() {
   $('span').textContent = `Data ${Math.min(...ys)}–${Math.max(...ys)}`;
   cal.min = [Math.min(...ys), 1, 1]; cal.max = [Math.max(...ys), 12, 30];
   $('built').textContent = `built ${manifest.built.slice(0, 10)}`;
-  await full(); moonTabs(); urlState();
+  await full(); moonTabs(); urlState(); setZoom(st.zoom);
   autoLocate();
   const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement);
 }

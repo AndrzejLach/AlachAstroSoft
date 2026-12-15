@@ -424,3 +424,5 @@ div.brand b{color:var(--acc);font-weight:700}
   .stage>.space{flex:1 0 auto;height:auto;min-height:min(84vw,58vh);padding-bottom:6px}
   .stage>.credit{padding-bottom:6px}
 }
+#stars.fadein{animation:starsIn .6s ease-out}
+@keyframes starsIn{from{opacity:0}to{opacity:1}}
