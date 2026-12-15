@@ -54,7 +54,7 @@ const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
   site: store.get('site', { lat: 52.0, lon: 20.0 }),
   ymd: null, cur: null, sky: store.get('sky', true), names: store.get('names', true), orbits: store.get('orbits', true), grid: store.get('grid', true), axis: store.get('axis', true),
-  showOut: false, openEv: null, grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', aperture: +store.get('aperture', 200) || 200, zone: store.get('zone', null) || DEV_ZONE, zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
+  showOut: false, openEv: null, grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zone: store.get('zone', null) || DEV_ZONE, zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
 };
 
 // --- formatting ---------------------------------------------------------------------------------------
@@ -310,13 +310,6 @@ function moment() {
   // the Moon: a bright one near the planet brightens the sky around it
   const mo = moonInfo(eph, j, st.site);
   rows.push(['Moon', `${(mo.lit * 100).toFixed(0)} % · ${mo.alt > 0 ? mo.alt.toFixed(0) + '° high' : 'down'} · ${mo.away.toFixed(0)}° away`, mo.alt > 0 && mo.lit > 0.5 && mo.away < 15]);
-  // how long one capture may run before the planet's turning blurs detail at your aperture's resolution:
-  // a feature at the disc centre moves pi * D / P arcsec per unit time; limit = resolution / that speed
-  const sysR = cmSys(), rate = Math.abs(eph.v('cm_' + sysR, j + 0.01) - eph.v('cm_' + sysR, j)) % 360 / 0.01; // deg per day
-  if (rate > 0.5) {
-    const res = 116 / st.aperture, secs = res / (Math.PI * g.eqd * rate / 360 / 86400);
-    rows.push(['Capture limit', `<span title="Longest capture before the planet's rotation smears detail of ${res.toFixed(2)}″ (Dawes limit of ${st.aperture} mm) at the disc centre; derotation lets you stack longer">${secs >= 3600 ? '> 1 h' : secs >= 60 ? Math.floor(secs / 60) + ' min ' + pad(Math.round(secs % 60)) + ' s' : Math.round(secs) + ' s'} · ${st.aperture} mm</span>`]);
-  }
   $('mkv').innerHTML = rows.map(([k, v, w]) => `<dt>${k}</dt><dd class="${w ? 'warn' : ''}">${v}</dd>`).join('');
   const nx = events.filter(e => e.a > j).slice(0, 2);
   $('mnext').innerHTML = nx.length ? nx.map(e => `<dt>${esc(label(e))}</dt><dd>in ${span(e.a - j)}</dd>`).join('') : '<dt>Nothing more tonight</dt><dd></dd>';
@@ -1112,11 +1105,6 @@ function ics(e) {
   a.download = `${st.planet}-${e.kind}-${f(e.a).slice(0, 13)}.ics`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-$('aperture').addEventListener('change', () => {
-  const v = Math.round(parseFloat($('aperture').value.replace(',', '.')));
-  st.aperture = isFinite(v) && v >= 30 && v <= 2000 ? v : 200; store.set('aperture', st.aperture);
-  $('aperture').value = st.aperture; schedule();
-});
 let drag = false;
 const setFrom = ev => { const r = skyEl.getBoundingClientRect(); st.cur = Math.min(plan.end, Math.max(plan.start, skyEl._inv(ev.clientX - r.left))); schedule(); };
 skyEl.addEventListener('pointerdown', ev => { if (!plan) return; drag = true; skyEl.setPointerCapture(ev.pointerId); setFrom(ev); });
@@ -1372,7 +1360,7 @@ async function start() {
   const n = params.get('n');
   st.ymd = n && /^\d{4}-\d\d-\d\d$/.test(n) ? n.split('-').map(Number) : nightOf(jdFromMs(Date.now()), st.site);
   st.grs = store.get('grs', null) || manifest.grs;
-  $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1); $('alim').value = limits().alt; $('aperture').value = st.aperture; zoneUI(); siteText();
+  $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1); $('alim').value = limits().alt; zoneUI(); siteText();
   $('axisO').dataset.base = $('axisO').textContent; setTz(st.tz); setZoom(st.zoom); ori(st.sky); $('names').setAttribute('aria-pressed', st.names); $('orbits').setAttribute('aria-pressed', st.orbits);
   planets(); credits(); grsNote();
   if (st.tab === 'm') showTab(true);

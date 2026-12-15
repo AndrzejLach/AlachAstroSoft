@@ -40,7 +40,6 @@
         <div class="setrow"><span>Disc</span><span class="seg" role="group" aria-label="Disc orientation"><button id="oAxis" aria-pressed="false" title="The planet's north pole up">Axis up</button><button id="oSky" aria-pressed="true" title="Celestial north up, east left">Sky</button></span></div>
         <div class="setrow"><span>Zoom <small id="zpct"></small></span><span class="zoom" role="group" aria-label="Zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></span></div>
         <div class="setrow"><span>Night vision</span><button id="nvbtn" class="sw" role="switch" aria-pressed="false" aria-label="Night vision"></button></div>
-        <div class="setrow"><span>Aperture</span><span class="unit" data-u="mm"><input id="aperture" inputmode="numeric" aria-label="Telescope aperture, mm" title="For the capture limit in the Moment panel"></span></div>
         <div class="setsep"></div>
         <div class="setgrp">On the disc</div>
         <div class="setrow"><span>Names</span><button id="names" class="sw" role="switch" aria-pressed="true" aria-label="Names"></button></div>
@@ -124,9 +123,7 @@
   <p>Altitudes are without refraction; times are the centre of a moon or shadow on the limb, as IMCCE gives them.
   Your location never leaves this browser: the page has no server. After one visit the page and the nights you
   opened work offline, at the telescope.</p>
-  <p>The Moon uses the low-precision formulae of the Astronomical Almanac (within 0.3°). The capture limit is how long
-  one video may run before the planet's rotation moves detail at the disc centre by your aperture's Dawes limit
-  (116″ / aperture in mm); derotation lets you stack longer.</p>
+  <p>The Moon uses the low-precision formulae of the Astronomical Almanac (within 0.3°).</p>
   <p>The constellation follows the IAU boundaries (Roman 1987, as in <a href="https://rhodesmill.org/skyfield/" target="_blank" rel="noopener">Skyfield</a>);
   brightness is the visual magnitude from Mallama &amp; Hilton (2018), Mars without its rotation and season terms.</p>
   <p>The stars behind the planet are the real sky around it at the moment (the 5,000 brightest stars of the

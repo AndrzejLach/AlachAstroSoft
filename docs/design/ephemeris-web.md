@@ -273,8 +273,8 @@ Name (owner): **AlachPlanets** (page title "AlachPlanets"; was "AlachAstro Plane
   planet; Copy link (`?t=YYYY-MM-DDTHH:MMZ`, UT; share sheet on phones); Plan ahead dialog (45 coming nights
   of the planet with events and shadow transits, or every planet on the night; rows open that night/planet);
   Moon row in the Moment panel (low-precision formulae of the Astronomical Almanac, within 0.3 deg of Skyfield;
-  amber when > 50 % lit, up and < 15 deg away); capture limit = Dawes(116/aperture mm) / (pi D CMrate), aperture in
-  Settings (default 200 mm); events open to Add to calendar (.ics in UT, 30-min reminder); (a seeing link was tried and
+  amber when > 50 % lit, up and < 15 deg away); (a capture limit with an aperture setting was tried and
+  removed by the owner); events open to Add to calendar (.ics in UT, 30-min reminder); (a seeing link was tried and
   removed by the owner); event times marked +- 1 min; GRS value dated, amber after
   3 months; Venus caveat under the disc (cloud tops 3.5-5 days). Speed: lighter disc pass (440 px) while the
   moment moves, sharp 150 ms after; stars.js loaded after the first picture; Geist subset to Latin
