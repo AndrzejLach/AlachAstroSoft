@@ -106,7 +106,7 @@
     <div class="skybody" id="skybody">
     <div class="skyh"><h2>Tonight's sky</h2>
       <div class="tabs stabs" role="tablist"><button role="tab" id="tabA" aria-selected="true">Altitude</button><button role="tab" id="tabO" aria-selected="false">Moons</button></div>
-      <button class="linkbtn playbtn" id="play" title="Run through the night: the disc turns, moons and shadows move">▶ Play the night</button>
+      <button class="playbtn" id="play" aria-pressed="false" title="Run through the night: the disc turns, moons and shadows move"><i aria-hidden="true"><svg viewBox="0 0 12 12"><path class="pp" d="M4 2.6v6.8L9.6 6z"/><path class="pz" d="M3.4 2.6h1.9v6.8H3.4zM6.7 2.6h1.9v6.8H6.7z"/></svg></i><span>Play the night</span></button>
       <span class="note" id="skynote">drag anywhere to set the moment · ← → keys</span></div>
     <svg id="sky" tabindex="0" role="slider" aria-label="Moment in the night" aria-valuetext=""></svg>
     <div class="legend" id="legA"><span><i style="background:#e7eaec"></i>observable</span><span><i style="background:#E2B65C;height:3px"></i>altitude limit</span><span><i style="background:var(--acc)"></i>moment (drag)</span><span><i style="background:linear-gradient(90deg,#3b4652,#1c1f23)"></i>day → twilights → night</span><span class="grow"></span><span id="axisA"></span></div>

@@ -642,7 +642,19 @@ svg.season .shit:hover{fill:rgba(255,255,255,.06)}
 .skey .kh{height:8px;background:color-mix(in srgb,var(--good) 45%,transparent)}
 .skey .ka{background:#e7eaec}.skey .ks{background:var(--acc)}.skey .kn{width:2px;height:10px;background:var(--acc)}
 
-.skyh .playbtn{white-space:nowrap;padding-bottom:7px!important}
+/* Play the night: like the page's other buttons (Tonight, Plan) with an accent play disc; while playing it fills
+   with the night's progress */
+.skyh .playbtn{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:8px;min-height:30px;margin:0 0 3px;padding:0 12px 0 5px;
+  border-radius:6px!important;border:1px solid transparent;background:#232a30;color:var(--ink);font-size:13px;font-weight:500;white-space:nowrap;
+  transition:background-color .2s ease,border-color .2s ease}
+.skyh .playbtn::before{content:"";position:absolute;inset:0;width:calc(var(--p,0) * 100%);background:color-mix(in srgb,var(--acc) 30%,transparent);pointer-events:none;transition:width .1s linear}
+.skyh .playbtn:hover{background:#2d353c}
+.skyh .playbtn[aria-pressed=true]{border-color:color-mix(in srgb,var(--acc) 55%,transparent)}
+.skyh .playbtn i{position:relative;display:grid;place-items:center;width:21px;height:21px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 16%,transparent)}
+.skyh .playbtn svg{width:11px;height:11px;fill:var(--onacc)}
+.skyh .playbtn span{position:relative}
+.skyh .playbtn .pz,.skyh .playbtn[aria-pressed=true] .pp{display:none}
+.skyh .playbtn[aria-pressed=true] .pz{display:inline}
 .skyh .playbtn+.note{margin-left:auto}
 
 /* Light theme (system light, never with night vision): the "paper" parts - dialogs, the settings menu and the
