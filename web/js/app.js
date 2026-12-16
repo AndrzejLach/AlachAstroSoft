@@ -429,9 +429,10 @@ const mix = (a, b, k) => '#' + [0, 2, 4].map(i => Math.round(parseInt(a.substr(i
 function drawSky() {
   if (!plan) return;
   const hasMoons = !!strip, alt = st.skyMode === 'a' || !hasMoons;
-  // phone layout: the chart runs edge to edge and its axis labels sit inside the plot, on the left
-  const nar = MQ.matches, W = skyEl.clientWidth, H = skyEl.clientHeight, L = nar ? 14 : 72, R = nar ? 14 : 16, t0 = plan.start, t1 = plan.end;
-  const AX = nar ? `x="${L + 5}" text-anchor="start" paint-order="stroke" stroke="#121518" stroke-width="3"` : `x="${L - 8}" text-anchor="end"`;
+  // the plot spans the content width (owner: aligned with the header above it; phones: edge to edge with the page's
+  // padding), so the axis labels and lane names sit inside it, on the left, with a dark halo
+  const nar = MQ.matches, W = skyEl.clientWidth, H = skyEl.clientHeight, L = nar ? 14 : 0, R = nar ? 14 : 0, t0 = plan.start, t1 = plan.end;
+  const AX = `x="${L + 6}" text-anchor="start" paint-order="stroke" stroke="#121518" stroke-width="3"`;
   if (!W || !H) return; // the chart's tab is not shown (phone layout)
   const lim = limits(), RG = st.planet === 'saturn' ? 22 : 28;
   // event lanes above the chart, as in the app: GRS, one per moon, double shadows last (only lanes with events)
@@ -463,14 +464,15 @@ function drawSky() {
       i = e + 1;
     }
     o += '</g>';
-    for (const a of [0, 30, 60, 90]) o += `<text ${AX} y="${Y(a) + 4}" fill="#93a0a8" font-size="12">${a}°</text>`;
+    // inside the plot: 90° below its top edge, 0° above the time axis
+    for (const a of [0, 30, 60, 90]) o += `<text ${AX} y="${a === 90 ? Y(a) + 14 : a === 0 ? Y(a) - 5 : Y(a) + 4}" fill="#93a0a8" font-size="12">${a}°</text>`;
     // the observable window's start and end, in green on the time axis
     for (const w of plan.observable) for (const [t, anc] of [[w[0], 'end'], [w[1], 'start']]) {
       const x = X(t);
       o += `<line x1="${x}" x2="${x}" y1="${bot - 6}" y2="${bot + 5}" stroke="#6FD39A" stroke-width="1.5"/>`;
       if (!nar) o += `<text x="${x + (anc === 'end' ? -4 : 4)}" y="${bot - 8}" fill="#6FD39A" font-size="11" font-weight="600" text-anchor="${anc}">${hm(t)}</text>`;
     }
-    o += `<line x1="${L}" x2="${W - R}" y1="${Y(lim.alt)}" y2="${Y(lim.alt)}" stroke="#E2B65C" stroke-dasharray="5 4" opacity=".8"/><text x="${L + 2}" y="${Y(lim.alt) - 6}" fill="#E2B65C" font-size="12">limit ${lim.alt}°</text>`;
+    o += `<line x1="${L}" x2="${W - R}" y1="${Y(lim.alt)}" y2="${Y(lim.alt)}" stroke="#E2B65C" stroke-dasharray="5 4" opacity=".8"/><text x="${L + 34}" y="${Y(lim.alt) - 6}" fill="#E2B65C" font-size="12" paint-order="stroke" stroke="#121518" stroke-width="3">limit ${lim.alt}°</text>`;
     let d = '', prev = false;
     for (const s of S) { const up = s.alt > -1; d += up ? (prev ? 'L' : 'M') + X(s.jd).toFixed(1) + ' ' + Y(s.alt).toFixed(1) : ''; prev = up; }
     o += `<path d="${d}" fill="none" stroke="#7d878e" stroke-width="1.2"/>`;
@@ -482,7 +484,7 @@ function drawSky() {
     const short = n => n.slice(0, 2), clip = t => Math.max(t0, Math.min(t1, t));
     const labelled = new Set();
     // a faint guide line along each lane, under its bars, so a label and its events read as one row
-    for (let li = 0; li < lanes.length; li++) o += `<line x1="${nar ? L : L - 4}" x2="${W - R}" y1="${6 + li * LH + 3.5}" y2="${6 + li * LH + 3.5}" stroke="rgba(231,234,236,.11)" stroke-width="1"/>`;
+    for (let li = 0; li < lanes.length; li++) o += `<line x1="${L}" x2="${W - R}" y1="${6 + li * LH + 3.5}" y2="${6 + li * LH + 3.5}" stroke="rgba(231,234,236,.11)" stroke-width="1"/>`;
     for (const e of inNight.sort((p, q) => p.a - q.a)) {
       const li = lanes.indexOf(laneOf(e)), y = 6 + li * LH, c = evTint(e), tt = `<title>${hm(e.a)}${e.b > e.a + 1e-6 ? '–' + hm(e.b) : ''} ${esc(label(e))}</title>`;
       const xa = X(clip(e.a)), xb = X(clip(e.b));
@@ -500,11 +502,13 @@ function drawSky() {
         labelled.add(li);
         const one = e.kind.startsWith('mutual') ? e.moons[e.moons.length - 1] : e.moons[0];
         const n = e.kind === 'grs' ? 'GRS' : e.kind === 'double-shadow' ? e.moons.map(short).join('+') : nar ? short(one) : one;
-        if (!nar) o += `<text x="${L - 8}" y="${y + 7}" fill="${c}" font-size="11.5" font-weight="500" text-anchor="end">${n}</text>`;
-        else {
-          const lx = Math.max(L, xa - 4);
-          o += `<text x="${lx}" y="${y + 7}" fill="${c}" font-size="11.5" font-weight="500" text-anchor="${lx > L ? 'end' : 'start'}">${n}</text>`;
-        }
+        // just before the lane's first event (at the left edge when it starts there)
+        // just before the lane's first event, or right after it when it starts at the left edge
+        // (after every bar of the lane that overlaps from there, so the name never sits on one)
+        const lw = n.length * 6.6, before = xa - 4 >= L + lw;
+        let ex = e.kind === 'grs' ? xa + 6 : Math.max(xb, xa + 7) + 4;
+        if (!before && e.kind !== 'grs') for (const f of inNight) if (laneOf(f) === laneOf(e) && X(clip(f.a)) <= ex) ex = Math.max(ex, X(clip(f.b)) + 4);
+        o += `<text x="${before ? xa - 4 : ex}" y="${y + 7}" fill="${c}" font-size="11.5" font-weight="500" text-anchor="${before ? 'end' : 'start'}" paint-order="stroke" stroke="#121518" stroke-width="3">${n}</text>`;
       }
     }
   } else {
@@ -537,7 +541,9 @@ function drawSky() {
     if (h % every || j < t0 || j > t1) continue;
     const x = X(j);
     o += `<line x1="${x}" x2="${x}" y1="${bot}" y2="${bot + 4}" stroke="#3a434b"/>`;
-    o += `<text x="${x}" y="${bot + 17}" fill="#e7eaec" font-size="12" text-anchor="middle">${pad(h)}:00</text><text x="${x}" y="${bot + 32}" fill="#7c8890" font-size="11" text-anchor="middle">${sys} ${eph.v('cm_' + sys, j).toFixed(0)}°</text>`;
+    // hour labels at the plot's ends lean inwards so they stay within the content
+    const ta = x - 22 < L ? 'start' : x + 22 > W - R ? 'end' : 'middle', tx = ta === 'start' ? Math.max(x, L) : ta === 'end' ? Math.min(x, W - R) : x;
+    o += `<text x="${tx}" y="${bot + 17}" fill="#e7eaec" font-size="12" text-anchor="${ta}">${pad(h)}:00</text><text x="${tx}" y="${bot + 32}" fill="#7c8890" font-size="11" text-anchor="${ta}">${sys} ${eph.v('cm_' + sys, j).toFixed(0)}°</text>`;
   }
   // now, when it falls in this night: a quiet dashed line labelled "now"
   const jn = jdFromMs(Date.now());
