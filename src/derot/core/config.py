@@ -170,6 +170,9 @@ GRS_DEFAULTS: dict[str, Any] = {
     "grs_epoch": "2026-06-01",
     "grs_drift_deg_per_month": 1.75,
     "grs_source": "Sky & Telescope GRS transit tool (JUPOS trend), L2 91 deg on 2026-06-01",
+    # when the value was last compared with its source (S&T keeps one baseline for months, so the
+    # age of the epoch says little): saving a new value counts as a check
+    "grs_checked": "2026-12-16",
 }
 
 
@@ -182,6 +185,7 @@ def grs_settings() -> dict[str, Any]:
     out["grs_drift_deg_per_month"] = float(out["grs_drift_deg_per_month"])
     out["grs_epoch"] = str(out["grs_epoch"])
     out["grs_source"] = str(out["grs_source"])
+    out["grs_checked"] = str(out["grs_checked"])
     out["default"] = not any(k in t for k in GRS_DEFAULTS)
     return out
 
@@ -191,6 +195,7 @@ def save_grs(values: dict[str, Any]) -> Path:
     from datetime import date
 
     cur = grs_settings()
+    cur["grs_checked"] = date.today().isoformat()  # a saved value is a checked one
     for k, v in values.items():
         if k not in GRS_DEFAULTS:
             raise ValueError(f"unknown GRS setting {k!r}")
@@ -210,5 +215,6 @@ def save_grs(values: dict[str, Any]) -> Path:
             f"grs_epoch = {json.dumps(str(cur['grs_epoch']))}",
             f"grs_drift_deg_per_month = {drift:g}",
             f"grs_source = {json.dumps(str(cur['grs_source']))}",
+            f"grs_checked = {json.dumps(str(cur['grs_checked']))}",
         ],
     )

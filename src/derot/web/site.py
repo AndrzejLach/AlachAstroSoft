@@ -222,7 +222,21 @@ def grs_default() -> dict[str, Any] | None:
         "epoch_jd": g.epoch_jd_utc,
         "drift_deg_per_month": g.drift_deg_per_month,
         "source": g.source,
+        "checked_jd": _checked_jd(),
     }
+
+
+def _checked_jd() -> float | None:
+    """When the GRS value was last compared with its source (config ``grs_checked``), as a JD."""
+    from datetime import date
+
+    from derot.core.config import grs_settings
+
+    try:
+        d = date.fromisoformat(grs_settings()["grs_checked"])
+    except (KeyError, ValueError):
+        return None
+    return float(d.toordinal() + 1721424.5)
 
 
 def observing_defaults() -> dict[str, Any]:

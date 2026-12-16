@@ -264,6 +264,11 @@ def test_config_grs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     s = config.grs_settings()
     assert s["grs_lon_ii"] == 2.5 and s["grs_epoch"] == "2026-12-01" and not s["default"]
     assert s["grs_drift_deg_per_month"] == 1.75
+    from datetime import date
+
+    assert s["grs_checked"] == date.today().isoformat()  # saving a value counts as a check
+    config.save_grs({"grs_checked": "2026-12-20"})
+    assert config.grs_settings()["grs_checked"] == "2026-12-20"
     with pytest.raises(ValueError):
         config.save_grs({"grs_epoch": "soon"})
     with pytest.raises(ValueError):

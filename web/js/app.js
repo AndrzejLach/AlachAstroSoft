@@ -1295,11 +1295,13 @@ function grsNote() {
   // short in the line; the whole source on hover
   const from = st.grs.source === 'yours' ? 'your value' : /Sky ?& ?Telescope/i.test(src) ? 'from S&T' : 'from author';
   // how old the measured value is: the drift model ages, so after ~3 months say so
-  const ep = st.grs.epoch_jd, age = ep ? (jdFromMs(Date.now()) - ep) : 0;
+  // the warning goes by the last check against the source (S&T keeps one baseline for months), else by the epoch
+  const ep = st.grs.epoch_jd, ck = st.grs.checked_jd || ep, age = ck ? (jdFromMs(Date.now()) - ck) : 0;
+  const ckTxt = st.grs.checked_jd && st.grs.source !== 'yours' ? ` · checked ${new Date(msFromJd(st.grs.checked_jd)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}` : '';
   const when = ep ? new Date(msFromJd(ep)).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
   $('grstxt').textContent = `GRS at ${$('grs').value}° II · ${from}${when ? ', ' + when : ''}`;
   $('grstxt').classList.toggle('old', age > 92);
-  $('grstxt').title = (st.grs.source === 'yours' ? 'Your value' : `From ${src}`) + (age > 92 ? ` · measured ${Math.round(age / 30.4)} months ago: the GRS drifts, check a recent value` : '');
+  $('grstxt').title = (st.grs.source === 'yours' ? 'Your value' : `From ${src}`) + ckTxt + (age > 92 ? ` · last checked ${Math.round(age / 30.4)} months ago: the GRS drifts, check a recent value` : '');
 }
 $('grsedit').onclick = () => {
   const on = $('grsrow').classList.toggle('editing');

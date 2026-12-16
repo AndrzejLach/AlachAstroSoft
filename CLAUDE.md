@@ -138,7 +138,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - `uv run derot events jupiter [--from 2027-01-01|tonight] [--nights 30] [--kinds shadow,double-shadow,grs] [--site lat,lon] [--all] [-f csv|json]`
     — moon events + GRS transits by night ([hh:mm] hidden contact, (hh:mm) not observable; Saturn adds ring-occultation,
     ring-shadow; Jupiter adds mutual-occultation, mutual-eclipse); moon strip of a night: service `GET /api/ephem/strip?planet=&date=&site=&step=5m`; GRS longitude in config.toml
-    `[jupiter] grs_lon_ii, grs_epoch, grs_drift_deg_per_month, grs_source` (service `POST /api/observing {grs: {...}}`)
+    `[jupiter] grs_lon_ii, grs_epoch, grs_drift_deg_per_month, grs_source, grs_checked` (last compared with the source; the web page's "old" note goes by it) (service `POST /api/observing {grs: {...}}`)
   - `uv run derot ephem jupiter --night 2027-01-18|tonight [--site lat,lon] [--step 10m] [-f json|csv]` — night planner:
     twilight, rise/transit/set, observable hours (`[observing]` limits in config.toml), timeline
   - `uv run derot ephem saturn --season 2026-09-01|tonight [--days 180] [--site lat,lon] [-f csv|json]` — season strip:
