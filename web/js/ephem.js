@@ -147,6 +147,23 @@ export function nightOf(jd, site) { // [y, m, d] of the night a moment belongs t
   return [dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate()];
 }
 
+// The Sun's altitude (deg) from the Astronomical Almanac's low-precision formulas (about 0.01 deg), no data needed
+export function sunAltLow(jd, site) {
+  const n = jd - 2451545, L = 280.46 + 0.9856474 * n, g = (357.528 + 0.9856003 * n) * D;
+  const lam = (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * D, eps = (23.439 - 4e-7 * n) * D;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+  const H = (280.46061837 + 360.98564736629 * n + site.lon) * D - ra, f = site.lat * D;
+  return Math.asin(Math.sin(f) * Math.sin(dec) + Math.cos(f) * Math.cos(dec) * Math.cos(H)) / D;
+}
+
+// "Tonight": the night a moment belongs to, but once the Sun is up in the morning, the coming night
+export function tonightOf(jd, site) {
+  const ymd = nightOf(jd, site), local = jd + site.lon / 360 - Math.floor(jd + site.lon / 360); // 0 = local noon
+  if (local < 0.5 || sunAltLow(jd, site) <= SUN_HORIZON) return ymd;
+  const d = new Date(Date.UTC(ymd[0], ymd[1] - 1, ymd[2] + 1));
+  return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()];
+}
+
 function intervals(f, level, a, b, below) {
   const cuts = crossings(f, a, b, level).map(c => c.jd), edges = [a, ...cuts, b], out = [];
   for (let i = 0; i + 1 < edges.length; i++) {

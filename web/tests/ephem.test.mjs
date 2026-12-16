@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { Pack, Ephemeris, altaz, nightPlan, geometry, moonsAt, grsTransits, msFromJd, constellation, magnitude, moonRaDec } from '../js/ephem.js';
+import { Pack, Ephemeris, altaz, nightPlan, geometry, moonsAt, grsTransits, msFromJd, constellation, magnitude, moonRaDec, tonightOf, sunAltLow, jdFromMs } from '../js/ephem.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const gdir = join(here, '..', '..', 'tests', 'data', 'web');
@@ -129,4 +129,15 @@ test('Moon position matches Skyfield', () => {
     assert.ok(off < 0.3, `Moon at JD ${jd} off by ${off.toFixed(3)} deg`);
     assert.ok(Math.abs(km / dist - 1) < 0.01, `Moon distance at JD ${jd}`);
   }
+});
+
+test('tonight moves to the coming night once the Sun is up (Warsaw, 16 Dec 2026, sunrise ~06:43 UT)', () => {
+  const site = { lat: 52.23, lon: 21.01 }, at = iso => tonightOf(jdFromMs(Date.parse(iso)), site).join('-');
+  assert.equal(at('2026-12-16T05:30:00Z'), '2026-12-15');   // before sunrise: still last night
+  assert.equal(at('2026-12-16T07:30:00Z'), '2026-12-16');   // after sunrise: the coming night
+  assert.equal(at('2026-12-16T13:00:00Z'), '2026-12-16');   // afternoon
+  assert.equal(at('2026-12-16T23:30:00Z'), '2026-12-16');   // the night itself
+  // the low-precision Sun: rises between 06:30 and 06:55 UT that day
+  const alt = iso => sunAltLow(jdFromMs(Date.parse(iso)), site);
+  assert.ok(alt('2026-12-16T06:30:00Z') < -0.8333 && alt('2026-12-16T06:55:00Z') > -0.8333);
 });

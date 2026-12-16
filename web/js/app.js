@@ -1,7 +1,7 @@
 // AlachPlanets (was "AlachAstro Planets", "Planet tonight"): the page. Layout and look from the approved concept (docs/design/ephemeris-web.md §4);
 // numbers from ephem.js over the packs that `derot web build` writes into data/.
 import {
-  D, Pack, Ephemeris, jdFromMs, msFromJd, nightOf, nightPlan, altaz, airmass, parallactic,
+  D, Pack, Ephemeris, jdFromMs, msFromJd, nightOf, tonightOf, nightPlan, altaz, airmass, parallactic,
   geometry, moonsAt, sunDir, nightEvents, grsLon, SUN_HORIZON, gast, constellation, magnitude, moonInfo,
 } from './ephem.js';
 
@@ -1144,7 +1144,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const cal = { y: 0, m: 0, min: [2025, 1, 1], max: [2027, 12, 31] };
 const ymdNum = y => y[0] * 10000 + y[1] * 100 + y[2];
 function calDraw() {
-  const today = nightOf(jdFromMs(Date.now()), st.site), first = new Date(Date.UTC(cal.y, cal.m - 1, 1));
+  const today = tonightOf(jdFromMs(Date.now()), st.site), first = new Date(Date.UTC(cal.y, cal.m - 1, 1));
   const lead = (first.getUTCDay() + 6) % 7, days = new Date(Date.UTC(cal.y, cal.m, 0)).getUTCDate();
   const canPrev = ymdNum([cal.y, cal.m, 1]) > ymdNum(cal.min), canNext = ymdNum([cal.y, cal.m, days]) < ymdNum(cal.max);
   let o = `<div class="calh"><button data-c="-1" aria-label="Previous month"${canPrev ? '' : ' disabled'}>‹</button>` +
@@ -1168,7 +1168,7 @@ $('cal').onclick = e => {
   e.stopPropagation();
   const b = e.target.closest('button'); if (!b || b.disabled) return;
   if (b.dataset.c) { cal.m += +b.dataset.c; if (cal.m < 1) { cal.m = 12; cal.y--; } if (cal.m > 12) { cal.m = 1; cal.y++; } calDraw(); return; }
-  st.ymd = b.dataset.t ? nightOf(jdFromMs(Date.now()), st.site) : [cal.y, cal.m, +b.dataset.d];
+  st.ymd = b.dataset.t ? tonightOf(jdFromMs(Date.now()), st.site) : [cal.y, cal.m, +b.dataset.d];
   calOpen(false); urlState(); full();
 };
 document.addEventListener('click', () => { if (!$('cal').hidden) calOpen(false); });
@@ -1177,7 +1177,7 @@ $('prev').onclick = () => { st.ymd = addDays(st.ymd, -1); urlState(); full(); };
 $('next').onclick = () => { st.ymd = addDays(st.ymd, 1); urlState(); full(); };
 // Tonight: this night, at the present moment when it falls in it
 $('tonight').onclick = async () => {
-  st.ymd = nightOf(jdFromMs(Date.now()), st.site); urlState(); await full();
+  st.ymd = tonightOf(jdFromMs(Date.now()), st.site); urlState(); await full();
   const jn = jdFromMs(Date.now()); if (plan && jn > plan.start && jn < plan.end) goTo(jn);
 };
 function goTo(j) { st.cur = j; evlist(); schedule(); }
@@ -1243,7 +1243,7 @@ function locate(auto) {
     $('geonote').textContent = 'Your location, rounded to 0.1° and kept in this browser only.';
     if (lat === st.site.lat && lon === st.site.lon) return; // the same place: nothing to redo
     st.site = { lat, lon }; st.zone = DEV_ZONE; store.set('zone', null); // where you are: this device's clock
-    if (!params.get('n')) st.ymd = nightOf(jdFromMs(Date.now()), st.site); // "tonight" where you are
+    if (!params.get('n')) st.ymd = tonightOf(jdFromMs(Date.now()), st.site); // "tonight" where you are
     siteChanged();
   }, err => {
     if (auto && err.code === 1) return; // declined on the first visit: keep the typed or default site quietly
@@ -1382,7 +1382,7 @@ async function start() {
   manifest = await busy(fetch('data/manifest.json').then(r => r.json()));
   if (!manifest.planets.includes(st.planet)) st.planet = manifest.planets.includes('jupiter') ? 'jupiter' : manifest.planets[0];
   const n = params.get('n');
-  st.ymd = n && /^\d{4}-\d\d-\d\d$/.test(n) ? n.split('-').map(Number) : nightOf(jdFromMs(Date.now()), st.site);
+  st.ymd = n && /^\d{4}-\d\d-\d\d$/.test(n) ? n.split('-').map(Number) : tonightOf(jdFromMs(Date.now()), st.site);
   st.grs = store.get('grs', null) || manifest.grs;
   $('lat').value = st.site.lat.toFixed(1); $('lon').value = st.site.lon.toFixed(1); $('alim').value = limits().alt; zoneUI(); siteText();
   $('axisO').dataset.base = $('axisO').textContent; setTz(st.tz); setZoom(st.zoom); ori(st.sky); $('names').setAttribute('aria-pressed', st.names); $('orbits').setAttribute('aria-pressed', st.orbits);
