@@ -1077,6 +1077,10 @@ function planets() {
 }
 // --- plan ahead: this planet's coming nights, or every planet on this night ---------------------------------
 let plTab = 'season', plRun = 0;
+// coming nights start from tonight (the night shown is marked and scrolled to), unless it lies beyond them;
+// a night's events open under its row (plOpen; every night with plAll); the list keeps its scroll per view
+let plFromShown = true, plAll = false, plScroll = null, plBusy = false;
+const plOpen = new Set(), plEvs = {};
 // the night as a strip on one clock scale for every row (15:00 to 09:00 local): twilight, darkness, the observable
 // window and the best moment, so the window can be seen moving from night to night
 const PL_H0 = 15, PL_SPAN = 18;
@@ -1102,13 +1106,16 @@ async function planFill() {
   const run = ++plRun, site = st.site, lim = limits(), tab = $('pltable');
   $('plS').setAttribute('aria-selected', plTab === 'season'); $('plP').setAttribute('aria-selected', plTab === 'planets'); $('plY').setAttribute('aria-selected', plTab === 'year');
   if (plTab === 'year') return planYear(run);
-  tab.innerHTML = '<p class="note">Working…</p>';
+  plBusy = true; tab.innerHTML = '<p class="note">Working…</p>';
   await new Promise(r => setTimeout(r, 20));
   let html = '';
   if (plTab === 'season') {
-    const d0 = Date.UTC(st.ymd[0], st.ymd[1] - 1, st.ymd[2]), N = 45, a0 = jdFromMs(d0);
+    const tn = tonightOf(jdFromMs(Date.now()), st.site), N = 45, msOf = y => Date.UTC(y[0], y[1] - 1, y[2]);
+    const ahead = Math.round((msOf(st.ymd) - msOf(tn)) / 864e5), from = ahead >= 0 && ahead < N ? tn : plFromShown ? st.ymd : tn;
+    const d0 = msOf(from), a0 = jdFromMs(d0), isTn = iso(st.ymd) === iso(tn);
     const e = await ephemerisFor(st.planet, a0, a0 + N + 1);
-    $('plnote').textContent = `${NAMES[st.planet]}, ${N} nights from ${day(a0 + 0.5)} · ${tzName()}`;
+    $('plnote').innerHTML = `${NAMES[st.planet]}, ${N} nights from ${iso(from) === iso(tn) ? 'tonight' : day(a0 + 0.5)} · ${tzName()}`
+      + (isTn ? '' : ` · <button class="linkbtn" id="pltn" title="Show tonight on the page${iso(from) === iso(tn) ? '' : ' and list the nights from tonight'}">Tonight</button>`);
     const moons = e && (e.moons().length || st.planet === 'jupiter');
     let mon = -1;
     const rows = [], all = [];
@@ -1129,9 +1136,10 @@ async function planFill() {
       // a night's worth for imaging: high (seeing goes with airmass), large, and observable long enough (2 h)
       const ab = p.observableMinutes ? altaz(e, 'planet', bestOf(p), site)[0] : 0;
       const score = p.observableMinutes ? Math.sin(ab * D) * g.eqd * Math.min(1, p.observableMinutes / 120) : 0;
+      plEvs[ymd.join('-')] = ev.slice().sort((x, y) => x.a - y.a);
       rows.push({ pre, key: ymd.join('-'), lbl, p, isCur, score, evs: ev.filter(x => x.observable !== 'none'),
         extra: `<span class="ple">${g.eqd.toFixed(1)}″</span>`
-        + (moons ? `<span class="plx" title="${evt}">${ev.length ? `<span class="evn">${ev.length}</span>` : ''}${sh ? `<b class="shd">${sh}</b>` : ''}</span>` : '') });
+        + (moons ? `<span class="plx"${ev.length ? ` role="button" tabindex="0" data-x="${ymd.join('-')}" aria-expanded="${plAll || plOpen.has(ymd.join('-'))}" title="${evt}: show them"` : ` title="${evt}"`}>${ev.length ? `<span class="evn">${ev.length}</span>` : ''}${sh ? `<b class="shd">${sh}</b>` : ''}${ev.length ? '<i class="chev" aria-hidden="true"></i>' : ''}</span>` : '') });
       all.push(...ev);
       if (i % 8 === 7) { await new Promise(r => setTimeout(r, 0)); if (run !== plRun) return; }
     }
@@ -1145,10 +1153,11 @@ async function planFill() {
       if (picked.length === 3) break;
     }
     plEph = e;
-    for (const r of rows) html += r.pre + plRow(r.key, r.lbl, r.p, r.extra, r.isCur, { top: top.has(r.key), evs: r.evs });
+    for (const r of rows) html += r.pre + plRow(r.key, r.lbl, r.p, r.extra, r.isCur, { top: top.has(r.key), evs: r.evs }) + ((plAll || plOpen.has(r.key)) && plEvs[r.key].length ? plEvList(r.key) : '');
     // every event of these nights into a calendar at once
     if (all.length) {
-      $('plnote').insertAdjacentHTML('beforeend', ` · <button class="linkbtn" id="plics">Add all ${all.length} events to calendar</button>`);
+      $('plnote').insertAdjacentHTML('beforeend', ` · <button class="linkbtn" id="plall" aria-pressed="${plAll}">${plAll ? 'Hide' : 'Show'} all events</button> · <button class="linkbtn" id="plics">Add all ${all.length} to calendar</button>`);
+      $('plall').onclick = () => { plAll = !plAll; if (!plAll) plOpen.clear(); plScroll = { key: plScrollKey(), top: $('pltable').scrollTop }; planFill(); };
       $('plics').onclick = () => icsSave(all.map(x => icsEvent(x, e)), `${st.planet}-${N}-nights-from-${st.ymd.join('-')}.ics`);
     }
   } else {
@@ -1168,9 +1177,24 @@ async function planFill() {
   const evc = plTab === 'season' && (eph && (eph.moons().length || st.planet === 'jupiter'));
   tab.className = 'pltable' + (evc ? ' evc' : '');
   const head = `<div class="plrow plhead" aria-hidden="true"><span>${plTab === 'season' ? 'Night' : 'Planet'}</span><span class="pltl ax">${[18, 0, 6].map(h => `<em style="left:${((h - PL_H0 + 24) % 24) / PL_SPAN * 100}%">${pad(h)}:00</em>`).join('')}</span><span class="plv">Observable</span><span>Window</span><span>Best · alt</span><span class="ple">Size</span>${evc ? '<span class="plx">Events</span>' : ''}</div>`;
-  if (run === plRun) tab.innerHTML = html ? head + html : '<p class="note">No data for these nights.</p>';
+  if (run !== plRun) return;
+  tab.innerHTML = html ? head + html : '<p class="note">No data for these nights.</p>';
+  if ($('pltn')) $('pltn').onclick = async () => { plFromShown = false; st.ymd = tonightOf(jdFromMs(Date.now()), st.site); urlState(); await full(); plScroll = null; planFill(); };
+  // back where it was when this view was last open, else the night shown on the page in view
+  if (plScroll && plScroll.key === plScrollKey()) tab.scrollTop = plScroll.top;
+  else { tab.scrollTop = 0; const c = tab.querySelector('.plrow.cur'); if (c && c.offsetTop > tab.clientHeight * .6) tab.scrollTop = c.offsetTop - tab.clientHeight / 3; }
+  setTimeout(() => { if (run === plRun) plBusy = false; }, 120);   /* the rebuild's own scroll events have passed */
 }
-$('planbtn').onclick = () => { $('dlgPlan').showModal(); planFill(); };
+const plScrollKey = () => `${plTab}|${st.planet}|${iso(tonightOf(jdFromMs(Date.now()), st.site))}`;
+// a night's events under its row: time (span for longer ones), what happens; a tap opens that night at that moment
+function plEvList(key) {
+  return `<div class="plevs" role="list">${plEvs[key].map(e => { const long = e.b - e.a >= 5 / 1440;
+    return `<button role="listitem" class="plev${e.observable === 'partial' ? ' part' : ''}" data-k="${key}" data-j="${((e.a + e.b) / 2).toFixed(6)}" style="--ec:${evTint(e)}">`
+      + `<span class="t">${hm(e.a)}${long ? '–' + hm(e.b) : ''}</span><span class="l">${esc(label(e))}</span></button>`; }).join('')}</div>`;
+}
+$('planbtn').onclick = () => { plFromShown = true; $('dlgPlan').showModal(); planFill(); };
+// remembered while scrolling (a closed dialog reads 0); not while the list is being made again
+$('pltable').addEventListener('scroll', () => { if ($('dlgPlan').open && !plBusy) plScroll = { key: plScrollKey(), top: $('pltable').scrollTop }; }, { passive: true });
 $('plS').onclick = () => { plTab = 'season'; planFill(); };
 $('plP').onclick = () => { plTab = 'planets'; planFill(); };
 $('plY').onclick = () => { plTab = 'year'; planFill(); };
@@ -1212,7 +1236,17 @@ async function planYear(run) {
   tab.className = 'pltable seasonv';
   if (run === plRun) tab.innerHTML = o + key;
 }
+function plToggle(x) {
+  const k = x.dataset.x, row = x.closest('.plrow'), open = x.getAttribute('aria-expanded') === 'true';
+  if (open) { plOpen.delete(k); const n = row.nextElementSibling; if (n && n.classList.contains('plevs')) n.remove(); }
+  else { plOpen.add(k); row.insertAdjacentHTML('afterend', plEvList(k)); }
+  x.setAttribute('aria-expanded', !open);
+}
+$('pltable').addEventListener('keydown', ev => { const x = ev.target.closest('[data-x]'); if (x && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.stopPropagation(); plToggle(x); } });
 $('pltable').addEventListener('click', async ev => {
+  const x = ev.target.closest('[data-x]'); if (x) { ev.stopPropagation(); plToggle(x); return; }
+  const pe = ev.target.closest('.plev');
+  if (pe) { $('dlgPlan').close(); st.ymd = pe.dataset.k.split('-').map(Number); urlState(); await full(); goTo(+pe.dataset.j); return; }
   const b = ev.target.closest('.plrow,.shit'); if (!b) return;
   $('dlgPlan').close();
   const k = b.dataset.k;
