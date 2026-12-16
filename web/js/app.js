@@ -716,13 +716,14 @@ function renderStars() {
 
 // While the moment moves quickly (dragging, held keys, pinching) the disc is drawn from a smaller texture pass
 // (~4x fewer pixels), and sharp again 150 ms after the last change: smooth on phones, sharp when you stop.
-let discLast = 0, discSettle = 0;
+let discLast = 0, discSettle = 0, discLay = null;
 function drawDisc() {
   if (!plan) return;
   const tNow = performance.now(), quick = tNow - discLast < 120;
   discLast = tNow; clearTimeout(discSettle);
   if (quick) discSettle = setTimeout(() => { discLast = 0; drawDisc(); }, 150);
   const lay = layout(eph.has('ringB') ? eph.v('ringB', st.cur) : undefined), dpr0 = Math.min(1.5, window.devicePixelRatio || 1);
+  discLay = { ...lay, dpr: dpr0 };
   $('spin').style.left = lay.cx + 'px'; $('spin').style.top = lay.cy + 'px';
   const NW = Math.round(lay.W * dpr0), NH = Math.round(cv.clientHeight * dpr0);
   if (cv.width !== NW || cv.height !== NH) { cv.width = NW; cv.height = NH; }
@@ -1268,6 +1269,35 @@ $('tonight').onclick = async () => {
 };
 function goTo(j) { st.cur = j; evlist(); schedule(); }
 // a link that opens this planet, night and moment (UT in the link, shown in the reader's own settings)
+// Play the night: the moment runs from where it is (or dusk) to dawn in ~15 s; any drag, key or the button stops it
+let playRaf = 0;
+function playStop() { cancelAnimationFrame(playRaf); playRaf = 0; $('play').textContent = '▶ Play the night'; $('play').setAttribute('aria-pressed', 'false'); }
+$('play').onclick = () => {
+  if (playRaf) return playStop();
+  if (!plan) return;
+  const a = plan.observable.length ? plan.observable[0][0] : plan.start, z = plan.observable.length ? plan.observable[plan.observable.length - 1][1] : plan.end;
+  if (st.cur >= z - 5 / 1440 || st.cur < a) st.cur = a;
+  const rate = (z - a) / 15000; let t0 = performance.now(), j0 = st.cur;
+  $('play').textContent = '❚❚ Pause'; $('play').setAttribute('aria-pressed', 'true');
+  const step = t => { st.cur = Math.min(z, j0 + (t - t0) * rate); schedule(); if (st.cur >= z) return playStop(); playRaf = requestAnimationFrame(step); };
+  playRaf = requestAnimationFrame(step);
+};
+skyEl.addEventListener('pointerdown', () => { if (playRaf) playStop(); }, true);
+document.addEventListener('keydown', ev => { if (playRaf && ev.key !== ' ' && ev.target !== $('play')) playStop(); });
+// Save picture: the disc (cropped around the planet) on the dark sky with planet, date, time and site underneath
+$('savepng').onclick = () => {
+  if (!discLay) return;
+  const d = discLay.dpr, ext = st.planet === 'saturn' ? 2.4 : 1.35, half = Math.round(discLay.R * ext * d), cx = discLay.cx * d, cy = discLay.cy * d;
+  const size = 2 * half, foot = Math.round(Math.max(28, size * 0.07)), o = document.createElement('canvas');
+  o.width = size; o.height = size + foot;
+  const c = o.getContext('2d'); c.fillStyle = '#0b0e11'; c.fillRect(0, 0, o.width, o.height);
+  c.drawImage(cv, cx - half, cy - half, size, size, 0, 0, size, size);
+  c.fillStyle = '#93a0a8'; c.font = `${Math.round(foot * 0.42)}px Geist, system-ui, sans-serif`; c.textBaseline = 'middle';
+  const ut = new Date(msFromJd(st.cur) + 30e3).toISOString().slice(0, 16).replace('T', ' ');
+  c.fillText(`${NAMES[st.planet]} · ${ut} UT · ${st.site.lat.toFixed(1)}° ${st.site.lon.toFixed(1)}°`, foot * 0.4, size + foot / 2);
+  c.textAlign = 'right'; c.fillStyle = '#e7eaec'; c.fillText('alach.pl/planets', size - foot * 0.4, size + foot / 2);
+  o.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${st.planet}-${ut.replace(/[ :]/g, '').replace(/-/g, '')}UT.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }, 'image/png');
+};
 $('share').onclick = async () => {
   const u = new URL(location.href), d = new Date(msFromJd(st.cur) + 30e3);
   u.searchParams.set('t', d.toISOString().slice(0, 16) + 'Z');

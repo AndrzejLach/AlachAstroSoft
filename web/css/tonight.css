@@ -641,3 +641,6 @@ svg.season .shit:hover{fill:rgba(255,255,255,.06)}
 .skey i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;border-radius:2px}
 .skey .kh{height:8px;background:color-mix(in srgb,var(--good) 45%,transparent)}
 .skey .ka{background:#e7eaec}.skey .ks{background:var(--acc)}.skey .kn{width:2px;height:10px;background:var(--acc)}
+
+.skyh .playbtn{white-space:nowrap;padding-bottom:7px!important}
+.skyh .playbtn+.note{margin-left:auto}
