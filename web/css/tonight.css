@@ -622,3 +622,22 @@ h1,h2,h3,#vh{text-wrap:balance}
 /* Plan ahead: event marks under the strip (colour of the moon or GRS) and the best nights' star */
 .pltl u{position:absolute;bottom:0;width:3px;height:4px;margin-left:-1.5px;border-radius:1px;background:var(--ec)}
 .plh .pltop{margin-left:6px;font-style:normal;font-size:12px;color:#f2c94c}
+
+/* Plan ahead: Season chart */
+.pltable.seasonv{overflow:visible;max-height:none;margin:0}
+svg.season{width:100%;height:auto;display:block;font-variant-numeric:tabular-nums}
+svg.season .sg{stroke:rgba(255,255,255,.07)}
+svg.season .sl{fill:var(--muted);font-size:11px}
+svg.season .sa{fill:#cfd6db}
+svg.season .sh{fill:color-mix(in srgb,var(--good) 32%,transparent);stroke:var(--good);stroke-width:1.2}
+svg.season .sa2{fill:none;stroke:#e7eaec;stroke-width:1.6}
+svg.season .ss{fill:none;stroke:var(--acc);stroke-width:1.6;stroke-dasharray:5 3}
+svg.season .snow{stroke:var(--acc);stroke-width:1.5;opacity:.7}
+svg.season .smax{fill:var(--acc)}
+svg.season .smaxl{fill:var(--ink);font-size:11.5px}
+svg.season .shit{fill:transparent;cursor:pointer}
+svg.season .shit:hover{fill:rgba(255,255,255,.06)}
+.skey{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 4px 0;font-size:12px;color:var(--muted)}
+.skey i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;border-radius:2px}
+.skey .kh{height:8px;background:color-mix(in srgb,var(--good) 45%,transparent)}
+.skey .ka{background:#e7eaec}.skey .ks{background:var(--acc)}.skey .kn{width:2px;height:10px;background:var(--acc)}

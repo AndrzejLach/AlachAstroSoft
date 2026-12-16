@@ -1032,7 +1032,8 @@ const plRow = (key, head, p, extra, cur = false, o = {}) => {
 let plEph = null;
 async function planFill() {
   const run = ++plRun, site = st.site, lim = limits(), tab = $('pltable');
-  $('plS').setAttribute('aria-selected', plTab === 'season'); $('plP').setAttribute('aria-selected', plTab !== 'season');
+  $('plS').setAttribute('aria-selected', plTab === 'season'); $('plP').setAttribute('aria-selected', plTab === 'planets'); $('plY').setAttribute('aria-selected', plTab === 'year');
+  if (plTab === 'year') return planYear(run);
   tab.innerHTML = '<p class="note">Working…</p>';
   await new Promise(r => setTimeout(r, 20));
   let html = '';
@@ -1104,8 +1105,47 @@ async function planFill() {
 $('planbtn').onclick = () => { $('dlgPlan').showModal(); planFill(); };
 $('plS').onclick = () => { plTab = 'season'; planFill(); };
 $('plP').onclick = () => { plTab = 'planets'; planFill(); };
+$('plY').onclick = () => { plTab = 'year'; planFill(); };
+
+// Season: the planet over a year around the chosen night, every 3rd night - observable hours (area), altitude at the
+// best moment (line) and disc size (line, own scale); opposition / largest disc marked; a click opens that night
+async function planYear(run) {
+  const site = st.site, lim = limits(), tab = $('pltable'), STEP = 3;
+  const d0 = Date.UTC(st.ymd[0], st.ymd[1] - 1, st.ymd[2]) - 120 * 864e5, N = Math.floor(366 / STEP), a0 = jdFromMs(d0);
+  const e = await ephemerisFor(st.planet, a0, a0 + N * STEP + 1);
+  if (run !== plRun) return;
+  const pts = [];
+  for (let i = 0; i < N && e; i++) {
+    const d = new Date(d0 + i * STEP * 864e5), ymd = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()];
+    const nb = jdFromMs(Date.UTC(ymd[0], ymd[1] - 1, ymd[2], 12)) - site.lon / 360;
+    if (!e.covers(nb) || !e.covers(nb + 1)) continue;
+    const p = nightPlan(e, ymd, site, lim.sun, lim.alt, 10), b = p.observableMinutes ? bestOf(p) : p.maxJd;
+    pts.push({ ymd, ms: d.getTime(), h: p.observableMinutes / 60, alt: p.observableMinutes ? altaz(e, 'planet', b, site)[0] : null, size: geometry(e, p.maxJd).eqd });
+    if (i % 10 === 9) { await new Promise(r => setTimeout(r, 0)); if (run !== plRun) return; }
+  }
+  if (!pts.length) { tab.innerHTML = '<p class="note">No data for this year.</p>'; return; }
+  const W = 700, H = 250, L = 34, R = 40, T = 14, B = 28, X = i => L + i / (pts.length - 1) * (W - L - R);
+  const maxH = Math.max(6, Math.ceil(Math.max(...pts.map(q => q.h)) / 2) * 2), Yh = v => H - B - v / maxH * (H - T - B), Ya = v => H - B - v / 90 * (H - T - B);
+  const s0 = Math.min(...pts.map(q => q.size)), s1 = Math.max(...pts.map(q => q.size)), Ys = v => H - B - (v - s0) / ((s1 - s0) || 1) * (H - T - B) * 0.9;
+  let o = `<svg class="season" viewBox="0 0 ${W} ${H}" role="img" aria-label="${NAMES[st.planet]} over the year: observable hours, altitude and size">`;
+  for (const v of [0, maxH / 2, maxH]) o += `<line x1="${L}" x2="${W - R}" y1="${Yh(v)}" y2="${Yh(v)}" class="sg"/><text x="${L - 6}" y="${Yh(v) + 4}" class="sl" text-anchor="end">${v} h</text>`;
+  for (const v of [30, 60]) o += `<text x="${W - R + 6}" y="${Ya(v) + 4}" class="sl sa">${v}°</text>`;
+  pts.forEach((q, i) => { if (q.ymd[2] <= STEP) o += `<text x="${X(i)}" y="${H - 8}" class="sl" text-anchor="middle">${new Date(q.ms).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })}</text><line x1="${X(i)}" x2="${X(i)}" y1="${T}" y2="${H - B}" class="sg"/>`; });
+  o += `<path class="sh" d="M${X(0)} ${Yh(0)} ${pts.map((q, i) => `L${X(i).toFixed(1)} ${Yh(q.h).toFixed(1)}`).join(' ')} L${X(pts.length - 1)} ${Yh(0)}Z"/>`;
+  let dA = '', pen = false; pts.forEach((q, i) => { if (q.alt === null) { pen = false; return; } dA += `${pen ? 'L' : 'M'}${X(i).toFixed(1)} ${Ya(q.alt).toFixed(1)} `; pen = true; });
+  o += `<path class="sa2" d="${dA}"/><path class="ss" d="${pts.map((q, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Ys(q.size).toFixed(1)}`).join(' ')}"/>`;
+  const im = pts.reduce((m, q, i) => (q.size > pts[m].size ? i : m), 0), ic = pts.reduce((m, q, i) => (Math.abs(q.ms - Date.UTC(st.ymd[0], st.ymd[1] - 1, st.ymd[2])) < Math.abs(pts[m].ms - Date.UTC(st.ymd[0], st.ymd[1] - 1, st.ymd[2])) ? i : m), 0);
+  o += `<line x1="${X(ic)}" x2="${X(ic)}" y1="${T}" y2="${H - B}" class="snow"/>`;
+  if (im > 0 && im < pts.length - 1) o += `<circle cx="${X(im)}" cy="${Ys(pts[im].size)}" r="4" class="smax"/><text x="${X(im)}" y="${Ys(pts[im].size) - 9}" class="sl smaxl" text-anchor="middle">${pts[im].size.toFixed(1)}″ · ${new Date(pts[im].ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}</text>`;
+  pts.forEach((q, i) => { o += `<rect x="${(X(i) - (W - L - R) / pts.length / 2).toFixed(1)}" y="${T}" width="${((W - L - R) / pts.length).toFixed(1)}" height="${H - T - B}" class="shit" data-k="${q.ymd.join('-')}"><title>${new Date(q.ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}: ${q.h ? q.h.toFixed(1) + ' h observable, ' + q.alt.toFixed(0) + '° at best' : 'not observable'}, ${q.size.toFixed(1)}″</title></rect>`; });
+  o += '</svg>';
+  const key = `<div class="skey"><span><i class="kh"></i>observable hours</span><span><i class="ka"></i>altitude at the best moment</span><span><i class="ks"></i>disc size ${s0.toFixed(1)}–${s1.toFixed(1)}″</span><span><i class="kn"></i>shown night</span></div>`;
+  $('plnote').textContent = `${NAMES[st.planet]} over a year, every ${STEP}rd night · click a night to open it`;
+  tab.className = 'pltable seasonv';
+  if (run === plRun) tab.innerHTML = o + key;
+}
 $('pltable').addEventListener('click', async ev => {
-  const b = ev.target.closest('.plrow'); if (!b) return;
+  const b = ev.target.closest('.plrow,.shit'); if (!b) return;
   $('dlgPlan').close();
   const k = b.dataset.k;
   if (k.startsWith('p:')) { st.planet = k.slice(2); store.set('planet', st.planet); planets(); credits(); urlState(); await full(true); moonTabs(); setZoom(st.zoom); }
