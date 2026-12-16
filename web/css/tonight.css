@@ -655,7 +655,9 @@ svg.season .shit:hover{fill:rgba(255,255,255,.06)}
 .skyh .playbtn span{position:relative}
 .skyh .playbtn .pz,.skyh .playbtn[aria-pressed=true] .pp{display:none}
 .skyh .playbtn[aria-pressed=true] .pz{display:inline}
-.skyh .playbtn+.note{margin-left:auto}
+.skyh .playbtn{margin-left:4px}
+.skyh .playbtn b{font-weight:inherit}
+@media (max-width:640px){.skyh{flex-wrap:nowrap}.skyh .playbtn b{display:none}#skynote .kb{display:none}.skyh .playbtn{flex:none}}
 
 /* Light theme (system light, never with night vision): the "paper" parts - dialogs, the settings menu and the
    calendar - turn light; the stage (planet, events, altitude chart) stays dark because it is the night sky */

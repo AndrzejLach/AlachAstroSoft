@@ -1271,7 +1271,7 @@ function goTo(j) { st.cur = j; evlist(); schedule(); }
 // a link that opens this planet, night and moment (UT in the link, shown in the reader's own settings)
 // Play the night: the moment runs from where it is (or dusk) to dawn in ~15 s; any drag, key or the button stops it
 let playRaf = 0;
-function playStop() { cancelAnimationFrame(playRaf); playRaf = 0; $('play').querySelector('span').textContent = 'Play the night'; $('play').setAttribute('aria-pressed', 'false'); $('play').style.setProperty('--p', 0); }
+function playStop() { cancelAnimationFrame(playRaf); playRaf = 0; $('play').querySelector('span').innerHTML = 'Play<b> the night</b>'; $('play').setAttribute('aria-pressed', 'false'); $('play').style.setProperty('--p', 0); }
 $('play').onclick = () => {
   if (playRaf) return playStop();
   if (!plan) return;
