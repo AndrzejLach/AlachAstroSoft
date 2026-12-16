@@ -3,6 +3,7 @@
 import {
   D, Pack, Ephemeris, jdFromMs, msFromJd, nightOf, tonightOf, nightPlan, altaz, airmass, parallactic,
   geometry, moonsAt, sunDir, nightEvents, grsLon, SUN_HORIZON, gast, constellation, magnitude, moonInfo,
+  dispersionArcsec, refractionDeg, marsLs, marsSeason, elongation, dichotomy,
 } from './ephem.js';
 
 const $ = id => document.getElementById(id);
@@ -58,6 +59,7 @@ const st = {
 };
 
 // --- formatting ---------------------------------------------------------------------------------------
+const dicho = {};   // next dichotomy per planet and 10-day span (Moment panel)
 const pad = n => String(n).padStart(2, '0');
 // One time everywhere: UT or the browser's local time (the time setting in the top bar).
 // "local time" is the site's time zone (an IANA zone kept with the site; this device's zone until one is chosen),
@@ -259,7 +261,9 @@ function header() {
     $('vw').innerHTML = `<strong>${hm(w[0])} – ${hm(w[1])}</strong> ${tzName()}` +
       (plan.observable.length > 1 ? ` · ${plan.observable.length} stretches` : '');
     const ab = altaz(eph, 'planet', b, st.site)[0], am = airmass(ab);
-    $('vb').innerHTML = `<button class="linkbtn" data-go="${b}" title="Show this moment">Best ${hm(b)}</button> · ${ab.toFixed(0)}° high` + (am ? ` · airmass ${am.toFixed(2)}` : '');
+    const dsp = dispersionArcsec(ab, st.site.elev || 0);
+    $('vb').innerHTML = `<button class="linkbtn" data-go="${b}" title="Show this moment">Best ${hm(b)}</button> · ${ab.toFixed(0)}° high` + (am ? ` · airmass ${am.toFixed(2)}` : '')
+      + ` · <span title="How far the air pulls red and blue apart at this altitude (colour camera R and B)${dsp > 0.5 ? '; an ADC corrects it' : ''}">dispersion ${dsp.toFixed(1)}″</span>`;
   } else {
     vh.textContent = `${name} is not observable this night`; vh.className = 'no';
     const b = best(), ab = altaz(eph, 'planet', b, st.site)[0];
@@ -307,6 +311,21 @@ function moment() {
   if (g.ringB !== undefined) rows.push(['Ring tilt B', g.ringB.toFixed(2) + '°']);
   if (g.illum < 0.995) rows.push(['Illuminated', (g.illum * 100).toFixed(1) + ' %']);
   if (a > 0) rows.push(['Parallactic angle', parallactic(eph, j, st.site).toFixed(1) + '°']);
+  // for imagers: refraction lifts the planet; the air spreads its colours (an ADC takes that out)
+  if (a > -1) {
+    const rf = refractionDeg(a);
+    rows.push(['Refraction', `+${(rf * 60).toFixed(1)}′ · seen at ${(a + rf).toFixed(1)}°`]);
+    const dsp = dispersionArcsec(a, st.site.elev || 0);
+    rows.push(['Dispersion R–B', `${dsp.toFixed(2)}″ · ${(dsp / g.eqd * 100).toFixed(0)} % of the disc${dsp > 0.5 ? ' · ADC helps' : ''}`, dsp > 1.5]);
+  }
+  if (st.planet === 'mars') { const ls = marsLs(j); rows.push(['Season (Ls)', `${ls.toFixed(1)}° · ${marsSeason(ls)}`]); }
+  if (st.planet === 'venus' || st.planet === 'mercury') {
+    const el = elongation(eph, j); rows.push(['Elongation', `${el.deg.toFixed(1)}° ${el.side} · ${el.side === 'east' ? 'evening' : 'morning'} sky`]);
+    // the next dichotomy can be in next year's data: loaded once, then the panel is drawn again
+    const key = st.planet + Math.floor(j / 10), dc = dicho[key];
+    if (dc === undefined) { dicho[key] = null; ephemerisFor(st.planet, j, j + 250).then(e => { dicho[key] = e ? dichotomy(e, j) : null; if (dicho[key] !== null) moment(); }); }
+    else if (dc !== null) rows.push(['Half lit (dichotomy)', day(dc)]);
+  }
   // the Moon: a bright one near the planet brightens the sky around it
   const mo = moonInfo(eph, j, st.site);
   rows.push(['Moon', `${(mo.lit * 100).toFixed(0)} % · ${mo.alt > 0 ? mo.alt.toFixed(0) + '° high' : 'down'} · ${mo.away.toFixed(0)}° away`, mo.alt > 0 && mo.lit > 0.5 && mo.away < 15]);

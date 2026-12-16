@@ -368,3 +368,59 @@ export function magnitude(planet, r, delta, ph, o = {}) {
   }
   return NaN;
 }
+
+// --- for imagers: atmosphere and seasons --------------------------------------------------------------
+
+// n - 1 of dry air (Edlen 1966 standard air, scaled to P and T), as the app's ADC helper uses
+export function refractivity(um, hPa = 1013.25, tC = 10) {
+  const s2 = (1 / um) ** 2;
+  return (8342.13 + 2406030 / (130 - s2) + 15997 / (38.9 - s2)) * 1e-8 * (hPa / 1013.25) * (288.15 / (273.15 + tC));
+}
+// red and blue images of a point pulled apart by the air (arcsec) at that altitude, a colour camera's B (0.47 um) and R (0.62 um)
+export function dispersionArcsec(alt, elevM = 0, blueUm = 0.47, redUm = 0.62) {
+  const p = 1013.25 * Math.exp(-elevM / 8434), a = Math.max(alt, 3);
+  return (refractivity(blueUm, p) - refractivity(redUm, p)) / Math.tan(a * D) * 206264.806;
+}
+// refraction (deg) for an airless altitude, Saemundsson (1986), 10 C and 1010 hPa
+export function refractionDeg(alt) {
+  if (alt < -1.5) return 0;
+  return 1.02 / Math.tan((alt + 10.3 / (alt + 5.11)) * D) / 60;
+}
+// Mars' areocentric solar longitude Ls (deg), Allison & McEwen (2000), good to about 0.01 deg
+export function marsLs(jd) {
+  const t = jd - 2451545, M = (19.3871 + 0.52402073 * t) * D, a = 270.3871 + 0.524038496 * t;
+  const A = [0.0071, 0.0057, 0.0039, 0.0037, 0.0021, 0.002, 0.0018], tau = [2.2353, 2.7543, 1.1177, 15.7866, 2.1354, 2.4694, 32.8493];
+  const phi = [49.409, 168.173, 191.837, 21.736, 15.704, 95.528, 49.095];
+  let pbs = 0; for (let i = 0; i < 7; i++) pbs += A[i] * Math.cos((0.985626 * t / tau[i] + phi[i]) * D);
+  const eq = (10.691 + 3e-7 * t) * Math.sin(M) + 0.623 * Math.sin(2 * M) + 0.05 * Math.sin(3 * M) + 0.005 * Math.sin(4 * M) + 0.0005 * Math.sin(5 * M) + pbs;
+  return (((a + eq) % 360) + 360) % 360;
+}
+export function marsSeason(ls) {
+  const n = ['northern spring', 'northern summer', 'northern autumn', 'northern winter'][Math.floor(ls / 90) % 4];
+  return ls >= 180 && ls <= 330 ? n + ' · dust storm season' : n;
+}
+// angle between the planet and the Sun as seen from Earth (deg), east (evening) or west (morning)
+export function elongation(eph, jd) {
+  const ra = eph.v('ra', jd) * D, de = eph.v('dec', jd) * D, rs = eph.v('sun_ra', jd) * D, ds = eph.v('sun_dec', jd) * D;
+  const c = Math.sin(de) * Math.sin(ds) + Math.cos(de) * Math.cos(ds) * Math.cos(ra - rs);
+  const east = Math.sin(ra - rs) > 0;
+  return { deg: Math.acos(Math.max(-1, Math.min(1, c))) / D, side: east ? 'east' : 'west' };
+}
+// dichotomy: the next moment (within the data loaded) when the disc is half lit
+export function dichotomy(eph, jd, days = 250) {   // the next one only
+  let best = null;
+  for (const dir of [1]) {
+    let a = jd, fa = eph.covers(a) ? eph.v('illum', a) - 0.5 : null;
+    for (let k = 1; k <= days && fa !== null; k++) {
+      const b = jd + dir * k; if (!eph.covers(b)) break;
+      const fb = eph.v('illum', b) - 0.5;
+      if (fa * fb <= 0) {
+        let lo = a, hi = b, flo = fa;
+        for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2, fm = eph.v('illum', m) - 0.5; if (flo * fm <= 0) hi = m; else { lo = m; flo = fm; } }
+        const t = (lo + hi) / 2; if (best === null || Math.abs(t - jd) < Math.abs(best - jd)) best = t; break;
+      }
+      a = b; fa = fb;
+    }
+  }
+  return best;
+}

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { Pack, Ephemeris, altaz, nightPlan, geometry, moonsAt, grsTransits, msFromJd, constellation, magnitude, moonRaDec, tonightOf, sunAltLow, jdFromMs } from '../js/ephem.js';
+import { Pack, Ephemeris, altaz, nightPlan, geometry, moonsAt, grsTransits, msFromJd, constellation, magnitude, moonRaDec, tonightOf, sunAltLow, jdFromMs, dispersionArcsec, refractionDeg, marsLs, elongation } from '../js/ephem.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const gdir = join(here, '..', '..', 'tests', 'data', 'web');
@@ -140,4 +140,18 @@ test('tonight moves to the coming night once the Sun is up (Warsaw, 16 Dec 2026,
   // the low-precision Sun: rises between 06:30 and 06:55 UT that day
   const alt = iso => sunAltLow(jdFromMs(Date.parse(iso)), site);
   assert.ok(alt('2026-12-16T06:30:00Z') < -0.8333 && alt('2026-12-16T06:55:00Z') > -0.8333);
+});
+
+test('imaging facts: dispersion as the app core, refraction, Mars Ls, Venus elongation', () => {
+  // the core's dispersion_arcsec: 1.1434" at 30 deg (sea level), 2.3220" at 15 deg from 500 m
+  assert.ok(Math.abs(dispersionArcsec(30) - 1.143444) < 1e-4);
+  assert.ok(Math.abs(dispersionArcsec(15, 500) - 2.321962) < 1e-4);
+  // Saemundsson: about 29' at the horizon, 1' at 45 deg
+  assert.ok(Math.abs(refractionDeg(0) * 60 - 29.0) < 0.5);
+  assert.ok(Math.abs(refractionDeg(45) * 60 - 1.0) < 0.05);
+  // Allison & McEwen (2000), their worked example: 2000 Jan 6 0h UT, Ls 277.18758
+  assert.ok(Math.abs(marsLs(2451549.5) - 277.18758) < 0.01);
+  // Venus 2026-05-11 0h UT: Skyfield gives 29.8133 deg east of the Sun
+  const e = elongation(load('venus-2026-05-09'), 2461170.5);
+  assert.ok(Math.abs(e.deg - 29.8133) < 0.01, String(e.deg)); assert.equal(e.side, 'east');
 });
