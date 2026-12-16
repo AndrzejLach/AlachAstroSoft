@@ -562,8 +562,8 @@ dialog h2:focus{outline:none}
 /* add to calendar */
 .evics{display:block;grid-column:1/-1;justify-self:start;white-space:nowrap;margin:8px 0 2px}
 /* Plan ahead columns: fixed widths so every row lines up, numbers right-aligned, one header row */
-.pltable .plrow{grid-template-columns:118px minmax(60px,1fr) 92px 104px 92px 56px}
-.pltable.evc .plrow{grid-template-columns:118px minmax(60px,1fr) 92px 104px 92px 56px 56px}
+.pltable .plrow{grid-template-columns:144px minmax(60px,1fr) 92px 104px 92px 56px}
+.pltable.evc .plrow{grid-template-columns:144px minmax(60px,1fr) 92px 104px 92px 56px 56px}
 .plv,.ple,.plx{text-align:right}
 .plw,.plb{white-space:nowrap}
 .plx{color:var(--muted);white-space:nowrap}
@@ -611,3 +611,6 @@ h1,h2,h3,#vh{text-wrap:balance}
   .pltable .plw{grid-column:1}.pltable .plb{grid-column:2}.pltable .ple{grid-column:3;font-size:12.5px}
   .pltable .plx{grid-column:4;font-size:12.5px}
 }
+
+.plh .plcur{margin-left:6px;padding:1px 6px;border-radius:4px;font-style:normal;font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent)}
+@media (max-width:640px){.plh .plcur{display:none}}

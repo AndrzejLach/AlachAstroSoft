@@ -1003,7 +1003,7 @@ const plRow = (key, head, p, extra, cur = false) => {
   const strip = plSeg(p.sunset, p.sunrise, 'tw') + (p.dark ? plSeg(p.dark[0], p.dark[1], 'dk') : '')
     + p.observable.map(o => plSeg(o[0], o[1], 'ob', `${hm(o[0])}–${hm(o[1])} observable`)).join('')
     + (mins ? `<b style="left:${plX(b).toFixed(2)}%" title="Best ${hm(b)}, ${ab.toFixed(0)}°"></b>` : '');
-  return `<button class="plrow${mins ? '' : ' none'}${cur ? ' cur' : ''}" data-k="${key}"${cur ? ' aria-current="true"' : ''}><span class="plh">${head}</span>`
+  return `<button class="plrow${mins ? '' : ' none'}${cur ? ' cur' : ''}" data-k="${key}"${cur ? ` aria-current="true" title="${key.startsWith('p:') ? 'The planet' : 'The night'} shown on the page"` : ''}><span class="plh">${head}${cur ? '<em class="plcur">shown</em>' : ''}</span>`
     + `<span class="pltl" aria-hidden="true">${strip}</span>`
     + `<span class="plv">${mins ? span(mins / 1440) : '<span title="Not observable" aria-label="Not observable">—</span>'}</span>`
     + `<span class="plw">${w ? hm(w[0]) + '–' + hm(w[1]) : ''}</span>`
