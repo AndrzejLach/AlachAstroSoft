@@ -299,37 +299,42 @@ function moment() {
       + (m.eclipsed ? ', in the shadow' : '')).concat(moonsAt(eph, j, g).filter(m => m.shadow).map(m => `${m.name}'s shadow on the planet`)) : [];
   $('disc').setAttribute('aria-label', `${NAMES[st.planet]} at ${hm(j)} ${tzName()}, ${a.toFixed(0)}° high` + (ms.length ? '. ' + ms.join('; ') + '.' : '.'));
   $('ms').textContent = tzName() + ' · ' + day(j);
-  const am = airmass(a), dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  const rows = [
-    ['Altitude', a.toFixed(1) + '°', a < lim.alt], ['Airmass', am ? am.toFixed(2) : '–', a < lim.alt],
-    ['Azimuth', z.toFixed(0) + '° ' + dirs[Math.round(z / 45) % 8]],
-    ['Sun', sa.toFixed(0) + '° · ' + twi(sa), sa > lim.sun],
-    ...Object.entries(g.cm).map(([s, v]) => [`CM ${s}`, v.toFixed(1) + '°']),
-    ['Diameter · P', `${g.eqd.toFixed(2)}″ · ${g.P.toFixed(2)}°`],
-    ['De · phase', `${g.De.toFixed(2)}° · ${g.phase.toFixed(1)}°`],
-  ];
-  if (g.ringB !== undefined) rows.push(['Ring tilt B', g.ringB.toFixed(2) + '°']);
-  if (g.illum < 0.995) rows.push(['Illuminated', (g.illum * 100).toFixed(1) + ' %']);
-  if (a > 0) rows.push(['Parallactic angle', parallactic(eph, j, st.site).toFixed(1) + '°']);
-  // for imagers: refraction lifts the planet; the air spreads its colours (an ADC takes that out)
-  if (a > -1) {
-    const rf = refractionDeg(a);
-    rows.push(['Refraction', `+${(rf * 60).toFixed(1)}′ · seen at ${(a + rf).toFixed(1)}°`]);
+  // three groups (where the planet is, what the air does to the picture, the disc), one short value per line and
+  // any detail after it, muted; the explanation of each row on hover
+  const am = airmass(a), dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], up = a > -1, rf = up ? refractionDeg(a) : 0;
+  const rows = [['#', 'Sky'],
+    ['Altitude', a.toFixed(1) + '°', a < lim.alt, up ? `+${(rf * 60).toFixed(1)}′ refraction` : '', 'Airless altitude; the air lifts what you see by the refraction'],
+    ['Airmass', am ? am.toFixed(2) : '–', a < lim.alt],
+    ['Azimuth', z.toFixed(0) + '°', false, dirs[Math.round(z / 45) % 8]],
+    ['Sun', sa.toFixed(0) + '°', sa > lim.sun, twi(sa)]];
+  // the Moon: a bright one near the planet brightens the sky around it
+  const mo = moonInfo(eph, j, st.site);
+  rows.push(['Moon', (mo.lit * 100).toFixed(0) + ' % lit', mo.alt > 0 && mo.lit > 0.5 && mo.away < 15,
+    `${mo.alt > 0 ? mo.alt.toFixed(0) + '° high' : 'down'} · ${mo.away.toFixed(0)}° away`, 'Moon phase, altitude and distance from the planet']);
+  // for imagers: the air spreads the colours (an ADC takes that out) and turns the picture against the sky
+  if (up) {
     const dsp = dispersionArcsec(a, st.site.elev || 0);
-    rows.push(['Dispersion R–B', `${dsp.toFixed(2)}″ · ${(dsp / g.eqd * 100).toFixed(0)} % of the disc${dsp > 0.5 ? ' · ADC helps' : ''}`, dsp > 1.5]);
+    rows.push(['#', 'Imaging'],
+      ['Dispersion', dsp.toFixed(2) + '″', dsp > 1.5, `${(dsp / g.eqd * 100).toFixed(0)} % of disc${dsp > 0.5 ? ' · use ADC' : ''}`, 'Red to blue (0.62 to 0.47 µm) spread from the atmosphere; above ~0.5″ an ADC helps'],
+      ['Parallactic', parallactic(eph, j, st.site).toFixed(1) + '°', false, '', 'Angle between celestial north and the zenith direction: the axis of dispersion']);
   }
-  if (st.planet === 'mars') { const ls = marsLs(j); rows.push(['Season (Ls)', `${ls.toFixed(1)}° · ${marsSeason(ls)}`]); }
+  rows.push(['#', 'Disc'],
+    ...Object.entries(g.cm).map(([s, v]) => [`CM ${s}`, v.toFixed(1) + '°', false, '', `Central meridian longitude, System ${s}`]),
+    ['Diameter', g.eqd.toFixed(2) + '″', false, '', 'Equatorial diameter'],
+    ['Pole angle P', g.P.toFixed(2) + '°', false, '', 'Position angle of the north pole, from celestial north through east'],
+    ['De · Ds', `${g.De.toFixed(2)}°`, false, `${g.Ds.toFixed(2)}°`, 'Sub-Earth and sub-Solar latitudes']);
+  if (g.ringB !== undefined) rows.push(['Ring tilt B', g.ringB.toFixed(2) + '°']);
+  if (g.illum < 0.995) rows.push(['Phase', (g.illum * 100).toFixed(1) + ' % lit', false, `angle ${g.phase.toFixed(1)}°`, 'Illuminated fraction and phase angle']);
+  if (st.planet === 'mars') { const ls = marsLs(j); rows.push(['Season Ls', ls.toFixed(1) + '°', false, marsSeason(ls).replace('northern ', 'N ').replace(' · dust storm season', ' · dust storms'), 'Areocentric longitude of the Sun; dust storms mostly at Ls 180–330°']); }
   if (st.planet === 'venus' || st.planet === 'mercury') {
-    const el = elongation(eph, j); rows.push(['Elongation', `${el.deg.toFixed(1)}° ${el.side} · ${el.side === 'east' ? 'evening' : 'morning'} sky`]);
+    const el = elongation(eph, j); rows.push(['Elongation', el.deg.toFixed(1) + '°', false, `${el.side === 'east' ? 'E · evening' : 'W · morning'} sky`, 'Angle from the Sun']);
     // the next dichotomy can be in next year's data: loaded once, then the panel is drawn again
     const key = st.planet + Math.floor(j / 10), dc = dicho[key];
     if (dc === undefined) { dicho[key] = null; ephemerisFor(st.planet, j, j + 250).then(e => { dicho[key] = e ? dichotomy(e, j) : null; if (dicho[key] !== null) moment(); }); }
-    else if (dc !== null) rows.push(['Half lit (dichotomy)', day(dc)]);
+    else if (dc !== null) { const d = day(dc).split(' '); rows.push(['Dichotomy', d.slice(1, 3).join(' '), false, d[3], 'The next half-lit phase (theory; observed a few days off)']); }
   }
-  // the Moon: a bright one near the planet brightens the sky around it
-  const mo = moonInfo(eph, j, st.site);
-  rows.push(['Moon', `${(mo.lit * 100).toFixed(0)} % · ${mo.alt > 0 ? mo.alt.toFixed(0) + '° high' : 'down'} · ${mo.away.toFixed(0)}° away`, mo.alt > 0 && mo.lit > 0.5 && mo.away < 15]);
-  $('mkv').innerHTML = rows.map(([k, v, w]) => `<dt>${k}</dt><dd class="${w ? 'warn' : ''}">${v}</dd>`).join('');
+  $('mkv').innerHTML = rows.map(([k, v, w, n, t]) => k === '#' ? `<dt class="kvg">${v}</dt><dd class="kvg" aria-hidden="true"></dd>`
+    : `<dt${t ? ` title="${t}"` : ''}>${k}</dt><dd class="${w ? 'warn' : ''}">${v}${n ? `<small>${n}</small>` : ''}</dd>`).join('');
   const nx = events.filter(e => e.a > j).slice(0, 2);
   $('mnext').innerHTML = nx.length ? nx.map(e => `<dt>${esc(label(e))}</dt><dd>in ${span(e.a - j)}</dd>`).join('') : '<dt>Nothing more tonight</dt><dd></dd>';
   const b = $('badge');
