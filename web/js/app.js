@@ -990,11 +990,21 @@ function planets() {
 }
 // --- plan ahead: this planet's coming nights, or every planet on this night ---------------------------------
 let plTab = 'season', plRun = 0;
-const plRow = (key, head, p, extra) => {
+// the night as a strip on one clock scale for every row (15:00 to 09:00 local): twilight, darkness, the observable
+// window and the best moment, so the window can be seen moving from night to night
+const PL_H0 = 15, PL_SPAN = 18;
+const plX = jd => { const ms = msFromJd(jd), d = new Date(ms + offMs(ms)), h = d.getUTCHours() + d.getUTCMinutes() / 60;
+  return Math.max(0, Math.min(100, ((h - PL_H0 + 24) % 24) / PL_SPAN * 100)); };
+const plSeg = (a, b, cls, title = '') => { if (a == null || b == null) return ''; const x = plX(a), w = Math.max(0, plX(b) - x);
+  return w ? `<i class="${cls}" style="left:${x.toFixed(2)}%;width:${w.toFixed(2)}%"${title ? ` title="${title}"` : ''}></i>` : ''; };
+const plRow = (key, head, p, extra, cur = false) => {
   const w = p.observable.length ? p.observable.reduce((x, y) => (y[1] - y[0] > x[1] - x[0] ? y : x)) : null;
   const b = bestOf(p), ab = altaz(plEph, 'planet', b, st.site)[0], mins = p.observableMinutes;
-  return `<button class="plrow${mins ? '' : ' none'}" data-k="${key}"><span class="plh">${head}</span>`
-    + `<span class="plbar"><i style="width:${Math.min(100, mins / 6).toFixed(1)}%"></i></span>`
+  const strip = plSeg(p.sunset, p.sunrise, 'tw') + (p.dark ? plSeg(p.dark[0], p.dark[1], 'dk') : '')
+    + p.observable.map(o => plSeg(o[0], o[1], 'ob', `${hm(o[0])}–${hm(o[1])} observable`)).join('')
+    + (mins ? `<b style="left:${plX(b).toFixed(2)}%" title="Best ${hm(b)}, ${ab.toFixed(0)}°"></b>` : '');
+  return `<button class="plrow${mins ? '' : ' none'}${cur ? ' cur' : ''}" data-k="${key}"${cur ? ' aria-current="true"' : ''}><span class="plh">${head}</span>`
+    + `<span class="pltl" aria-hidden="true">${strip}</span>`
     + `<span class="plv">${mins ? span(mins / 1440) : '<span title="Not observable" aria-label="Not observable">—</span>'}</span>`
     + `<span class="plw">${w ? hm(w[0]) + '–' + hm(w[1]) : ''}</span>`
     + `<span class="plb">${mins ? hm(b) + ' · ' + ab.toFixed(0) + '°' : ''}</span>${extra}</button>`;
@@ -1011,6 +1021,7 @@ async function planFill() {
     const e = await ephemerisFor(st.planet, a0, a0 + N + 1);
     $('plnote').textContent = `${NAMES[st.planet]}, ${N} nights from ${day(a0 + 0.5)} · ${tzName()}`;
     const moons = e && (e.moons().length || st.planet === 'jupiter');
+    let mon = -1;
     for (let i = 0; i < N && e; i++) {
       const d = new Date(d0 + i * 864e5), ymd = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()];
       const nb = jdFromMs(Date.UTC(ymd[0], ymd[1] - 1, ymd[2], 12)) - site.lon / 360;
@@ -1019,9 +1030,14 @@ async function planFill() {
       const p = nightPlan(e, ymd, site, lim.sun, lim.alt), g = geometry(e, p.maxJd);
       const ev = moons ? nightEvents(e, p.start, p.end, site, lim.sun, lim.alt, st.planet === 'jupiter' ? st.grs : null).filter(x => x.observable !== 'none') : [];
       const sh = ev.filter(x => x.kind === 'shadow' || x.kind === 'double-shadow').length;
-      const lbl = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+      // a month heading where the month changes; weekday dimmed, weekend nights (Fri, Sat) brighter
+      if (ymd[1] !== mon) { mon = ymd[1]; html += `<div class="plmon">${d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</div>`; }
+      const wd = d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }), we = d.getUTCDay() === 5 || d.getUTCDay() === 6;
+      const lbl = `<span class="wd${we ? ' we' : ''}">${wd}</span>${ymd[2]} ${d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })}`;
+      const evt = ev.length ? `${ev.length} event${ev.length > 1 ? 's' : ''}${sh ? `, ${sh} with a shadow on the disc` : ''}` : 'No events';
+      const isCur = ymd[0] === st.ymd[0] && ymd[1] === st.ymd[1] && ymd[2] === st.ymd[2];
       html += plRow(ymd.join('-'), lbl, p, `<span class="ple">${g.eqd.toFixed(1)}″</span>`
-        + (moons ? `<span class="plx">${ev.length || ''}${sh ? ` <b title="shadow transits">● ${sh}</b>` : ''}</span>` : ''));
+        + (moons ? `<span class="plx" title="${evt}">${ev.length ? `<span class="evn">${ev.length}</span>` : ''}${sh ? `<b class="shd">${sh}</b>` : ''}</span>` : ''), isCur);
       if (i % 8 === 7) { await new Promise(r => setTimeout(r, 0)); if (run !== plRun) return; }
     }
   } else {
@@ -1033,14 +1049,14 @@ async function planFill() {
       if (!e || !e.covers(nb) || !e.covers(nb + 1)) continue;
       plEph = e;
       const p = nightPlan(e, st.ymd, site, lim.sun, lim.alt), g = geometry(e, p.maxJd);
-      html += plRow('p:' + pl, `<i class="pdot" style="--pc:${PLANET_COL[pl]}"></i>${NAMES[pl]}`, p, `<span class="ple">${g.eqd.toFixed(1)}″</span>`);
+      html += plRow('p:' + pl, `<i class="pdot" style="--pc:${PLANET_COL[pl]}"></i>${NAMES[pl]}`, p, `<span class="ple">${g.eqd.toFixed(1)}″</span>`, pl === st.planet);
       if (run !== plRun) return;
     }
   }
   // one header row; the season has an Events column (shadow transits after ●) when the planet has moons
   const evc = plTab === 'season' && (eph && (eph.moons().length || st.planet === 'jupiter'));
   tab.className = 'pltable' + (evc ? ' evc' : '');
-  const head = `<div class="plrow plhead" aria-hidden="true"><span>${plTab === 'season' ? 'Night' : 'Planet'}</span><span></span><span class="plv">Observable</span><span>Window</span><span>Best · alt</span><span class="ple">Size</span>${evc ? '<span class="plx">Events</span>' : ''}</div>`;
+  const head = `<div class="plrow plhead" aria-hidden="true"><span>${plTab === 'season' ? 'Night' : 'Planet'}</span><span class="pltl ax">${[18, 0, 6].map(h => `<em style="left:${((h - PL_H0 + 24) % 24) / PL_SPAN * 100}%">${pad(h)}:00</em>`).join('')}</span><span class="plv">Observable</span><span>Window</span><span>Best · alt</span><span class="ple">Size</span>${evc ? '<span class="plx">Events</span>' : ''}</div>`;
   if (run === plRun) tab.innerHTML = html ? head + html : '<p class="note">No data for these nights.</p>';
 }
 $('planbtn').onclick = () => { $('dlgPlan').showModal(); planFill(); };
