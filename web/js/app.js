@@ -733,21 +733,33 @@ function renderStars() {
 // While the moment moves quickly (dragging, held keys, pinching) the disc is drawn from a smaller texture pass
 // (~4x fewer pixels), and sharp again 150 ms after the last change: smooth on phones, sharp when you stop.
 let discLast = 0, discSettle = 0, discLay = null;
-function drawDisc() {
+// T (optional): draw into another canvas instead of the page's disc - {ctx, W, H, cx, cy, R, jd, dpr, layers} with
+// layers {disc, moons, grid, axis, names, outline}; always north up, east left, no sky, no glow (the Astro gallery's
+// comparison with a photo, through window.AlachPlanets in embed mode)
+function drawDisc(T) {
   if (!plan) return;
-  const tNow = performance.now(), quick = tNow - discLast < 120;
-  discLast = tNow; clearTimeout(discSettle);
-  if (quick) discSettle = setTimeout(() => { discLast = 0; drawDisc(); }, 150);
-  const lay = layout(eph.has('ringB') ? eph.v('ringB', st.cur) : undefined), dpr0 = Math.min(1.5, window.devicePixelRatio || 1);
-  discLay = { ...lay, dpr: dpr0 };
-  $('spin').style.left = lay.cx + 'px'; $('spin').style.top = lay.cy + 'px';
-  const NW = Math.round(lay.W * dpr0), NH = Math.round(cv.clientHeight * dpr0);
-  if (cv.width !== NW || cv.height !== NH) { cv.width = NW; cv.height = NH; }
-  const j = st.cur, g = geometry(eph, j), k = eph.info.polar_radius_km / eph.info.eq_radius_km;
+  const main = !T;
+  let quick = false;
+  if (main) {
+    const tNow = performance.now(); quick = tNow - discLast < 120;
+    discLast = tNow; clearTimeout(discSettle);
+    if (quick) discSettle = setTimeout(() => { discLast = 0; drawDisc(); }, 150);
+  }
+  const lay = main ? layout(eph.has('ringB') ? eph.v('ringB', st.cur) : undefined) : null, dpr0 = main ? Math.min(1.5, window.devicePixelRatio || 1) : (T.dpr || 1);
+  const sky = main ? st.sky : true;
+  const Ly = main ? { disc: true, glow: true, moons: true, orbits: st.orbits, grid: st.grid, axis: st.axis, names: st.names } : T.layers;
+  let NW, NH;
+  if (main) {
+    discLay = { ...lay, dpr: dpr0 };
+    $('spin').style.left = lay.cx + 'px'; $('spin').style.top = lay.cy + 'px';
+    NW = Math.round(lay.W * dpr0); NH = Math.round(cv.clientHeight * dpr0);
+    if (cv.width !== NW || cv.height !== NH) { cv.width = NW; cv.height = NH; }
+  } else { NW = T.W; NH = T.H; }
+  const j = main ? st.cur : T.jd, g = geometry(eph, j), k = eph.info.polar_radius_km / eph.info.eq_radius_km;
   const kd = g.pold / g.eqd, sun = sunDir(g), saturn = st.planet === 'saturn';
   const ext = saturn ? 2.3 : 1;
-  let R = lay.R * dpr0, scale = 1;
-  const maxPx = quick ? 440 : 900;
+  let R = main ? lay.R * dpr0 : T.R, scale = 1;
+  const maxPx = main ? (quick ? 440 : 900) : 1800;
   if (R * ext > maxPx / 2) { scale = (R * ext) / (maxPx / 2); }
   const Rr = R / scale, B = Math.ceil(Rr * ext) + 2, N = 2 * B;
   off.width = off.height = N;
@@ -824,19 +836,22 @@ function drawDisc() {
     d[o] = r; d[o + 1] = gg; d[o + 2] = b; d[o + 3] = 255 * a;
   }
   ctx.putImageData(img, 0, 0);
-  const m = cv.getContext('2d'), cx = lay.cx * dpr0, cy = lay.cy * dpr0;
-  const bg = m.createRadialGradient(cx, cy, R * .9, cx, cy, Math.max(NW, NH) * .8);
-  bg.addColorStop(0, 'rgba(26,32,38,.55)'); bg.addColorStop(1, 'rgba(7,9,11,0)');
-  m.clearRect(0, 0, NW, NH); m.fillStyle = bg; m.fillRect(0, 0, NW, NH);
-  drawStars(lay, g, j);
+  const m = main ? cv.getContext('2d') : T.ctx, cx = main ? lay.cx * dpr0 : T.cx, cy = main ? lay.cy * dpr0 : T.cy;
+  if (main) {
+    const bg = m.createRadialGradient(cx, cy, R * .9, cx, cy, Math.max(NW, NH) * .8);
+    bg.addColorStop(0, 'rgba(26,32,38,.55)'); bg.addColorStop(1, 'rgba(7,9,11,0)');
+    m.clearRect(0, 0, NW, NH); m.fillStyle = bg; m.fillRect(0, 0, NW, NH);
+    drawStars(lay, g, j);
+  }
   m.save(); m.translate(cx, cy);
-  if (st.sky) m.rotate(-g.P * D);
-  // a soft glow round the disc (as through a telescope), so the planet does not look cut out of the black sky
-  const glow = m.createRadialGradient(0, 0, R * .96, 0, 0, R * 2.1);
-  glow.addColorStop(0, 'rgba(233,220,196,.13)'); glow.addColorStop(.35, 'rgba(233,220,196,.045)'); glow.addColorStop(1, 'rgba(233,220,196,0)');
-  m.fillStyle = glow; m.beginPath(); m.arc(0, 0, R * 2.1, 0, 7); m.fill();
+  if (sky) m.rotate(-g.P * D);
+  if (Ly.glow) { // a soft glow round the disc (as through a telescope), so the planet does not look cut out of the black sky
+    const glow = m.createRadialGradient(0, 0, R * .96, 0, 0, R * 2.1);
+    glow.addColorStop(0, 'rgba(233,220,196,.13)'); glow.addColorStop(.35, 'rgba(233,220,196,.045)'); glow.addColorStop(1, 'rgba(233,220,196,0)');
+    m.fillStyle = glow; m.beginPath(); m.arc(0, 0, R * 2.1, 0, 7); m.fill();
+  }
   // orbits (option): the half behind the planet first, so the disc hides it; the front half after the disc
-  const orbits = st.orbits ? orbitPaths(j) : [];
+  const orbits = Ly.orbits ? orbitPaths(j) : [];
   const orbit = front => orbits.forEach((o, i) => {
     m.strokeStyle = moonColour(o.name, i); m.globalAlpha = front ? .22 : .2; m.lineWidth = (front ? 0.8 : 1) * dpr0;
     m.setLineDash(front ? [] : [3 * dpr0, 4 * dpr0]);
@@ -850,10 +865,45 @@ function drawDisc() {
   });
   orbit(false); m.globalAlpha = 1; m.setLineDash([]);
   m.imageSmoothingEnabled = true;
-  m.drawImage(off, -B * scale, -B * scale, N * scale, N * scale);
+  if (Ly.disc) m.drawImage(off, -B * scale, -B * scale, N * scale, N * scale);
+  if (Ly.outline) { // the limb, the terminator and Saturn's ring edges as lines (the comparison's outlines)
+    m.save(); m.lineWidth = 1.3 * dpr0; m.strokeStyle = 'rgba(142,214,255,.9)';
+    m.beginPath(); m.ellipse(0, 0, R, kd * R, 0, 0, 7); m.stroke();
+    const sn = Math.hypot(...sun), s3 = sun.map(v => v / sn), a0 = Math.abs(s3[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    const cr = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    let e1 = cr(s3, a0); const n1 = Math.hypot(...e1); e1 = e1.map(v => v / n1); const e2 = cr(s3, e1);
+    m.strokeStyle = 'rgba(232,181,77,.9)'; m.setLineDash([5 * dpr0, 4 * dpr0]); m.beginPath(); let on = false;
+    for (let i = 0; i <= 360; i++) {
+      const f = i * D, u = [0, 1, 2].map(c => Math.cos(f) * e1[c] + Math.sin(f) * e2[c]);
+      if (u[2] >= 0) { on = false; continue; } // the far side
+      const X = -u[0] * R, Y = -u[1] * kd * R;
+      if (on) m.lineTo(X, Y); else { m.moveTo(X, Y); on = true; }
+    }
+    m.stroke(); m.setLineDash([]);
+    if (saturn && Math.abs(np[2]) > 1e-4) {
+      let f1 = cr(np, [1, 0, 0]); const nf = Math.hypot(...f1); f1 = f1.map(v => v / nf); const f2 = cr(np, f1);
+      m.strokeStyle = 'rgba(142,214,255,.75)';
+      for (const rr of [2.27, 1.53]) {
+        m.beginPath(); let on2 = false;
+        for (let i = 0; i <= 360; i++) {
+          const f = i * D, p3 = [0, 1, 2].map(c => rr * (Math.cos(f) * f1[c] + Math.sin(f) * f2[c])), q = p3[0] ** 2 + (p3[1] / kd) ** 2;
+          if (q < 1 && p3[2] > -Math.sqrt(1 - q)) { on2 = false; continue; } // behind the globe
+          const X = -p3[0] * R, Y = -p3[1] * R;
+          if (on2) m.lineTo(X, Y); else { m.moveTo(X, Y); on2 = true; }
+        }
+        m.stroke();
+      }
+    }
+    // the moons' shadows on the globe, dashed
+    for (const mo of moons) if (mo.shadow) {
+      m.beginPath(); m.arc(-mo.shadow[0] * R, -mo.shadow[1] * R, Math.max(3 * dpr0, mo.r * R) + 2 * dpr0, 0, 7); m.setLineDash([3 * dpr0, 2.5 * dpr0]);
+      m.strokeStyle = 'rgba(232,181,77,.95)'; m.stroke(); m.setLineDash([]);
+    }
+    m.restore();
+  }
   // grid (option): planetographic latitude every 15 deg, longitude every 30 deg in the page's CM system, on the
   // visible hemisphere only and under Saturn's rings where they pass in front of the globe
-  if (st.grid && R > 40 * dpr0) {
+  if (Ly.grid && R > 40 * dpr0) {
     const cm0 = g.cm[cmSys()] ?? 0, ex = [1, 0, 0];
     const pt = (lgDeg, dlDeg) => {
       const lc = Math.atan(k * k * Math.tan(lgDeg * D)), dl = dlDeg * D, cl = Math.cos(lc), sl0 = Math.sin(lc);
@@ -891,7 +941,7 @@ function drawDisc() {
       m.globalAlpha = 1; m.font = `500 ${Math.round(10 * dpr0)}px Geist,system-ui,sans-serif`; m.textAlign = 'center'; m.textBaseline = 'middle';
       const tag = (t, p) => {
         if (!p || p[2] < 0.35) return;
-        m.save(); m.translate(p[0], p[1]); if (st.sky) m.rotate(g.P * D);
+        m.save(); m.translate(p[0], p[1]); if (sky) m.rotate(g.P * D);
         m.strokeStyle = 'rgba(7,9,11,.7)'; m.lineWidth = 3 * dpr0; m.strokeText(t, 0, 0);
         m.fillStyle = 'rgba(231,234,236,.85)'; m.fillText(t, 0, 0); m.restore();
       };
@@ -903,7 +953,7 @@ function drawDisc() {
   }
   // rotation axis (option): through the poles and out past the limb, N at the north end; the pole facing us pierces
   // the disc, the far one starts at the limb
-  if (st.axis && R > 12 * dpr0) {
+  if (Ly.axis && R > 12 * dpr0) {
     const yn = Math.cos(de) * kd * R, out = R * (saturn ? 1.35 : 1.28), limb = kd * R;
     const north = de >= 0, mm = m.getTransform();
     // thin accent line with a soft dark casing: visible on bright discs (Venus, Uranus, Saturn) without shouting;
@@ -919,7 +969,7 @@ function drawDisc() {
     draw(-sgn * limb, -sgn * out, .85);             // far pole's side, from the limb
     m.globalAlpha = .75; m.fillStyle = ACC; m.beginPath(); m.arc(0, sgn * yn, 1.8 * dpr0, 0, 7); m.fill(); // the pole facing us
     m.globalAlpha = .9; m.font = `600 ${Math.round(11 * dpr0)}px Geist,system-ui,sans-serif`; m.textAlign = 'center'; m.textBaseline = 'middle';
-    m.translate(0, -out - 10 * dpr0); if (st.sky) m.rotate(g.P * D);
+    m.translate(0, -out - 10 * dpr0); if (sky) m.rotate(g.P * D);
     m.strokeStyle = 'rgba(7,9,11,.6)'; m.lineWidth = 2.6 * dpr0; m.strokeText('N', 0, 0); m.fillText('N', 0, 0);
     m.restore(); m.setTransform(mm);
   }
@@ -931,7 +981,7 @@ function drawDisc() {
   const dotR = 3 * dpr0, tiny = R < dotR;
   if (tiny) {
     m.beginPath(); m.arc(0, 0, dotR, 0, 7); m.fillStyle = PLANET_COL[st.planet] || '#e7eaec'; m.fill();
-    m.save(); if (st.sky) m.rotate(g.P * D);
+    m.save(); if (sky) m.rotate(g.P * D);
     m.fillStyle = 'rgba(231,234,236,.9)'; m.textAlign = 'left';
     halo(NAMES[st.planet], dotR + 7 * dpr0, 0);
     m.restore();
@@ -939,7 +989,7 @@ function drawDisc() {
   const sd = sunDir(g), sl = Math.hypot(sd[0], sd[1]) || 1;
   // a moon name that would sit on the page's text (night summary, events) is drawn faint
   const cvR = cv.getBoundingClientRect(), csx = cv.width / (cvR.width || 1);
-  const busy = MQ.matches ? [] : [...document.querySelectorAll('.row2 .verdict > :not(.allsky), .row2 .allsky, .row2 .moment > :not([hidden])')]
+  const busy = !main || MQ.matches ? [] : [...document.querySelectorAll('.row2 .verdict > :not(.allsky), .row2 .allsky, .row2 .moment > :not([hidden])')]
     .map(e => e.getBoundingClientRect()).filter(r => r.width && r.height);
   const onText = (t, cx0, cy0) => { // label centred at (cx0, cy0) in the current transform
     if (!busy.length) return false;
@@ -951,7 +1001,7 @@ function drawDisc() {
   };
   const lx = -sd[0] / sl, ly = -sd[1] / sl; // screen direction of the Sun (east is left)
   moons.forEach((mo, i) => {
-    if (mo.occulted) return;
+    if (mo.occulted || !(Ly.moons || Ly.names)) return;
     const x = -mo.x * R, y = -mo.y * R;
     if (Math.abs(x) > NW || Math.abs(y) > NH) return;
     const near = Math.hypot(x, y);
@@ -965,9 +1015,10 @@ function drawDisc() {
       const c = MOON_NATURAL[mo.name] || [214, 218, 221];
       gr.addColorStop(0, rgb(c, 1.15)); gr.addColorStop(0.55, rgb(c, 0.95)); gr.addColorStop(1, rgb(c, 0.45));
     }
-    m.beginPath(); m.arc(x, y, mr, 0, 7); m.fillStyle = gr; m.fill();
-    if (st.names && (R >= 6 * dpr0 || near > 60 * dpr0)) { // no names crowding round a dot
-      m.save(); m.translate(x, y); if (st.sky) m.rotate(g.P * D);
+    if (Ly.moons) { m.beginPath(); m.arc(x, y, mr, 0, 7); m.fillStyle = gr; m.fill(); }
+    else if (Ly.outline) { m.save(); m.beginPath(); m.arc(x, y, mr + 2 * dpr0, 0, 7); m.lineWidth = 1.3 * dpr0; m.strokeStyle = moonColour(mo.name, i); m.stroke(); m.restore(); }
+    if (Ly.names && (R >= 6 * dpr0 || near > 60 * dpr0)) { // no names crowding round a dot
+      m.save(); m.translate(x, y); if (sky) m.rotate(g.P * D);
       m.fillStyle = moonColour(mo.name, i); m.textAlign = 'center';
       const txt = mo.name + (mo.eclipsed ? ' (eclipsed)' : '');
       if (onText(txt, 0, -(mr + 12 * dpr0))) m.globalAlpha = 0.2;
@@ -975,9 +1026,9 @@ function drawDisc() {
       m.restore();
     }
   });
-  if (st.names && st.planet === 'jupiter' && R > 70 * dpr0) { // belt and GRS labels only when the disc is big enough
+  if (Ly.names && st.planet === 'jupiter' && R > 70 * dpr0) { // belt and GRS labels only when the disc is big enough
     m.fillStyle = 'rgba(142,214,255,.95)';
-    const lab = (t, x, y, al) => { m.save(); m.translate(x, y); if (st.sky) m.rotate(g.P * D); m.textAlign = al; halo(t, 0, 0); m.restore(); };
+    const lab = (t, x, y, al) => { m.save(); m.translate(x, y); if (sky) m.rotate(g.P * D); m.textAlign = al; halo(t, 0, 0); m.restore(); };
     for (const [n, la] of BELTS) {
       const lc = Math.atan(k * k * Math.tan(la * D)), yy = Math.sin(lc) * Math.cos(de) * k;
       lab(n, R + 14 * dpr0, -yy * R, 'left');
@@ -989,7 +1040,7 @@ function drawDisc() {
       if (P[2] < -0.15) lab('GRS', -P[0] * R, -P[1] * k * R + 18 * dpr0, 'center');
     }
   }
-  if (st.names && st.planet === 'mars' && R > 70 * dpr0) { // surface feature names on the visible, lit side
+  if (Ly.names && st.planet === 'mars' && R > 70 * dpr0) { // surface feature names on the visible, lit side
     m.fillStyle = 'rgba(142,214,255,.95)';
     m.font = `500 ${Math.round(11.5 * dpr0)}px Geist,system-ui,sans-serif`;
     const cm = g.cm.IAU ?? g.cm[Object.keys(g.cm)[0]];
@@ -999,13 +1050,13 @@ function drawDisc() {
       const P = [Math.cos(lc) * Math.sin(dl), pole[1] * sl + obs[1] * cl, pole[2] * sl + obs[2] * cl];
       if (P[2] > -0.35) continue; // keep off the limb
       const pt = [-P[0], -P[1] * k];
-      m.save(); m.translate(pt[0] * R, pt[1] * R); if (st.sky) m.rotate(g.P * D);
+      m.save(); m.translate(pt[0] * R, pt[1] * R); if (sky) m.rotate(g.P * D);
       m.beginPath(); m.arc(0, 0, 1.6 * dpr0, 0, 7); m.fill();
       m.textAlign = 'center'; halo(n, 0, -9 * dpr0); m.restore();
     }
   }
   m.restore();
-  credits();
+  if (main) credits();
 }
 
 // --- wiring ----------------------------------------------------------------------------------------------
@@ -1534,6 +1585,16 @@ async function start() {
   requestAnimationFrame(() => setTimeout(loadStars, 0));
   // offline at the telescope: the page and the nights already opened are kept (sw.js)
   if (EMBED) {
+    // for the Astro gallery's comparison: the disc at any moment of this night into a canvas, and its facts
+    window.AlachPlanets = {
+      async ready() { for (let i = 0; i < 300 && !plan; i++) await new Promise(r => setTimeout(r, 50)); if (plan) await texture(st.planet); return !!plan; },
+      render(o) {
+        const c = document.createElement('canvas'); c.width = o.W; c.height = o.H;
+        drawDisc({ ctx: c.getContext('2d'), W: o.W, H: o.H, cx: o.cx ?? o.W / 2, cy: o.cy ?? o.H / 2, R: o.R, jd: o.jd ?? st.cur, dpr: o.dpr || 1, layers: o.layers || { disc: true, moons: true } });
+        return c;
+      },
+      facts(jd = st.cur) { const g = geometry(eph, jd); return { planet: st.planet, jd, cm: g.cm, P: g.P, De: g.De, eqd: g.eqd, polarRatio: g.pold / g.eqd, ringB: g.ringB, illum: g.illum, moons: moonsAt(eph, jd, g).map(mm => ({ name: mm.name, x: mm.x, y: mm.y, transit: mm.transit, occulted: mm.occulted, eclipsed: mm.eclipsed, shadow: mm.shadow })) }; },
+    };
     // the brand opens the full page in a new tab (same planet, night and moment, the visitor's own settings)
     document.documentElement.classList.add('embed');
     const a = document.querySelector('.brand a'), u = () => { const q = new URL(location.href); for (const k of ['embed', 'lat', 'lon']) q.searchParams.delete(k); return q.pathname + q.search; };
