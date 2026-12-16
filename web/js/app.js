@@ -42,18 +42,23 @@ const ACC = getComputedStyle(document.documentElement).getPropertyValue('--acc')
 const ZOOM = [1e-7, 1.8]; // the disc's zoom range (1 = default size); the real floor is zoomMin(): ~90 deg of sky across the window
 const FIELD_MAX = 90; // deg across the window at the furthest zoom-out
 
+const params = new URLSearchParams(location.search);
+// embed=1: shown inside another page (the Astro gallery's overlay). It reads the visitor's settings but never
+// writes them (changes live for this view only), takes the site from lat/lon, asks for no location
+const EMBED = params.get('embed') === '1';
+const mem = {};
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('pt.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('pt.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
+  get(k, d) { if (k in mem) return mem[k]; try { const v = localStorage.getItem('pt.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { if (EMBED) { mem[k] = v; return; } try { localStorage.setItem('pt.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
+const siteParam = (() => { const la = parseFloat(params.get('lat')), lo = parseFloat(params.get('lon')); return Math.abs(la) <= 90 && Math.abs(lo) <= 180 ? { lat: la, lon: lo } : null; })();
 
 let manifest = null, eph = null, plan = null, events = [], strip = null;
 const ephs = {}, textures = {};
-const params = new URLSearchParams(location.search);
 const DEV_ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } })();
 const st = {
   planet: params.get('p') || store.get('planet', 'jupiter'),
-  site: store.get('site', { lat: 52.0, lon: 20.0 }),
+  site: siteParam || store.get('site', { lat: 52.0, lon: 20.0 }),
   ymd: null, cur: null, sky: store.get('sky', true), names: store.get('names', true), orbits: store.get('orbits', true), grid: store.get('grid', true), axis: store.get('axis', true),
   showOut: false, openEv: null, grs: null, alim: (v => (Number.isFinite(v) ? v : null))(store.get('alim', null)), tz: store.get('tz', 'local') === 'ut' ? 'ut' : 'local', zone: store.get('zone', null) || DEV_ZONE, zoom: Math.min(ZOOM[1], Math.max(ZOOM[0], store.get('zoom', 1))), skyMode: store.get('skyMode', 'a'), tab: store.get('tab', 'e'), mt: '',
 };
@@ -1382,7 +1387,7 @@ function locate(auto) {
 }
 $('geo').onclick = () => locate(false);
 async function autoLocate() {
-  if (!navigator.geolocation) return;
+  if (!navigator.geolocation || EMBED) return;
   let state = 'prompt';
   try { state = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch { /* no Permissions API: treat as not asked */ }
   if (state === 'granted' || (state === 'prompt' && !store.get('geoAsked', false) && store.get('site', null) === null)) locate(true);
@@ -1528,6 +1533,13 @@ async function start() {
   urlState();
   requestAnimationFrame(() => setTimeout(loadStars, 0));
   // offline at the telescope: the page and the nights already opened are kept (sw.js)
+  if (EMBED) {
+    // the brand opens the full page in a new tab (same planet, night and moment, the visitor's own settings)
+    document.documentElement.classList.add('embed');
+    const a = document.querySelector('.brand a'), u = () => { const q = new URL(location.href); for (const k of ['embed', 'lat', 'lon']) q.searchParams.delete(k); return q.pathname + q.search; };
+    a.target = '_blank'; a.rel = 'noopener'; a.title = 'Open AlachPlanets in a new tab'; a.href = u();
+    a.addEventListener('pointerenter', () => { a.href = u(); }); a.addEventListener('focus', () => { a.href = u(); });
+  }
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
   autoLocate();
   const ro = new ResizeObserver(() => schedule()); ro.observe(skyEl); ro.observe(cv.parentElement); ro.observe(document.querySelector('.stage>.sky'));
