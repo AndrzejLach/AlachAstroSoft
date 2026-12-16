@@ -614,3 +614,6 @@ h1,h2,h3,#vh{text-wrap:balance}
 
 .plh .plcur{margin-left:6px;padding:1px 6px;border-radius:4px;font-style:normal;font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent)}
 @media (max-width:640px){.plh .plcur{display:none}}
+/* the lines under the verdict sit close together: what it is, the window, the best moment */
+.verdict #vc{margin-top:4px;line-height:1.35}
+.verdict #vw,.verdict #vb{margin-top:1px;line-height:1.35}
