@@ -618,3 +618,7 @@ h1,h2,h3,#vh{text-wrap:balance}
 .verdict #vc{margin-top:16px;line-height:1.35}
 .verdict #vb+.facts{margin-top:12px}   /* the same gap above the planet line and above the facts */
 .verdict #vw,.verdict #vb{margin-top:1px;line-height:1.35}
+
+/* Plan ahead: event marks under the strip (colour of the moon or GRS) and the best nights' star */
+.pltl u{position:absolute;bottom:0;width:3px;height:4px;margin-left:-1.5px;border-radius:1px;background:var(--ec)}
+.plh .pltop{margin-left:6px;font-style:normal;font-size:12px;color:#f2c94c}

@@ -1016,13 +1016,14 @@ const plX = jd => { const ms = msFromJd(jd), d = new Date(ms + offMs(ms)), h = d
   return Math.max(0, Math.min(100, ((h - PL_H0 + 24) % 24) / PL_SPAN * 100)); };
 const plSeg = (a, b, cls, title = '') => { if (a == null || b == null) return ''; const x = plX(a), w = Math.max(0, plX(b) - x);
   return w ? `<i class="${cls}" style="left:${x.toFixed(2)}%;width:${w.toFixed(2)}%"${title ? ` title="${title}"` : ''}></i>` : ''; };
-const plRow = (key, head, p, extra, cur = false) => {
+const plRow = (key, head, p, extra, cur = false, o = {}) => {
   const w = p.observable.length ? p.observable.reduce((x, y) => (y[1] - y[0] > x[1] - x[0] ? y : x)) : null;
   const b = bestOf(p), ab = altaz(plEph, 'planet', b, st.site)[0], mins = p.observableMinutes;
   const strip = plSeg(p.sunset, p.sunrise, 'tw') + (p.dark ? plSeg(p.dark[0], p.dark[1], 'dk') : '')
     + p.observable.map(o => plSeg(o[0], o[1], 'ob', `${hm(o[0])}–${hm(o[1])} observable`)).join('')
-    + (mins ? `<b style="left:${plX(b).toFixed(2)}%" title="Best ${hm(b)}, ${ab.toFixed(0)}°"></b>` : '');
-  return `<button class="plrow${mins ? '' : ' none'}${cur ? ' cur' : ''}" data-k="${key}"${cur ? ` aria-current="true" title="${key.startsWith('p:') ? 'The planet' : 'The night'} shown on the page"` : ''}><span class="plh">${head}${cur ? '<em class="plcur">shown</em>' : ''}</span>`
+    + (mins ? `<b style="left:${plX(b).toFixed(2)}%" title="Best ${hm(b)}, ${ab.toFixed(0)}°"></b>` : '')
+    + (o.evs || []).map(e => `<u style="left:${plX((e.a + e.b) / 2).toFixed(2)}%;--ec:${evTint(e)}" title="${hm(e.a)} ${esc(label(e))}"></u>`).join('');
+  return `<button class="plrow${mins ? '' : ' none'}${cur ? ' cur' : ''}" data-k="${key}"${cur ? ` aria-current="true" title="${key.startsWith('p:') ? 'The planet' : 'The night'} shown on the page"` : ''}><span class="plh">${head}${cur ? '<em class="plcur">shown</em>' : ''}${o.top ? '<i class="pltop" title="One of the 3 best nights here (at least 5 nights apart): high, large and long enough">★</i>' : ''}</span>`
     + `<span class="pltl" aria-hidden="true">${strip}</span>`
     + `<span class="plv">${mins ? span(mins / 1440) : '<span title="Not observable" aria-label="Not observable">—</span>'}</span>`
     + `<span class="plw">${w ? hm(w[0]) + '–' + hm(w[1]) : ''}</span>`
@@ -1041,6 +1042,7 @@ async function planFill() {
     $('plnote').textContent = `${NAMES[st.planet]}, ${N} nights from ${day(a0 + 0.5)} · ${tzName()}`;
     const moons = e && (e.moons().length || st.planet === 'jupiter');
     let mon = -1;
+    const rows = [], all = [];
     for (let i = 0; i < N && e; i++) {
       const d = new Date(d0 + i * 864e5), ymd = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()];
       const nb = jdFromMs(Date.UTC(ymd[0], ymd[1] - 1, ymd[2], 12)) - site.lon / 360;
@@ -1050,14 +1052,35 @@ async function planFill() {
       const ev = moons ? nightEvents(e, p.start, p.end, site, lim.sun, lim.alt, st.planet === 'jupiter' ? st.grs : null).filter(x => x.observable !== 'none') : [];
       const sh = ev.filter(x => x.kind === 'shadow' || x.kind === 'double-shadow').length;
       // a month heading where the month changes; weekday dimmed, weekend nights (Fri, Sat) brighter
-      if (ymd[1] !== mon) { mon = ymd[1]; html += `<div class="plmon">${d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</div>`; }
+      const pre = ymd[1] !== mon ? `<div class="plmon">${d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</div>` : ''; mon = ymd[1];
       const wd = d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }), we = d.getUTCDay() === 5 || d.getUTCDay() === 6;
       const lbl = `<span class="wd${we ? ' we' : ''}">${wd}</span>${ymd[2]} ${d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })}`;
       const evt = ev.length ? `${ev.length} event${ev.length > 1 ? 's' : ''}${sh ? `, ${sh} with a shadow on the disc` : ''}` : 'No events';
       const isCur = ymd[0] === st.ymd[0] && ymd[1] === st.ymd[1] && ymd[2] === st.ymd[2];
-      html += plRow(ymd.join('-'), lbl, p, `<span class="ple">${g.eqd.toFixed(1)}″</span>`
-        + (moons ? `<span class="plx" title="${evt}">${ev.length ? `<span class="evn">${ev.length}</span>` : ''}${sh ? `<b class="shd">${sh}</b>` : ''}</span>` : ''), isCur);
+      // a night's worth for imaging: high (seeing goes with airmass), large, and observable long enough (2 h)
+      const ab = p.observableMinutes ? altaz(e, 'planet', bestOf(p), site)[0] : 0;
+      const score = p.observableMinutes ? Math.sin(ab * D) * g.eqd * Math.min(1, p.observableMinutes / 120) : 0;
+      rows.push({ pre, key: ymd.join('-'), lbl, p, isCur, score, evs: ev.filter(x => x.observable !== 'none'),
+        extra: `<span class="ple">${g.eqd.toFixed(1)}″</span>`
+        + (moons ? `<span class="plx" title="${evt}">${ev.length ? `<span class="evn">${ev.length}</span>` : ''}${sh ? `<b class="shd">${sh}</b>` : ''}</span>` : '') });
+      all.push(...ev);
       if (i % 8 === 7) { await new Promise(r => setTimeout(r, 0)); if (run !== plRun) return; }
+    }
+    // the 3 best nights get a star (only when there is a choice)
+    const good = rows.filter(r => r.score > 0);
+    // best first, at least 5 nights apart, so the three are real alternatives (weather!) rather than one run
+    const top = new Set(), picked = [];
+    if (good.length > 3) for (const r of [...good].sort((x, y) => y.score - x.score)) {
+      const i = rows.indexOf(r);
+      if (picked.every(k => Math.abs(k - i) >= 5)) { picked.push(i); top.add(r.key); }
+      if (picked.length === 3) break;
+    }
+    plEph = e;
+    for (const r of rows) html += r.pre + plRow(r.key, r.lbl, r.p, r.extra, r.isCur, { top: top.has(r.key), evs: r.evs });
+    // every event of these nights into a calendar at once
+    if (all.length) {
+      $('plnote').insertAdjacentHTML('beforeend', ` · <button class="linkbtn" id="plics">Add all ${all.length} events to calendar</button>`);
+      $('plics').onclick = () => icsSave(all.map(x => icsEvent(x, e)), `${st.planet}-${N}-nights-from-${st.ymd.join('-')}.ics`);
     }
   } else {
     $('plnote').textContent = `Every planet on the night of ${day(plan ? plan.start + 0.3 : jdFromMs(Date.now()))} · ${tzName()}`;
@@ -1129,19 +1152,23 @@ $('ev').addEventListener('click', ev => {
   st.cur = (e.a + e.b) / 2; evlist(); schedule();
 });
 // an event as a calendar file (.ics, times in UT): opens in Calendar, Outlook, Google Calendar
-function ics(e) {
-  const f = j => new Date(msFromJd(j) + 30e3).toISOString().replace(/[-:]/g, '').slice(0, 13) + '00Z';
-  const t = `${NAMES[st.planet]}: ${label(e)}`, al = altaz(eph, 'planet', e.a, st.site)[0];
-  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//alach.pl//AlachPlanets//EN', 'BEGIN:VEVENT',
-    `UID:${st.planet}-${e.kind}-${f(e.a)}@alach.pl/planets`, `DTSTAMP:${f(jdFromMs(Date.now()))}`, `DTSTART:${f(e.a)}`,
-    `DTEND:${f(Math.max(e.b, e.a + 5 / 1440))}`, `SUMMARY:${t.replace(/[,;]/g, '\\$&')}`,
+const icsT = j => new Date(msFromJd(j) + 30e3).toISOString().replace(/[-:]/g, '').slice(0, 13) + '00Z';
+function icsEvent(e, ephX = eph) {
+  const t = `${NAMES[st.planet]}: ${label(e)}`, al = altaz(ephX, 'planet', e.a, st.site)[0];
+  return ['BEGIN:VEVENT',
+    `UID:${st.planet}-${e.kind}-${icsT(e.a)}@alach.pl/planets`, `DTSTAMP:${icsT(jdFromMs(Date.now()))}`, `DTSTART:${icsT(e.a)}`,
+    `DTEND:${icsT(Math.max(e.b, e.a + 5 / 1440))}`, `SUMMARY:${t.replace(/[,;]/g, '\\$&')}`,
     `DESCRIPTION:${NAMES[st.planet]} ${al.toFixed(0)}° high at the start. Times ± 1 min. https://www.alach.pl/planets/`,
-    'BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', `DESCRIPTION:${t}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    'BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', `DESCRIPTION:${t}`, 'END:VALARM', 'END:VEVENT'];
+}
+function icsSave(vevents, name) {
+  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//alach.pl//AlachPlanets//EN', ...vevents.flat(), 'END:VCALENDAR'].join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([body], { type: 'text/calendar' }));
-  a.download = `${st.planet}-${e.kind}-${f(e.a).slice(0, 13)}.ics`; a.click();
+  a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+function ics(e) { icsSave([icsEvent(e)], `${st.planet}-${e.kind}-${icsT(e.a).slice(0, 13)}.ics`); }
 let drag = false;
 const setFrom = ev => { const r = skyEl.getBoundingClientRect(); st.cur = Math.min(plan.end, Math.max(plan.start, skyEl._inv(ev.clientX - r.left))); schedule(); };
 skyEl.addEventListener('pointerdown', ev => { if (!plan) return; drag = true; skyEl.setPointerCapture(ev.pointerId); setFrom(ev); });
