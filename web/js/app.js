@@ -732,7 +732,10 @@ function renderStars() {
 
 // While the moment moves quickly (dragging, held keys, pinching) the disc is drawn from a smaller texture pass
 // (~4x fewer pixels), and sharp again 150 ms after the last change: smooth on phones, sharp when you stop.
-let discLast = 0, discSettle = 0, discLay = null;
+let discLast = 0, discSettle = 0, discLay = null; // discLast: when the last main render's rays were done
+// quick renders (dragging, Play the night): their size follows a time budget, from the cost per pixel of the last ones
+const QUICK_MS = 22;
+let quickK = 0;
 // T (optional): draw into another canvas instead of the page's disc - {ctx, W, H, cx, cy, R, jd, dpr, layers} with
 // layers {disc, moons, grid, axis, names, outline}; always north up, east left, no sky, no glow (the Astro gallery's
 // comparison with a photo, through window.AlachPlanets in embed mode)
@@ -741,8 +744,8 @@ function drawDisc(T) {
   const main = !T;
   let quick = false;
   if (main) {
-    const tNow = performance.now(); quick = tNow - discLast < 120;
-    discLast = tNow; clearTimeout(discSettle);
+    const tNow = performance.now(); quick = tNow - discLast < 120; // a redraw soon after the last one (dragging, playing)
+    clearTimeout(discSettle);
     if (quick) discSettle = setTimeout(() => { discLast = 0; drawDisc(); }, 150);
   }
   const lay = main ? layout(eph.has('ringB') ? eph.v('ringB', st.cur) : undefined) : null, dpr0 = main ? Math.min(1.5, window.devicePixelRatio || 1) : (T.dpr || 1);
@@ -759,7 +762,7 @@ function drawDisc(T) {
   const kd = g.pold / g.eqd, sun = sunDir(g), saturn = st.planet === 'saturn';
   const ext = saturn ? 2.3 : 1;
   let R = main ? lay.R * dpr0 : T.R, scale = 1;
-  const maxPx = main ? (quick ? 440 : 1400) : 1800;
+  const maxPx = main ? (quick ? (quickK ? Math.min(1400, Math.max(440, Math.sqrt(QUICK_MS / quickK))) : 440) : 1400) : 1800;
   if (R * ext > maxPx / 2) { scale = (R * ext) / (maxPx / 2); }
   const Rr = R / scale, B = Math.ceil(Rr * ext) + 2, N = 2 * B;
   off.width = off.height = N;
@@ -836,12 +839,22 @@ function drawDisc(T) {
     }
     sR = r; sG = gg; sB = b; sA = a; sK = kk; sRr = rr; sRq = rq;
   };
-  // pass 1: one ray through each pixel's centre
-  const NN = N * N, kind = new Uint8Array(NN), rad = saturn ? new Float32Array(NN) : null, radq = saturn ? new Float32Array(NN) : null;
-  for (let jj = 0, o = 0; jj < N; jj++) for (let ii = 0; ii < N; ii++, o++) {
-    shade(-(ii - B + 0.5) / Rr, (B - jj - 0.5) / Rr);
-    const p = o * 4; d[p] = sR; d[p + 1] = sG; d[p + 2] = sB; d[p + 3] = 255 * sA;
-    kind[o] = sK; if (saturn) { rad[o] = sRr; radq[o] = sRq; }
+  const tRays = performance.now();
+  // pass 1: one ray through each pixel's centre. Only where the globe or the rings can be: a row's rays outside
+  // both (most of Saturn's square, the rings being a thin ellipse) would hit nothing, so they are left empty
+  // (their ring radius set beyond the rings, as a ray there would give)
+  const NN = N * N, kind = new Uint8Array(NN), rad = saturn ? new Float32Array(NN).fill(1e9) : null, radq = saturn ? new Float32Array(NN) : null;
+  const ringSin = saturn && Math.abs(np[2]) > 1e-4 ? Math.abs(np[2]) : 0, rOut = RINGS[RINGS.length - 1][1];
+  for (let jj = 0; jj < N; jj++) {
+    const y = (B - jj - 0.5) / Rr, gy = 1 - (y / kd) ** 2, ry = ringSin ? rOut * rOut - (y / ringSin) ** 2 : 0;
+    const xm = Math.sqrt(Math.max(0, gy, ry));
+    if (xm === 0) continue;
+    const i0 = Math.max(0, Math.floor(B - 0.5 - xm * Rr) - 2), i1 = Math.min(N - 1, Math.ceil(B - 0.5 + xm * Rr) + 2);
+    for (let ii = i0, o = jj * N + i0; ii <= i1; ii++, o++) {
+      shade(-(ii - B + 0.5) / Rr, y);
+      const p = o * 4; d[p] = sR; d[p + 1] = sG; d[p + 2] = sB; d[p + 3] = 255 * sA;
+      kind[o] = sK; if (saturn) { rad[o] = sRr; radq[o] = sRq; }
+    }
   }
   // pass 2: pixels with an edge in them (the limb, a ring edge or gap, the rings passing in front of the globe, a
   // shadow's edge) are marked: what the ray hit differs from a neighbour's, or a ring edge lies between the two rays
@@ -873,6 +886,11 @@ function drawDisc(T) {
     if (aa > 0) { d[p] = ar / aa; d[p + 1] = ag / aa; d[p + 2] = ab / aa; } else { d[p] = d[p + 1] = d[p + 2] = 0; }
     d[p + 3] = 255 * aa / n2;
   }
+  if (main) { // learn the cost per pixel (a full render's, with more rays at edges, is a safe first guess)
+    const kq = (performance.now() - tRays) / NN;
+    if (quick) quickK = quickK ? 0.7 * quickK + 0.3 * kq : kq; else if (!quickK) quickK = kq;
+  }
+  if (main) discLast = performance.now();
   ctx.putImageData(img, 0, 0);
   const m = main ? cv.getContext('2d') : T.ctx, cx = main ? lay.cx * dpr0 : T.cx, cy = main ? lay.cy * dpr0 : T.cy;
   if (main) {
