@@ -171,17 +171,24 @@ def render(
     )
     shift = _lon_shift(meas, opts, texture)
     sc = max(1, int(scale))
-    # supersampled only at 1x: at 2x and more the output pixels are already finer than the image's
-    ss = sc * (max(1, int(opts.supersample)) if sc == 1 else 1)
+    # every scale is supersampled (a zoomed render without it had stepped ring and limb edges);
+    # at 1x the whole picture is made at ss and reduced at the end (moons drawn supersampled),
+    # finer renders reduce each chunk as it is made so memory stays at the output's size
+    f = max(1, int(opts.supersample))
+    ss = sc * f
+    by_chunk = sc > 1 and f > 1
     big_w, big_h = w * ss, h * ss
+    out_w, out_h = (w * sc, h * sc) if by_chunk else (big_w, big_h)
     xs_1d = (np.arange(big_w) + 0.5) / ss - 0.5
     e_vec, n_vec = fg.body @ fg.east, fg.body @ fg.north
     d = fg.body @ fg.toward_obs
     ring0 = cm if east else -cm  # ring longitude 0 = toward the observer at the image's time
 
-    img = np.zeros((big_h, big_w, channels), np.float32)
-    layers = {n: np.zeros((big_h, big_w), np.float32) for n in ("disc", "seen", "rings", "shadows")}
+    img = np.zeros((out_h, out_w, channels), np.float32)
+    layers = {n: np.zeros((out_h, out_w), np.float32) for n in ("disc", "seen", "rings", "shadows")}
     rows = max(1, CHUNK_RAYS // big_w)
+    if by_chunk:
+        rows = max(f, rows - rows % f)  # whole output rows per chunk
     seen_map = _seen_map(texture) if texture is not None else None
     for y0 in range(0, big_h, rows):
         y1 = min(big_h, y0 + rows)
@@ -193,11 +200,20 @@ def render(
             hit, opts, texture, level, shift, east, k, sun, sun_angle, ld_k, rt, ring0,
             shadow_moons, seen_map,
         )  # fmt: skip
-        img[y0:y1] = col.reshape(y1 - y0, big_w, channels)
-        for name, val in lay.items():
-            layers[name][y0:y1] = val.reshape(y1 - y0, big_w)
+        chunk = col.reshape(y1 - y0, big_w, channels)
+        if by_chunk:  # box average of f x f rays (big_h is a multiple of f, so are the chunks)
+            o0, o1 = y0 // f, y1 // f
+            img[o0:o1] = downsample(chunk, (out_w, o1 - o0)).reshape(o1 - o0, out_w, channels)
+            for name, val in lay.items():
+                layers[name][o0:o1] = downsample(val.reshape(y1 - y0, big_w), (out_w, o1 - o0))
+        else:
+            img[y0:y1] = chunk
+            for name, val in lay.items():
+                layers[name][y0:y1] = val.reshape(y1 - y0, big_w)
+    if by_chunk:
+        ss = sc  # moons are drawn on the output
 
-    moon_alpha = np.zeros((big_h, big_w), np.float32)
+    moon_alpha = np.zeros((out_h, out_w), np.float32)
     if opts.moons and moons:
         img, moon_alpha = _draw_moons(img, layers, moons, level, ss)
     layers["moons"] = moon_alpha
