@@ -32,8 +32,8 @@ from derot.core.ephem.bodies import Planet
 from derot.service.api import ApiError
 
 # 2: lon0 outline, colour, scale; 3: reference maps follow the catalogue; 4: features;
-# 5: Jupiter maps from another date drift with the GRS
-CACHE_VERSION = 5
+# 5: Jupiter maps from another date drift with the GRS; 6: zoomed renders supersampled
+CACHE_VERSION = 6
 CACHE_LIMIT_BYTES = 500 * 1024 * 1024
 # body keys that are not SimOptions
 _NOT_OPTIONS = {

@@ -649,6 +649,22 @@ def test_finer_render_matches_the_image_size_render() -> None:
     assert set(two.outlines) == set(one.outlines)  # outlines stay in image px
 
 
+def test_finer_render_is_antialiased() -> None:
+    """Zoomed renders are supersampled too: edges have part-covered pixels (with one ray per
+    pixel Saturn's ring and limb edges came out stepped), and the render still matches 1x."""
+    from derot.core.simulate.renderer import render
+
+    m = meas(Planet.SATURN, T_RINGS, size=120, r_frac=0.2)
+    o = SimOptions(texture="none", moons=False, moon_shadows=False)
+    one, _, _ = render(m, o)
+    two, lay, _ = render(m, o, scale=2)
+    assert two.shape[:2] == (240, 240)
+    d = lay["disc"]  # coverage: 0 or 1 everywhere with one ray per pixel
+    assert np.count_nonzero((d > 0.05) & (d < 0.95)) > 100
+    small = two.reshape(120, 2, 120, 2, -1).mean(axis=(1, 3))
+    assert np.abs(small - one).mean() < 0.002 * float(one.max())
+
+
 def test_image_colour_takes_the_brightness_from_the_map() -> None:
     from derot.core.simulate import TextureChoice, grey_map, resolve_colour
 
