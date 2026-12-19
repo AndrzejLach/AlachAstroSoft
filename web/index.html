@@ -34,7 +34,18 @@
   <div class="spin" id="spin" role="status" aria-label="Loading"></div>
 
   <div class="top">
-    <div class="brand"><a href="https://www.alach.pl/" title="alach.pl"><img src="img/avatar.jpg" alt="Andrzej Lach — alach.pl home" width="34" height="34"><span>Alach</span></a><b>Planets</b></div>
+    <div class="brand">
+      <button id="sitebtn" class="sitebtn" aria-haspopup="true" aria-expanded="false" aria-controls="sitemenu" title="alach.pl pages"><img src="img/avatar.jpg" alt="" width="34" height="34"><span>Alach<b>Planets</b></span><svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5"/></svg></button>
+      <nav class="sitemenu" id="sitemenu" aria-label="alach.pl" hidden>
+        <a href="https://www.alach.pl/" style="--c:#e7eaec"><i></i><b>Home</b><small>alach.pl</small></a>
+        <hr>
+        <a href="https://www.alach.pl/astro/" style="--c:#8ED6FF"><i></i><b>Astro</b><small>Photo gallery and sky map</small></a>
+        <a href="https://www.alach.pl/planets/" aria-current="page" style="--c:#8ED6FF"><i></i><b>Planets</b><small>When to image each planet tonight</small><em>you are here</em></a>
+        <a href="https://www.alach.pl/astrosoft/" style="--c:#FF7A59"><i></i><b>AstroSoft</b><small>Planetary imaging app for Mac</small></a>
+        <a href="https://www.alach.pl/running/" style="--c:#FFA62B"><i></i><b>Running</b><small>Every run since 2013 on a map</small></a>
+        <a href="https://www.linkedin.com/in/lachandrzej/" target="_blank" rel="noopener" style="--c:#CBD5E1"><i></i><b>Work</b><small>LinkedIn</small><em aria-label="opens in a new tab">↗</em></a>
+      </nav>
+    </div>
     <div class="chips" id="planets" role="group" aria-label="Planet"></div>
     <div class="grow"></div>
     <div class="discctl">
@@ -119,12 +130,13 @@
   <span id="span"></span><span id="built"></span>
   <button class="link" data-open="dlgHow">How it works</button>
   <button class="link" data-open="dlgMap" id="mapbtn">Planet map</button>
+  <nav class="fsites" aria-label="alach.pl pages"><a href="https://www.alach.pl/">Home</a><a href="https://www.alach.pl/astro/">Astro</a><a href="https://www.alach.pl/planets/" aria-current="page">Planets</a><a href="https://www.alach.pl/astrosoft/">AstroSoft</a><a href="https://www.alach.pl/running/">Running</a><a href="https://www.linkedin.com/in/lachandrzej/" target="_blank" rel="noopener">Work ↗</a></nav>
 </footer>
 
 <dialog id="dlgHow" aria-labelledby="hHow">
   <h2 id="hHow">How it works</h2>
   <p>Positions come from NASA/JPL DE440 and the JPL satellite ephemerides, computed by
-  <a href="https://alach.pl/astrosoft">AlachAstroSoft</a> (checked against JPL Horizons: central meridians within 0.1°,
+  <a href="https://www.alach.pl/astrosoft/">AlachAstroSoft</a> (checked against JPL Horizons: central meridians within 0.1°,
   P, De, Ds within 0.01°, moon offsets within 0.1″) and stored as compact tables; your browser adds your site.</p>
   <p>Altitudes are without refraction; times are the centre of a moon or shadow on the limb, as IMCCE gives them.
   Your location never leaves this browser: the page has no server. After one visit the page and the nights you
