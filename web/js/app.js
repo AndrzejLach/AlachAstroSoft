@@ -759,7 +759,7 @@ function drawDisc(T) {
   const kd = g.pold / g.eqd, sun = sunDir(g), saturn = st.planet === 'saturn';
   const ext = saturn ? 2.3 : 1;
   let R = main ? lay.R * dpr0 : T.R, scale = 1;
-  const maxPx = main ? (quick ? 440 : 900) : 1800;
+  const maxPx = main ? (quick ? 440 : 1400) : 1800;
   if (R * ext > maxPx / 2) { scale = (R * ext) / (maxPx / 2); }
   const Rr = R / scale, B = Math.ceil(Rr * ext) + 2, N = 2 * B;
   off.width = off.height = N;
@@ -784,13 +784,15 @@ function drawDisc(T) {
   const ringLit = g.ringB === undefined || Math.sign(g.De) === Math.sign(g.Ds) ? 1 : 0.3;
   const ringCol = [214, 196, 160];
   const mk = 0.75; // Minnaert
-  for (let jj = 0; jj < N; jj++) for (let ii = 0; ii < N; ii++) {
-    const x = -(ii - B + 0.5) / Rr, y = (B - jj - 0.5) / Rr;
+  // one ray through (x, y) in planet radii: sets sR, sG, sB, sA (colour and coverage) and sK, sRr, sRq (what the ray
+  // hit, its ring-plane radius, and the radius of the ring that shades the globe there) for the edge search below
+  let sR = 0, sG = 0, sB = 0, sA = 0, sK = 0, sRr = 0, sRq = 0;
+  const shade = (x, y) => {
     const q = x * x + (y / kd) ** 2;
-    let r = 0, gg = 0, b = 0, a = 0, zg = Infinity;
+    let r = 0, gg = 0, b = 0, a = 0, zg = Infinity, kk = 0, rq = 0, rr = 0;
     if (q < 1) {
       const uz = -Math.sqrt(1 - q), u = [x, y / kd, uz];
-      zg = uz;
+      zg = uz; kk = 1;
       const sl = u[0] * pole[0] + u[1] * pole[1] + u[2] * pole[2];
       const lc = Math.asin(Math.max(-1, Math.min(1, sl)));
       const lg = Math.atan(Math.tan(lc) / (k * k)) / D;
@@ -809,31 +811,67 @@ function drawDisc(T) {
       const P3 = [x, y, uz];
       for (const m of shadowMoons) {
         const v = [m.x - P3[0], m.y - P3[1], m.z - P3[2]], t = v[0] * sun[0] + v[1] * sun[1] + v[2] * sun[2];
-        if (t > 0 && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - t * t < (m.r * 1.05) ** 2) I *= 0.06;
+        if (t > 0 && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - t * t < (m.r * 1.05) ** 2) { I *= 0.06; kk |= 2; }
       }
       if (saturn) { // the rings' shadow on the globe
         const t = -(np[0] * P3[0] + np[1] * P3[1] + np[2] * P3[2]) / (np[0] * sun[0] + np[1] * sun[1] + np[2] * sun[2]);
-        if (t > 0) { const Q = [P3[0] + t * sun[0], P3[1] + t * sun[1], P3[2] + t * sun[2]], rg = ringAt(Math.hypot(...Q)); if (rg) I *= 1 - rg[3] * 0.85; }
+        if (t > 0) { const Q = [P3[0] + t * sun[0], P3[1] + t * sun[1], P3[2] + t * sun[2]]; rq = Math.hypot(...Q); const rg = ringAt(rq); if (rg) I *= 1 - rg[3] * 0.85; }
       }
-      const edge = Math.min(1, (1 - Math.sqrt(q)) * Rr / 1.2);
-      r = c[0] * I; gg = c[1] * I; b = c[2] * I; a = edge;
+      r = c[0] * I; gg = c[1] * I; b = c[2] * I; a = 1; // a hard limb: the edge pass below smooths it
     }
     if (saturn && Math.abs(np[2]) > 1e-4) {
       const zr = (np[0] * x + np[1] * y) / -np[2];
-      const rr = Math.hypot(x, y, zr), rg = ringAt(rr);
+      rr = Math.hypot(x, y, zr); const rg = ringAt(rr);
       if (rg && (q >= 1 || zr < zg)) {
+        kk |= 4;
         let I = rg[2] * ringLit;
         const sh = (() => { // the globe's shadow on the rings
           const p = [x, y, zr], A = sun[0] ** 2 + (sun[1] / k) ** 2 + sun[2] ** 2, Bq = 2 * (p[0] * sun[0] + p[1] * sun[1] / (k * k) + p[2] * sun[2]), C = p[0] ** 2 + (p[1] / k) ** 2 + p[2] ** 2 - 1, disc = Bq * Bq - 4 * A * C;
           return disc > 0 && (-Bq - Math.sqrt(disc)) / (2 * A) > 0;
         })();
-        if (sh) I *= 0.05;
+        if (sh) { I *= 0.05; kk |= 8; }
         const al = rg[3];
         r = ringCol[0] * I * al + r * (1 - al); gg = ringCol[1] * I * al + gg * (1 - al); b = ringCol[2] * I * al + b * (1 - al); a = Math.max(a, al);
       }
     }
-    const o = (jj * N + ii) * 4;
-    d[o] = r; d[o + 1] = gg; d[o + 2] = b; d[o + 3] = 255 * a;
+    sR = r; sG = gg; sB = b; sA = a; sK = kk; sRr = rr; sRq = rq;
+  };
+  // pass 1: one ray through each pixel's centre
+  const NN = N * N, kind = new Uint8Array(NN), rad = saturn ? new Float32Array(NN) : null, radq = saturn ? new Float32Array(NN) : null;
+  for (let jj = 0, o = 0; jj < N; jj++) for (let ii = 0; ii < N; ii++, o++) {
+    shade(-(ii - B + 0.5) / Rr, (B - jj - 0.5) / Rr);
+    const p = o * 4; d[p] = sR; d[p + 1] = sG; d[p + 2] = sB; d[p + 3] = 255 * sA;
+    kind[o] = sK; if (saturn) { rad[o] = sRr; radq[o] = sRq; }
+  }
+  // pass 2: pixels with an edge in them (the limb, a ring edge or gap, the rings passing in front of the globe, a
+  // shadow's edge) are marked: what the ray hit differs from a neighbour's, or a ring edge lies between the two rays
+  // (that also catches gaps narrower than a pixel, which single rays turn into dashes)
+  const mark = new Uint8Array(NN), RB = [...new Set(RINGS.flatMap(g => [g[0], g[1]]))];
+  const across = (a1, a2) => {
+    const lo = Math.min(a1, a2), hi = Math.max(a1, a2);
+    if (hi < RB[0] || lo > RB[RB.length - 1]) return false;
+    for (const e of RB) if (e >= lo && e <= hi) return true;
+    return false;
+  };
+  for (let jj = 0, o = 0; jj < N; jj++) for (let ii = 0; ii < N; ii++, o++) {
+    const kd0 = kind[o];
+    if (ii + 1 < N && (kind[o + 1] !== kd0 || (saturn && ((kd0 & 4 || kind[o + 1] & 4) && across(rad[o], rad[o + 1]) || (kd0 & 1 && kind[o + 1] & 1 && across(radq[o], radq[o + 1])))))) mark[o] = mark[o + 1] = 1;
+    if (jj + 1 < N && (kind[o + N] !== kd0 || (saturn && ((kd0 & 4 || kind[o + N] & 4) && across(rad[o], rad[o + N]) || (kd0 & 1 && kind[o + N] & 1 && across(radq[o], radq[o + N])))))) mark[o] = mark[o + N] = 1;
+  }
+  // pass 3: SS x SS rays through each marked pixel, averaged by coverage (every zoom: the image is made at about
+  // the screen's pixel size, so edges come out smooth whatever the scale)
+  const SS = quick ? 2 : 4, n2 = SS * SS;
+  for (let o = 0; o < NN; o++) {
+    if (!mark[o]) continue;
+    const ii = o % N, jj = (o - ii) / N;
+    let ar = 0, ag = 0, ab = 0, aa = 0;
+    for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
+      shade(-(ii - B + (sx + 0.5) / SS) / Rr, (B - jj - (sy + 0.5) / SS) / Rr);
+      ar += sR * sA; ag += sG * sA; ab += sB * sA; aa += sA;
+    }
+    const p = o * 4;
+    if (aa > 0) { d[p] = ar / aa; d[p + 1] = ag / aa; d[p + 2] = ab / aa; } else { d[p] = d[p + 1] = d[p + 2] = 0; }
+    d[p + 3] = 255 * aa / n2;
   }
   ctx.putImageData(img, 0, 0);
   const m = main ? cv.getContext('2d') : T.ctx, cx = main ? lay.cx * dpr0 : T.cx, cy = main ? lay.cy * dpr0 : T.cy;
