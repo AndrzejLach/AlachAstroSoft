@@ -12,12 +12,20 @@ import pytest
 import tifffile
 from astropy.time import Time
 
+from derot.core.ephem import kernels
 from derot.core.ephem.bodies import Planet
 from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, sidecar_path
 from derot.core.postprocess import finish as F
 from derot.core.postprocess import ops
 from derot.core.postprocess.recipe import Recipe, apply, resolve
 from derot.core.postprocess.run import process_file, with_finish
+
+try:
+    kernels.load_planetary()
+    HAVE_KERNELS = True
+except kernels.KernelMissing:
+    HAVE_KERNELS = False
+needs_kernels = pytest.mark.skipif(not HAVE_KERNELS, reason="kernels missing")
 
 N, R = 240, 60.0
 
@@ -82,6 +90,7 @@ def test_zero_settings_return_the_same_array() -> None:
     assert out is img and om is m and (g.width, g.height) == (N, N)
 
 
+@needs_kernels
 def test_old_recipes_render_as_before_and_auto_ignores_the_finish() -> None:
     m = meas()
     img = picture(m)
