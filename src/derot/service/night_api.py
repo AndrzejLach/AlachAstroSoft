@@ -42,7 +42,9 @@ def build_plan(
     from derot.core.batch import presets as presets_mod
     from derot.core.batch.night import discover
     from derot.core.derotate.session import parse_outputs
+    from derot.core.stack.pipeline import current_stack, find_captures
 
+    caps: list[dict[str, Any]] = []  # captures a stacking preset starts from
     plan: list[tuple[Path, Any, list[Any]]] = []
     rows: list[dict[str, Any]] = []
     notes: list[str] = []
@@ -59,6 +61,10 @@ def build_plan(
         except ValueError as e:
             notes.append(f"{folder.name}: {e}")
             continue
+        if p.stack:
+            for c in find_captures([folder], recursive=True):
+                stacked = current_stack(c) is not None
+                caps.append({"path": str(c), "name": c.name, "stacked": stacked})
         groups, gnotes = discover([folder], p)
         plan.append((folder, p, groups))
         notes += gnotes
@@ -77,6 +83,7 @@ def build_plan(
             )
     return plan, {
         "groups": rows,
+        "captures": caps,
         "notes": notes,
         "presets": {str(f): p.name for f, p, _ in plan},
         "description": plan[0][1].description if plan else "",
@@ -95,20 +102,36 @@ def run_job(job: Any) -> dict[str, Any]:
     )
     for n in info["notes"]:
         job.emit("progress", text=f"note: {n}", event={"kind": "note", "text": n})
-    total = sum(len(gs) for _, _, gs in plan)
     if prm.get("dry_run"):
         return {"dry_run": True, **info, "nights": [], "summary": None}
-    if total == 0:
-        raise ApiError(404, "no stack groups found")
+    chosen: list[Path] | None = None
+    if prm.get("captures") is not None:
+        chosen = [Path(str(c)) for c in prm["captures"]]
+    todo = [c for c in info["captures"] if chosen is None or Path(c["path"]) in chosen]
+    if any(p.stack for _, p, _ in plan) and info["captures"] and not todo:
+        raise ApiError(400, "no capture is ticked")
+    if not todo and not any(gs for _, _, gs in plan):
+        raise ApiError(404, "no captures or stack groups found")
     done = 0
+    night_i, base, night_done, night_total = -1, 0.0, 0, 1  # progress within the current night
     nights: list[str] = []
     summary: str | None = None
     results: list[dict[str, Any]] = []  # per group: outputs, processed pictures, to review
 
     def emit(ev: dict[str, Any]) -> None:
-        nonlocal done, summary
+        nonlocal done, summary, night_i, base, night_done, night_total
         k = ev.get("kind")
+        within = 0.0
+        if k == "plan":
+            night_total = max(len(ev.get("groups", [])), 1)
+        elif k == "group-done":
+            night_done += 1
+        if ev.get("group") == "captures":  # stacking is most of the work
+            within = base = 0.7 * float(ev.get("fraction") or 0.0)
+        else:
+            within = base + (1 - base) * min(night_done / night_total, 1.0)
         if k == "night":
+            night_i, base, night_done, night_total, within = night_i + 1, 0.0, 0, 1, 0.0
             nights.append(str(ev["folder"]))
             text = f"— {ev['folder']}"
         elif k == "step":
@@ -131,9 +154,10 @@ def run_job(job: Any) -> dict[str, Any]:
             text = "night done"
         else:
             text = str(ev.get("text", k))
-        job.emit("progress", text=text, fraction=done / total, event=_jsonable(ev))
+        fraction = (max(night_i, 0) + within) / len(plan)
+        job.emit("progress", text=text, fraction=fraction, event=_jsonable(ev))
 
-    run_plan(plan, job.cancel, emit)
+    run_plan(plan, job.cancel, emit, chosen)
     job.check()
     return {
         "dry_run": False,

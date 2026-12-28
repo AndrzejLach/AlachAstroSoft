@@ -117,7 +117,9 @@ def status(folder: str) -> dict[str, Any]:
         "count": len(main),
         "newest": str(newest) if newest else None,
     }
+    pngs = sorted(der.glob("*_derot*_proc*.png")) if der and der.is_dir() else []
     procs = [t for t in tifs if "_proc" in t.name]
+    procs += [p for p in pngs if p.with_suffix(".tif") not in procs]  # saved as PNG only
     steps["process"] = {
         "state": "done" if procs else "todo",
         "text": f"{len(procs)} processed" if procs else "not processed yet",
@@ -141,6 +143,7 @@ def status(folder: str) -> dict[str, Any]:
         "name": root.name,
         "stacks": str(stacks) if stacks else None,
         "capture": str(capture) if capture else None,
+        "captures": [str(c) for c in captures],
         "kind": "captures" if captures else "stacks" if pairs else "empty",
         "steps": steps,
         "next": nxt,

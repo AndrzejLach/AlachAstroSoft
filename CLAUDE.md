@@ -153,8 +153,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Link more owner nights into testdata: `uv run python scripts/link_testdata.py ~/Documents/Astrophotgraphy/2025/12-17`
 - Refresh Horizons fixtures (rarely): `uv run python scripts/fetch_horizons.py`
 - Post-process (colour, levels, deconvolution, wavelets, deringing, local contrast; manual or auto):
-  `uv run derot process <images|folders> [--recipe auto|gentle|saturn-belts|jupiter-detail|my.json] [--png]`
-  → `<name>_proc.tif` + `.process.json`
+  `uv run derot process <images|folders> [--recipe auto|punchy|gentle|saturn-belts|jupiter-detail|my.json] [--png]`
+  → `<name>_proc.tif` + `.process.json`; `--format tif|png|jpg` (or several: `tif,jpg`), `--out DIR`;
+  `--finish NAME|file.json` adds a saved finish preset (Process → Finish);
+  screenshot: `DEROT_SNAPSHOT_TAB=process DEROT_SNAPSHOT_FINISH=1|2|3` with the launch arguments `-recipeGroup Finish`
 - Frame selection on derotate: `--exclude 2003_4 --include ... --min-sharpness 0.5 --all` (stored in derot.toml `[derotate]`)
 - Rebuild the NASA reference palettes (rarely): `uv run python scripts/build_palettes.py`
 - Session analysis + recommendation: `uv run derot analyze <folders> [--out DIR] [--family F] [--night D]`,
@@ -383,6 +385,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   with a step bar and hand-offs, guided Night Overview ("Process night"), Maps view, Simple/Advanced inspectors
   (Process macro sliders), job centre + notifications, undo in Measure/Process, Help menu, WinJUPOS import /
   own reference map / Save as preset in the app
+- [x] Tester feedback (2026-12-28): Process night on video-only folders, capture ticks, Export…, stronger Sharpen + highlight
+  protection (docs/validation/postprocess.md)
+- [x] Finish tab (2026-12-28, last touch without Lightroom): tone + curve, texture / clarity, colours, frame, presets in
+  Process → Finish (docs/design/finish.md, docs/validation/postprocess.md)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -836,3 +842,18 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-12-13: Ephemeris disc live globe (owner): while the zoom or moment differs from the shown picture, the app draws a
   SceneKit globe from the moment reply's `globe` (texture, body -> picture matrix, spin, Sun, map shift; core/simulate/live.py)
   and the service's picture replaces it when it arrives. The picture stays the reference (moons, shadows, exact shading).
+- 2026-12-28: Tester feedback. The app's Process night never stacked: it passed the (empty) groups it had found, so
+  `process_night` skipped stacking and video-only folders were refused. Presets with `stack` now always find their groups after
+  stacking (min 1 stack, any span); with nothing to derotate each stack is processed itself. Captures have ticks
+  (`SessionStore.unticked`, shared by Stack and Session; opening one SER/AVI ticks only that one); the job's `captures`
+  reuses stacks newer than their capture (app only, the CLI always stacks). Export… (⇧⌘E, `/api/process/export`): TIFF/PNG 16 bit,
+  JPEG q95, `_export` names are never taken for stacks. Sharpening: Auto gains follow S/N up to 2.6x on clean stacks,
+  Sharpen to 300 %, highlight roll-off, contrast around the planet's median on brightness only, recipe `punchy`.
+- 2026-12-28: Finish tab (owner: "all three stages"): a sixth Process tab, steps `finish_tone`, `finish_detail`, `finish_colour`,
+  `frame` run last. Taste stays apart from measurement: Auto, recipes and the simple sliders never touch them
+  (`keepingFinish` in ProcessStore). `frame` changes the size, so it runs outside `apply()` (run.py, service `framed`),
+  is skipped on maps, and writes the framed `_proc` its own measurement; an unframed save removes that one again.
+- 2026-12-28: Save and Apply to folder take a format (TIFF + PNG as before, TIFF, PNG, JPEG) and a folder (owner), set above the
+  Save button and remembered. Beside the image: with settings file and framed measurement; a chosen folder gets pictures
+  only. Maps always stay TIFFs in maps/. Save never reuses a name taken in any format; a repeated Apply also refreshes the
+  same picture's other formats, so no twin goes stale. Export… stays for one file under a name of its own.

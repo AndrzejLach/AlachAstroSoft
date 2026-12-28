@@ -36,7 +36,14 @@ struct NightGroup: Decodable, Identifiable, Hashable, Sendable {
     let folder: String; let key: String; let night: String
     var id: String { night + "|" + key }
 }
-struct NightPlan: Decodable, Sendable { let groups: [NightGroup]; let notes: [String]; let description: String }
+struct NightPlan: Decodable, Sendable {
+    let groups: [NightGroup]; let notes: [String]; let description: String
+    var captures: [NightCapture]? = nil   // what a preset that stacks starts from
+}
+struct NightCapture: Decodable, Identifiable, Hashable, Sendable {
+    let path: String; let name: String; let stacked: Bool
+    var id: String { path }
+}
 
 struct LogLine: Identifiable, Sendable {
     let id: Int
@@ -52,6 +59,7 @@ final class NightStore {
     var preset = "series-20m" { didSet { if preset != oldValue { Task { await rescan() } } } }
     var outputs = "raw,preview" { didSet { if outputs != oldValue { Task { await rescan() } } } }
     var groups: [NightGroup] = []
+    var captures: [NightCapture] = []
     var notes: [String] = []
     var log: [LogLine] = []
     var job: JobState?
@@ -99,17 +107,18 @@ final class NightStore {
         Task { await rescan() }
     }
 
-    func clear() { folders = []; groups = []; notes = []; Task { await rescan() } }
+    func clear() { folders = []; groups = []; captures = []; notes = []; Task { await rescan() } }
 
     private var outputList: [JSONValue] { outputs.split(separator: ",").map { .string(String($0)) } }
 
     func rescan() async {
-        guard !folders.isEmpty else { groups = []; notes = []; return }
+        guard !folders.isEmpty else { groups = []; captures = []; notes = []; return }
         do {
             let p: NightPlan = try await service.postJSON("api/night/plan", [
                 "folders": .array(folders.map { .string($0) }), "preset": .string(preset),
                 "outputs": .array(outputList)])
             groups = p.groups
+            captures = p.captures ?? []
             notes = p.notes
             error = nil
         } catch { self.error = error.localizedDescription }
@@ -119,17 +128,25 @@ final class NightStore {
         log.append(LogLine(id: log.count, text: text, kind: kind))
     }
 
-    func run(dryRun: Bool = false) async {
+    /// The preset stacks captures first and there are some: the groups follow from them.
+    var stacks: Bool { !captures.isEmpty }
+
+    func canRun(ticked: [String]) -> Bool { stacks ? !ticked.isEmpty : !groups.isEmpty }
+
+    /// `ticked`: the captures a stacking preset works on (nil = all).
+    func run(dryRun: Bool = false, ticked: [String]? = nil) async {
         guard !folders.isEmpty, !running else { return }
+        let picked = ticked ?? captures.map(\.path)
         log = []
         nights = []
-        let j = JobState(title: dryRun ? "Plan (dry run)" : "Processing \(groups.count) groups · \(preset)")
+        let j = JobState(title: dryRun ? "Plan (dry run)" : stacks ? "Processing \(picked.count) capture\(picked.count == 1 ? "" : "s") · \(preset)" : "Processing \(groups.count) groups · \(preset)")
         job = j
         for n in notes { append("note: \(n)", "note") }
         results = []
         var params: [String: JSONValue] = [
             "folders": .array(folders.map { .string($0) }), "preset": .string(preset),
             "outputs": .array(outputList), "dry_run": .bool(dryRun)]
+        if stacks { params["captures"] = .array(picked.map { .string($0) }) }
         if postprocess && !dryRun { params["postprocess"] = .string("auto") }
         do {
             try await service.runJob("night", params: params, into: j) { [weak self] ev in
@@ -145,10 +162,11 @@ final class NightStore {
             results = r?["results"]?.array.map(NightResult.init) ?? []
             if j.finished == "done" {
                 if dryRun {
-                    for g in groups { append("would process \(g.folder) · \(g.planet) · \(g.frames) frames · \(String(format: "%.1f", g.spanMin)) min", "plan") }
-                    j.text = "Dry run: \(groups.count) groups, nothing written"
+                    if stacks { for c in picked { append("would stack \(URL(fileURLWithPath: c).lastPathComponent)", "plan") } }
+                    else { for g in groups { append("would process \(g.folder) · \(g.planet) · \(g.frames) frames · \(String(format: "%.1f", g.spanMin)) min", "plan") } }
+                    j.text = stacks ? "Dry run: \(picked.count) captures, nothing written" : "Dry run: \(groups.count) groups, nothing written"
                 } else {
-                    j.text = "Done (\(r?["groups_done"]?.int ?? 0)/\(groups.count) groups)"
+                    j.text = stacks ? "Done (\(r?["groups_done"]?.int ?? 0) groups)" : "Done (\(r?["groups_done"]?.int ?? 0)/\(groups.count) groups)"
                 }
                 if let s = r?["summary"]?.string {
                     summaryPath = s
@@ -159,6 +177,7 @@ final class NightStore {
             } else if j.finished == "error" {
                 append("ERROR: \(j.text)", "error")
             }
+            if stacks, !dryRun { await rescan() }   // the new stacks are groups now
         } catch { self.error = error.localizedDescription; job = nil }
     }
 
@@ -188,6 +207,7 @@ struct NightView: View {
     /// No night open: the drop zone has the open button and recent nights, so no left panel (owner).
     @State private var columns: NavigationSplitViewVisibility = .detailOnly
 
+    private var ticked: [String] { app.session.ticked(store.captures.map(\.path)) }
     private var empty: Bool { app.session.root == nil && store.folders.isEmpty }
 
     var body: some View {
@@ -249,9 +269,9 @@ struct NightView: View {
                     Button(role: .cancel) { store.cancel() } label: { Label("Cancel", systemImage: "stop.fill") }
                         .hint("Cancel", "Stop the running job; what is finished stays.")
                 } else {
-                    Button { Task { await store.run() } } label: { Label("Process night", systemImage: "play.fill") }
+                    Button { Task { await store.run(ticked: ticked) } } label: { Label("Process night", systemImage: "play.fill") }
                         .labelStyle(.titleAndIcon)   // plain: the card's button is the one accent (ux-audit-2)
-                        .disabled(store.groups.isEmpty)
+                        .disabled(!store.canRun(ticked: ticked))
                         .keyboardShortcut(.return, modifiers: .command)
                         .hint("Run the whole night as described (⌘↩)")
                 }
@@ -313,6 +333,17 @@ struct NightView: View {
                 if let st {
                     Text(foundText(st)).font(.body)
                 }
+                if store.captures.count > 1 {
+                    CaptureTickBar(paths: store.captures.map(\.path))
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), alignment: .leading)], alignment: .leading, spacing: 6) {
+                        ForEach(store.captures) { c in
+                            HStack(spacing: 6) {
+                                CaptureTick(path: c.path, name: c.name).lineLimit(1).truncationMode(.middle)
+                                if c.stacked { Text("stacked").font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                }
                 if store.groups.isEmpty {
                     Text(store.folders.isEmpty ? "No folder." : (st?.kind == "captures"
                         ? "The captures are stacked first; the groups appear once there are stacks."
@@ -338,12 +369,12 @@ struct NightView: View {
                 Toggle("Also sharpen and colour each result (Process: Auto)", isOn: $store.postprocess)
                     .hint("Writes a _proc version of every derotated picture with the Auto recipe; the derotated originals stay")
                 HStack {
-                    Button { Task { await store.run() } } label: {
+                    Button { Task { await store.run(ticked: ticked) } } label: {
                         Label("Process night", systemImage: "play.fill").padding(.horizontal, 6)
                     }
                     .hint("Process night  ⌘↩", "Run everything the plan above lists for this night, one step after another.")
                     .buttonStyle(.glassProminent).alachTint().controlSize(.large)
-                    .disabled(store.groups.isEmpty || store.running)
+                    .disabled(!store.canRun(ticked: ticked) || store.running)
                     Button("Change…") { advanced = true }
                         .buttonStyle(.borderless)
                         .hint("Choose another preset, outputs or more folders (Advanced below)")
@@ -503,8 +534,8 @@ struct NightView: View {
                     .buttonStyle(.borderless)
                 }
                 HStack {
-                    Button { Task { await store.run(dryRun: true) } } label: { Label("Dry run", systemImage: "list.bullet.clipboard") }
-                        .disabled(store.groups.isEmpty || store.running)
+                    Button { Task { await store.run(dryRun: true, ticked: ticked) } } label: { Label("Dry run", systemImage: "list.bullet.clipboard") }
+                        .disabled(!store.canRun(ticked: ticked) || store.running)
                         .hint("Show what would be done, write nothing")
                     Button { savePreset = true } label: { Label("Save as preset…", systemImage: "square.and.arrow.down") }
                         .hint("This preset with these outputs under a name of your own")

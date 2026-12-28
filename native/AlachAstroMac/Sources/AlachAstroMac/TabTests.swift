@@ -563,8 +563,8 @@ extension TabTests {
         let recipe0 = pm.recipe, defaults0 = pm.defaults
         await pm.openImage(d.mapTif ?? "")
         await SelfTest.waitFor(30) { pm.result != nil && !pm.rendering }
-        check(pm.info?.map == true && Set(pm.info?.skipSteps ?? []) == ["background", "moons"] && pm.result != nil,
-              "process: a map opens in map mode (no Background & glow, no moons)")
+        check(pm.info?.map == true && Set(pm.info?.skipSteps ?? []) == ["background", "moons", "frame"] && pm.result != nil,
+              "process: a map opens in map mode (no Background & glow, no moons, no frame)")
         pm.setEnabled("wavelets", true)
         pm.edit(ProcKey(step: "wavelets", field: "gains", index: 1, part: 0), 2.0, dragging: false)
         await pm.saveImage()
@@ -678,12 +678,74 @@ extension TabTests {
               "simulation: Save pictures writes the chosen pictures (\(s.status))")
     }
 
+    /// Process → Finish: tone, curve, colours, before/after, frame outline and framed view, presets.
+    static func finish(_ p: ProcessStore) async {
+        func settle() async {
+            try? await Task.sleep(for: .milliseconds(100))
+            await SelfTest.waitFor(30) { !p.renderDue && !p.rendering && !p.autoing }
+        }
+        let gamma = p.recipe["levels"]
+        p.setEnabled("finish_tone", true)
+        await settle()
+        let before = p.result
+        p.edit(ProcKey(step: "finish_tone", field: "shadows", index: nil, part: 0), 0.8, dragging: true)
+        p.moveCurvePoint(3, x: 0.75, y: 0.85, dragging: true)
+        p.moveCurvePoint(0, x: 0.9, y: 0.5, dragging: false)
+        check(p.curve.y[0] == 0 && p.curve.x[0] < p.curve.x[1] && !p.curveIsStraight, "finish: curve points stay in order, black stays black")
+        await settle()
+        check(p.result !== before && p.histogramBefore?.l.count == 128 && p.error == nil, "finish: tone and curve render (\(p.error ?? p.status))")
+        check(abs(pchip([0, 0.25, 0.5, 0.75, 1], [0, 0.18, 0.5, 0.84, 1], at: 0.4) - 0.362) < 0.0002, "finish: the drawn curve is the service's")
+        p.beforeFinish = true
+        await settle()
+        let off = p.result
+        p.beforeFinish = false
+        await settle()
+        check(off != nil && off !== p.result, "finish: before / after")
+        await p.finishPreset("save", "Self-test")
+        p.straightCurve()
+        p.edit(ProcKey(step: "finish_tone", field: "shadows", index: nil, part: 0), 0, dragging: false)
+        await p.finishPreset("load", "Self-test")
+        check(p.recipe["finish_tone"]?["shadows"]?.double == 0.8 && p.recipe["levels"] == gamma, "finish: preset brings back this tab's settings only")
+        await p.finishPreset("remove", "Self-test")
+        check(!p.finishPresets.contains("Self-test"), "finish: preset removed")
+        p.setEnabled("frame", true)
+        p.setChoice("frame", "crop", "4:3")
+        await settle()
+        let f = p.frameInfo
+        check(f?.outline.count == 4 && !p.framedOnStage && p.camera.imageSize.width == CGFloat(p.info?.width ?? 0),
+              "finish: crop outline on the whole picture (\(f?.width ?? 0) x \(f?.height ?? 0))")
+        p.showFramed = true
+        await settle()
+        check(p.framedOnStage && p.camera.imageSize == CGSize(width: f?.width ?? 0, height: f?.height ?? 0) && p.fitRect == nil,
+              "finish: framed picture on the stage")
+        p.showOriginal = true
+        check(!p.framedOnStage && !p.showFramed, "finish: the original is shown whole")
+        p.showOriginal = false
+        await settle()
+        let png = FileManager.default.temporaryDirectory.appendingPathComponent("derot-selftest-framed.png").path
+        await p.export(to: png)
+        let rep = NSImageRep(contentsOfFile: png)
+        check(rep?.pixelsWide == f?.width && rep?.pixelsHigh == f?.height, "finish: export is framed (\(rep?.pixelsWide ?? 0) px)")
+        try? FileManager.default.removeItem(atPath: png)
+        await p.autoAll()
+        check(p.finishOn && p.recipe["frame"]?["crop"]?.string == "4:3", "finish: Auto leaves it alone")
+        if let m = p.meta?.macros?.first(where: { $0.key == "sharpen" }) {
+            p.setMacro(m, 1.5, dragging: false)
+            await settle()
+            check(p.finishOn && p.macro(m) == 1.5 && p.recipe["frame"]?["crop"]?.string == "4:3", "finish: so do the simple sliders")
+            p.resetMacros()
+        }
+        for k in p.finishSteps { p.setEnabled(k, false) }
+        await settle()
+        check(p.frameInfo == nil && p.error == nil, "finish: off again")
+    }
+
     static func process(_ app: AppModel, _ folder: String) async {
         let p = app.process
         await p.loadMeta()
         let steps = p.meta?.steps ?? []
-        check(steps.count == 11 && steps.prefix(2).map(\.key) == ["background", "rgb_balance"] && steps.last?.title == "Highlight moons",
-              "process: \(steps.count) steps (Background & glow, RGB balance … Highlight moons)")
+        check(steps.count == 15 && steps.prefix(2).map(\.key) == ["background", "rgb_balance"] && steps.last?.title == "Frame",
+              "process: \(steps.count) steps (Background & glow, RGB balance … Frame)")
         check(!steps.isEmpty && steps.allSatisfy { !$0.hint.isEmpty && $0.controls.allSatisfy { !$0.hint.isEmpty } },
               "process: hints on every step and control")
         let allRows = (p.meta?.steps ?? []).flatMap(rows)
@@ -700,7 +762,7 @@ extension TabTests {
         check(!anyAuto && !anyOn && gains == .array(Array(repeating: .number(1), count: 6)) && p.status.hasSuffix("ready"),
               "process: opens neutral (all off, no Auto, gains 1) (\(p.status))")
         await p.autoAll()
-        check(steps.allSatisfy { p.recipe[$0.key]?["auto"]?.bool == true } && p.recipe == p.defaults,
+        check(p.autoSteps.count == 11 && p.autoSteps.allSatisfy { p.recipe[$0.key]?["auto"]?.bool == true } && !p.finishOn && p.recipe == p.defaults,
               "process: Auto all on demand (every step auto, values resolved)")
         await SelfTest.waitFor(10) { p.histogram != nil }
         check(p.histogram?.l.count == 256 && p.histogram?.r?.count == 256, "process: histogram of the render")
@@ -752,7 +814,24 @@ extension TabTests {
         check(p.psfInfo?.source == "moffat" && p.psfImage != nil, "process: PSF preview (\(p.psfInfo?.source ?? "none"))")
         p.recipe.setStep("deconv", "psf", .string("auto"))
         await p.saveImage()
-        check(p.status.hasPrefix("Saved "), "process: save image (\(p.status))")
+        check(p.status.hasPrefix("Saved ") && p.revealable != nil, "process: save image (\(p.status))")
+        let pics = FileManager.default.temporaryDirectory.appendingPathComponent("derot-selftest-pictures-\(UUID().uuidString)").path
+        try? FileManager.default.createDirectory(atPath: pics, withIntermediateDirectories: true)
+        let kept = p.lastSaved
+        p.saveFormat = "jpg"; p.saveFolder = pics
+        await p.saveImage()
+        check((try? FileManager.default.contentsOfDirectory(atPath: pics))?.map { ($0 as NSString).pathExtension } == ["jpg"]
+              && p.lastSaved == kept, "process: save as JPEG in a chosen folder (\(p.status))")
+        p.saveFormat = "tif,png"; p.saveFolder = nil
+        try? FileManager.default.removeItem(atPath: pics)
+        let jpg = FileManager.default.temporaryDirectory.appendingPathComponent("derot-selftest-export.jpg").path
+        await p.export(to: jpg)
+        check(p.revealable == jpg && NSImage(contentsOfFile: jpg) != nil, "process: export as JPEG (\(p.status))")
+        try? FileManager.default.removeItem(atPath: jpg)
+        p.setEdgeAware(false)
+        check(p.choice("wavelets", "layers") == "b3" && !p.edgeAware, "process: edge-aware switch")
+        p.setEdgeAware(true)
+        await finish(p)
         // one zoom for every image and tab: zoom here, open another image, switch tab
         p.camera.zoom(by: 1.6)
         let z = p.camera.scale
@@ -812,6 +891,21 @@ extension TabTests {
             await SelfTest.waitFor(20) { s.selection == one }
             check(app.session.root == caps && s.folder == caps && s.selection == one,
                   "stack: a single capture file opens its folder's session, selected (\(s.selection ?? "none"))")
+            check(app.session.ticked(s.captures.map(\.path)) == [one], "stack: only the opened capture is ticked")
+            // Process night on a folder of videos only (it was refused: no stack groups yet)
+            let n = app.night
+            let wasFolders = n.folders, wasPreset = n.preset, wasPost = n.postprocess
+            await n.follow(caps, kind: "captures")
+            await SelfTest.waitFor(20) { n.captures.count == 2 }
+            check(n.captures.count == 2 && n.canRun(ticked: [one]) && !n.canRun(ticked: []), "night: videos alone can be processed")
+            n.postprocess = true
+            await n.run(ticked: [one])
+            check(n.job?.finished == "done" && n.captures.filter(\.stacked).map(\.path) == [one],
+                  "night: only the ticked capture is stacked (\(n.job?.text ?? n.error ?? ""))")
+            check(n.results.first?.processed.count == 1, "night: one stack ends in a processed picture")
+            n.postprocess = wasPost
+            n.folders = wasFolders; n.preset = wasPreset
+            await n.rescan()
         }
         await s.open(caps)
         check(s.captures.count == 2 && s.image != nil, "stack: two captures listed, best frame shown (\(s.captures.count))")
@@ -1273,6 +1367,22 @@ extension TabTests {
             if let r = c.recordings.first {
                 print("recorded: \(r.path) frames \(r.frames) dropped \(r.dropped) seconds \(String(format: "%.2f", r.seconds)) \(String(format: "%.1f", r.mbPerSecond)) MB/s \(r.error ?? "ok")"); fflush(stdout)
             }
+        case .maps:   // DEROT_SNAPSHOT_GLOBE=<map.tif>: that map on the 3D globe in the Maps view
+            let d = app.derotate
+            if let tif = env["DEROT_SNAPSHOT_GLOBE"] {
+                d.mapTif = tif
+                await d.showGlobe()
+                if let cm = env["DEROT_SNAPSHOT_GLOBE_CM"].flatMap(Double.init) { d.globe.cm = cm }
+                if let z = env["DEROT_SNAPSHOT_GLOBE_ZOOM"].flatMap(Double.init) { d.globe.zoom(by: z) }
+            }
+        case .stack:   // DEROT_SNAPSHOT_APS=0 hides the AP grid; DEROT_SNAPSHOT_STACK_ZOOM=2 zooms on the centre
+            let st = app.stack
+            await SelfTest.waitFor(20) { st.image != nil }
+            if env["DEROT_SNAPSHOT_APS"] == "0" { st.showAPs = false }
+            if let z = env["DEROT_SNAPSHOT_STACK_ZOOM"].flatMap(Double.init), z > 0 {
+                let w = st.imageSize.width / z, h = st.imageSize.height / z
+                st.camera.show(CGRect(x: (st.imageSize.width - w) / 2, y: (st.imageSize.height - h) / 2, width: w, height: h))
+            }
         case .ephemeris:
             let e = app.ephemeris
             await e.loadDefaults()
@@ -1341,6 +1451,20 @@ extension TabTests {
             if let f = app.measure.folder {
                 let d = f + "/derotated"
                 await p.openFolder(FileManager.default.fileExists(atPath: d) ? d : f)
+            }
+            if env["DEROT_SNAPSHOT_FINISH"] != nil {   // Finish steps on (tab: launch argument -recipeGroup Finish): 1 outline, 2 framed, 3 sliders
+                await SelfTest.waitFor(30) { p.result != nil && !p.rendering }
+                await p.autoAll()
+                p.setEnabled("finish_tone", true)
+                p.edit(ProcKey(step: "finish_tone", field: "shadows", index: nil, part: 0), 0.25, dragging: false)
+                p.moveCurvePoint(1, x: 0.25, y: 0.2, dragging: false)
+                p.moveCurvePoint(3, x: 0.75, y: 0.8, dragging: false)
+                if env["DEROT_SNAPSHOT_FINISH"] == "3" { p.setEnabled("finish_tone", false); p.setEnabled("finish_detail", true); p.setEnabled("finish_colour", true); p.setEnabled("frame", true); p.setChoice("frame", "crop", "4:3"); return }
+                p.setEnabled("finish_tone", env["DEROT_SNAPSHOT_FINISH"] == "1")
+                p.setEnabled("frame", true)
+                p.setChoice("frame", "crop", "4:3")
+                p.edit(ProcKey(step: "frame", field: "rotate_deg", index: nil, part: 0), env["DEROT_SNAPSHOT_FINISH"] == "2" ? 12 : 0, dragging: false)
+                p.showFramed = env["DEROT_SNAPSHOT_FINISH"] == "2"
             }
             if env["DEROT_SNAPSHOT_STEPS"] == "1" {
                 await SelfTest.waitFor(30) { p.result != nil && !p.rendering && !p.autoing }

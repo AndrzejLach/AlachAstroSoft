@@ -375,17 +375,47 @@ def levels(
     gamma: float = 1.0,
     brightness: float = 0.0,
     contrast: float = 0.0,
+    pivot: float = 0.0,
+    top: float = 1.0,
 ) -> F32:
-    """black/white points (0..1), gamma (>1 brightens mid-tones), brightness/contrast (-1..1)."""
+    """black/white points (0..1), gamma (>1 brightens mid-tones), brightness/contrast (-1..1).
+    ``pivot`` > 0: contrast spreads tones around this brightness, on the brightness only: black
+    stays black (a soft limb is not cut) and colours keep their ratios (no cast). 0: the plain
+    line through 0.5 on each channel (recipes saved before 2026-12-28).
+    ``top`` > 1 keeps values above white for ``rolloff`` to bring back."""
     a = (img - black) / max(white - black, 1e-6)
-    a = np.clip(a, 0.0, 1.0) ** (1.0 / max(gamma, 1e-3))
-    if contrast:
+    a = np.clip(a, 0.0, top) ** (1.0 / max(gamma, 1e-3))
+    if contrast and pivot > 0:
+        lum = np.maximum(luminance(a), 1e-6)
+        low = pivot * (lum / pivot) ** (1.0 + contrast)
+        new = np.where(lum < pivot, low, pivot + (lum - pivot) * (1.0 + contrast))
+        ratio = new / lum
+        a = a * (ratio if a.ndim == 2 else ratio[..., None])
+    elif contrast:
         a = 0.5 + (a - 0.5) * (1.0 + contrast)
     a = a + brightness
-    return np.asarray(np.clip(a, 0.0, 1.0), dtype=np.float32)
+    return np.asarray(np.clip(a, 0.0, top), dtype=np.float32)
 
 
-def local_contrast(img: F32, strength: float, radius_px: float, mask: F32 | None = None) -> F32:
+ROLLOFF_KNEE = 0.8  # brightness below this is never changed by the highlight protection
+
+
+def rolloff(img: F32, strength: float) -> F32:
+    """Highlight protection: brightness above the knee is eased toward white instead of being cut
+    off, so bright zones pushed past white keep their detail. The three channels are scaled
+    together by their brightest one (no colour shift). 0 = off."""
+    if strength <= 0:
+        return img
+    hi = img if img.ndim == 2 else img.max(axis=2)
+    k, room = ROLLOFF_KNEE, 1.0 - ROLLOFF_KNEE
+    eased = np.where(hi > k, k + room * (1.0 - np.exp(-(hi - k) / room)), hi)
+    f = 1.0 + min(strength, 1.0) * (eased / np.maximum(hi, 1e-6) - 1.0)
+    return np.asarray(img * (f if img.ndim == 2 else f[..., None]), dtype=np.float32)
+
+
+def local_contrast(
+    img: F32, strength: float, radius_px: float, mask: F32 | None = None, top: float = 1.0
+) -> F32:
     """Boost local contrast of luminance only (colour untouched), e.g. to bring out belts:
     L' = L + strength x (L - local mean), inside the mask. With a mask the local mean is taken
     over the masked surface only (rings and sky do not bleed in) and the boost fades out over
@@ -409,9 +439,9 @@ def local_contrast(img: F32, strength: float, radius_px: float, mask: F32 | None
         t = np.clip(dist / max(2.0 * radius_px, 1.0), 0.0, 1.0)
         new = lum + (new - lum) * mask * (t * t * (3 - 2 * t))
     if img.ndim == 2:
-        return np.clip(new, 0, 1).astype(np.float32)
+        return np.clip(new, 0, top).astype(np.float32)
     ratio = (np.clip(new, 0, None) + 1e-4) / (lum + 1e-4)
-    return np.clip(img * ratio[..., None], 0, 1).astype(np.float32)
+    return np.clip(img * ratio[..., None], 0, top).astype(np.float32)
 
 
 # --- colour ---------------------------------------------------------------------------------------

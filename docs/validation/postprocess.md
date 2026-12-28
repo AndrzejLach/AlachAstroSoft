@@ -110,3 +110,59 @@ Owner's report: a double edge on Jupiter's right limb after Process (2026-03-09 
   0.026 -> 0, default wavelets + deconvolution 0.015 -> 0, Auto 0.0008. Cost: the outer ~10 % of
   the radius is sharpened less with strong settings.
 - Best practice stays: derotate the unsharpened stacks (main output) and sharpen once.
+
+## Stronger sharpening, protected highlights (2026-12-28, tester feedback)
+
+A tester could not give Jupiter "punch", unlike in RegiStax. On a raw-like Jupiter stack (2026-01-20, AS!3's `_conv`
+with its kernel undone, as no raw stack of that night is kept) Sharpen 200 % added only 24 % mid-size detail over Auto,
+and Contrast +0.5 burned out 21 % of the disc.
+
+- **Auto** used at most the base wavelet gains (S/N ~300). It now goes on to 2.6x at S/N >= 1000 (`wavelet_strength`):
+  clean raw stacks get more, noisy or already sharpened ones the same as before.
+- **Sharpen slider** 0-300 % (was 200 %); above 100 % the finest layer joins in, the deconvolution grows with
+  the square root and the deringing band widens. Wavelet gains go up to 10 (was 4).
+- **Highlight protection** (Levels, `ops.rolloff`): tones above 0.8 are eased toward white, all channels together. The
+  simple sliders switch it on as they push the picture up.
+- **Contrast** spreads tones around the planet's median on the brightness only (`pivot`): the old line through 0.5 on each
+  channel cut the soft limb and tinted Saturn's rings. Recipes without `pivot` keep the old way.
+- **Auto white point** comes back once when its steps overshoot (clean pictures were left up to 12 % too dark).
+- Recipe **punchy**: Auto with wavelets x1.7, local contrast x1.8 and highlight protection.
+  `jupiter-detail` is now Auto x1.25 (its fixed gains were overwritten by Auto in the app).
+
+Detail = band-pass 1.5-4 px RMS / brightness, % (inner 88 % of the disc):
+
+| Stack | S/N | Auto before | Auto now | Punchy | Sharpen 300 % |
+|---|---|---|---|---|---|
+| Jupiter 2026-01-20, raw-like | 1167 | 0.71 | 0.99 | 1.23 | 1.77 |
+| Jupiter 2026-01-20, `_conv` | 84 | 1.15 | 1.15 | 1.23 | 1.54 |
+| Jupiter 2026-03-08, derotated | 326 | 2.63 | 2.66 | 3.22 | 4.10 |
+| Saturn 2026-12-03, raw | 566 | 1.51 | 1.68 | 1.95 | 2.17 |
+| Saturn 2026-10-24, raw | 558 | 1.57 | 1.66 | 2.25 | 2.11 |
+| Saturn 2026-11-27, derotated | 116 | 4.14 | 4.14 | 4.12 | 4.22 |
+
+With the fade at the limb above, the faint ring inside Jupiter's limb at 300 % is gone (out/compare/merge-2.png). The
+fade widens with the gains, so on small Saturn discs (R ~60 px) the outer part gains less at 300 %.
+Limits: noise on Venus at 300 %. On Saturn 2026-10-24 the
+red channel still touches white (3 % of the disc at Sharpen 300 %, 10 % at Contrast +0.5): the palette adds it after the
+protection. Pictures: out/compare/sharpen-1.png, sharpen-2.png.
+
+## Finish tab (2026-12-28)
+
+`core/postprocess/finish.py`, `tests/test_finish.py`; design in docs/design/finish.md. Synthetic checks: zero settings return
+the same array, tone and curve are monotone with black kept, one colour range leaves the others alone, texture and clarity
+change the brightness near the limb (0.97-1.15 R) by < 3 % of its level at 0.97 R, the framed planet is centred within
+0.1 px and its new measurement maps points exactly (all flips, north / axis up).
+
+Real stacks (Saturn 2026-10-24 and 2026-11-27, Jupiter 2026-01-20 and 2026-03-08), each slider at its end on top of Auto;
+share of the globe touching white:
+
+| Slider | First version | Now |
+|---|---|---|
+| Highlights +1 | 0.5-5.3 % | 0-0.8 % |
+| Whites +1 | 1.8-4.7 % | 0.4-2.4 % (its purpose) |
+| Texture +1 | 0-1.7 % | <= 0.03 % |
+| Clarity +1 | 0-1.4 % | 0 |
+
+The first version also merged mid tones into a flat grey at Shadows +1 / Highlights -1; the curve's slope now stays above
+0.45 there. Brightening detail goes into the room left below white. Pictures: out/compare/finish-0, -2, -4, -6.png.
+Not compared with Lightroom itself.

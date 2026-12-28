@@ -16,7 +16,7 @@ import json
 import re
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -205,9 +205,11 @@ def process_night(
     emit: Callable[[Event], None] | None = None,
     cancel: threading.Event | None = None,
     groups: list[Group] | None = None,
+    captures: list[Path] | None = None,
 ) -> NightReport:
     """Run the whole pipeline. ``emit`` receives progress events:
-    {"kind": "plan"|"step"|"progress"|"group-done"|"error"|"done", ...}."""
+    {"kind": "plan"|"step"|"progress"|"group-done"|"error"|"done", ...}. ``captures`` (presets
+    that stack): only these SER/AVI files and their stacks; None = every capture found."""
 
     def say(**ev: Any) -> None:
         if emit:
@@ -217,10 +219,22 @@ def process_night(
     report = NightReport(
         night, preset.name, started=datetime.now(UTC).isoformat(timespec="seconds")
     )
+    made: list[Path] = []  # raw stacks of the captures (made now or still current)
     if preset.stack and groups is None and not (cancel and cancel.is_set()):
-        report.notes += _stack_captures(roots, preset, say, cancel)
+        made, notes, errors = _stack_captures(roots, preset, say, cancel, captures)
+        report.notes += notes
+        report.errors += errors
     if groups is None:
+        if preset.stack:  # a short night is still a night: even one capture gives a picture
+            preset = replace(preset, min_frames=1, min_span_min=0.0)
         groups, notes = discover(roots, preset)
+        if preset.stack and captures is not None:
+            groups = _only_stacks(groups, set(made))
+        if preset.stack and not groups and made:
+            notes.append(
+                "stacked, but no planet or time could be read from the file names: "
+                "open the stacks in Measure or Process"
+            )
         report.notes += notes
         for n in notes:
             say(kind="note", text=n)
@@ -424,6 +438,8 @@ def process_night(
                             text=f"[{ei + 1}/{len(epochs)}] "
                             f"{' + '.join(p_.name for p_ in produced)} ({len(chosen)} frames)",
                         )
+                if preset.stack and not entry["outputs"] and not (cancel and cancel.is_set()):
+                    _night_single(g, pairs, preset, entry, say)
         except _GroupDone:
             pass
         except Exception as exc:  # one bad group never stops the night
@@ -439,6 +455,41 @@ def process_night(
 
 class _GroupDone(Exception):
     pass
+
+
+def _only_stacks(groups: list[Group], keep: set[Path]) -> list[Group]:
+    """The groups with only the stacks whose raw file is in ``keep`` (the chosen captures)."""
+    out = []
+    for g in groups:
+        prs = [pr for pr in g.stack_pairs() if pr.raw is not None and pr.raw in keep]
+        if prs:
+            out.append(replace(g, files=[pr.primary for pr in prs], pairs=prs))
+    return out
+
+
+def _night_single(
+    g: Group,
+    pairs: list[StackPair],
+    preset: Preset,
+    entry: dict[str, Any],
+    say: Callable[..., None],
+) -> None:
+    """Nothing to derotate (one stack, or stacks too far apart): process each stack itself, so
+    the night still ends in finished pictures. An existing processed version is kept."""
+    note = "one stack: nothing to derotate" if len(pairs) == 1 else "no two stacks close enough"
+    entry.setdefault("warnings", []).append(note)
+    say(kind="note", text=f"{g.key}: {note}")
+    if not preset.postprocess:
+        return
+    from derot.core.postprocess.run import load_recipe, output_path, process_file
+
+    for pr in pairs:
+        src = pr.primary
+        target = output_path(src)
+        if preset.overwrite or not target.exists():
+            target = process_file(src, load_recipe(preset.postprocess), png=True)[0]
+        entry.setdefault("processed", []).append(str(target))
+        say(kind="progress", group=g.key, text=target.name)
 
 
 def _night_rolling(
@@ -494,20 +545,40 @@ def _night_rolling(
 
 
 def _stack_captures(
-    roots: list[Path], preset: Preset, say: Callable[..., None], cancel: threading.Event | None
-) -> list[str]:
-    """Phase 6: stack every SER/AVI capture under the night folder (core/stack/pipeline); the
-    stacks land in <capture folder>/stacks/AS_P<pct>/ (AS_F<n>/) and are then found as ordinary
-    groups."""
-    from derot.core.stack.pipeline import StackJob, find_captures, run_many
+    roots: list[Path],
+    preset: Preset,
+    say: Callable[..., None],
+    cancel: threading.Event | None,
+    only: list[Path] | None = None,
+) -> tuple[list[Path], list[str], list[str]]:
+    """Phase 6: stack the SER/AVI captures under the night folder (all, or ``only`` these;
+    core/stack/pipeline); the stacks land in <capture folder>/stacks/AS_P<pct>/ (AS_F<n>/) and
+    are then found as ordinary groups. With ``only``, a capture whose stack is newer than itself is
+    not stacked again, unless the preset sets its own keep, only stacks, or overwrites.
+    Returns raw stacks, notes, errors."""
+    from derot.core.stack.pipeline import StackJob, current_stack, find_captures, run_many
     from derot.core.stack.quality import GradeOptions
 
     caps = find_captures(roots, recursive=True)
+    if only is not None:
+        caps = [c for c in caps if c in set(only)]
     if not caps:
-        return ["no SER/AVI captures to stack"]
+        return [], ["no SER/AVI captures to stack"], []
     g = GradeOptions.from_keep(preset.stack_keep)  # any "12.5%" / "800"; ValueError when invalid
+    made: list[Path] = []
+    notes: list[str] = []
+    errors: list[str] = []
+    # the app names its captures: there a second run is quick; the CLI always stacks what it is told
+    if only is not None and preset.derotate and not preset.overwrite and preset.stack_keep is None:
+        current = {c: raw for c in caps if (raw := current_stack(c)) is not None}
+        made += current.values()
+        caps = [c for c in caps if c not in current]
+        for c, raw in current.items():
+            notes.append(f"{c.name}: already stacked ({raw.parent.name})")
+            say(kind="note", text=notes[-1])
+    if not caps:
+        return made, notes, errors
     say(kind="step", group="captures", step="stack", n=len(caps), index=0, total=1)
-    notes = []
     done = 0
 
     def finished(r: Any) -> None:
@@ -519,14 +590,19 @@ def _stack_captures(
             if r.ok and r.stack
             else f"{name}: stacking failed ({r.error})"
         )
-        say(kind="progress", group="captures", text=text, fraction=done / len(caps))
-        notes.append(text)
+        if r.ok and r.stack:
+            made.append(Path(r.stack["raw"]))
+            notes.append(text)
+            say(kind="progress", group="captures", text=text, fraction=done / len(caps))
+        else:
+            errors.append(text)
+            say(kind="error", group="captures", text=text, fraction=done / len(caps))
 
     run_many(
         [StackJob(c, grade=g) for c in caps], workers=preset.workers or 4,
         on_done=finished, cancel=cancel,
     )  # fmt: skip
-    return notes
+    return made, notes, errors
 
 
 def _write_report(report: NightReport) -> None:
@@ -587,14 +663,23 @@ def run_plan(
     plan: list[tuple[Path, Preset, list[Group]]],
     cancel: threading.Event,
     emit: Callable[[Event], None],
+    captures: list[Path] | None = None,
 ) -> None:
-    """Process several nights in turn (each with its resolved preset and discovered groups);
+    """Process several nights in turn (each with its resolved preset and discovered groups; a
+    preset that stacks finds its groups after stacking, ``captures`` = only these captures);
     an error in one night is reported and the next one still runs."""
     for folder, preset, groups in plan:
         if cancel.is_set():
             break
         emit({"kind": "night", "folder": str(folder)})
         try:
-            process_night([folder], preset, emit=emit, cancel=cancel, groups=groups)
+            process_night(
+                [folder],
+                preset,
+                emit=emit,
+                cancel=cancel,
+                groups=None if preset.stack else groups,
+                captures=captures,
+            )
         except Exception as exc:  # report and carry on with the next night
             emit({"kind": "error", "group": folder.name, "text": str(exc)})

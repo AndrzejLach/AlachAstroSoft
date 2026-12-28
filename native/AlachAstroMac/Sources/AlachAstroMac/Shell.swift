@@ -344,6 +344,7 @@ func chooseSave(name: String, types: [String]) -> String? {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = name
     panel.allowedContentTypes = types.compactMap { .init(filenameExtension: $0) }
+    panel.showsContentTypes = types.count > 1   // the panel's own format menu
     return panel.runModal() == .OK ? panel.url?.path : nil
 }
 

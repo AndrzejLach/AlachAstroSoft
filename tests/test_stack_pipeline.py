@@ -10,6 +10,7 @@ import tifffile
 
 from derot.core.io.pairs import measure_setting, pair_stacks
 from tests.test_ingest import write_avi
+from tests.test_night import HAVE_KERNELS
 from tests.test_stack import seeing_frames
 
 
@@ -138,3 +139,64 @@ def test_conv_sharpen_reproduces_as3() -> None:
     want = tifffile.imread(AS3_PAIR.with_name(AS3_PAIR.stem + "_conv.tif")).astype(np.int32)
     diff = np.abs(conv_sharpen(raw).astype(np.int32) - want)
     assert diff.max() <= 12 and np.mean(diff == 0) > 0.6
+
+
+class _Job:
+    """The service's job object, as far as night_api.run_job uses it."""
+
+    def __init__(self, **params: object) -> None:
+        import threading
+
+        self.params, self.cancel, self.events = params, threading.Event(), []  # type: ignore[var-annotated]
+
+    def emit(self, kind: str, **ev: object) -> None:
+        self.events.append(ev)
+
+    def check(self) -> None:
+        pass
+
+
+@pytest.mark.skipif(not HAVE_KERNELS, reason="JPL kernels not downloaded")
+def test_night_job_stacks_a_captures_only_folder(tmp_path: Path) -> None:
+    """The app's Process night on a folder with nothing but videos (it used to refuse: "no stack
+    groups found"), with one of the two captures ticked."""
+    from derot.service.api import ApiError
+    from derot.service.night_api import build_plan, run_job
+
+    caps = _night(tmp_path / "n")
+    folder = str(tmp_path / "n")
+    _, info = build_plan([folder], "stack-and-derotate")
+    assert info["groups"] == [] and [c["path"] for c in info["captures"]] == [str(c) for c in caps]
+    assert not any(c["stacked"] for c in info["captures"])
+    with pytest.raises(ApiError, match="ticked"):
+        run_job(_Job(folders=[folder], preset="stack-and-derotate", captures=[]))
+
+    job = _Job(
+        folders=[folder], preset="stack-and-derotate", captures=[str(caps[1])], postprocess="auto"
+    )
+    res = run_job(job)
+    raws = [f for f in (tmp_path / "n" / "stacks").glob("AS_*/*.tif.stack.json")]
+    assert len(raws) == 1 and "2012" in raws[0].name  # only the ticked capture was stacked
+    assert res["groups_done"] == 1 and len(res["results"][0]["processed"]) == 1
+    assert Path(res["results"][0]["processed"][0]).exists()  # one stack: processed itself
+    fr = [float(e["fraction"]) for e in job.events if "fraction" in e]  # type: ignore[arg-type]
+    assert fr == sorted(fr) and fr[-1] == pytest.approx(1.0)
+
+    stamp = raws[0].stat().st_mtime
+    run_job(job)  # again: the current stack is reused
+    assert raws[0].stat().st_mtime == stamp
+    _, info = build_plan([folder], "stack-and-derotate")
+    assert [c["stacked"] for c in info["captures"]] == [False, True]
+
+
+@pytest.mark.skipif(not HAVE_KERNELS, reason="JPL kernels not downloaded")
+def test_night_derotates_two_captures_only_the_ticked_stacks(tmp_path: Path) -> None:
+    from derot.core.batch import presets as P
+    from derot.core.batch.night import process_night
+
+    caps = _night(tmp_path / "n", 3)
+    preset = P.BUILTIN["stack-and-derotate"]
+    process_night([tmp_path / "n"], preset, captures=caps[:1])
+    rep = process_night([tmp_path / "n"], preset, captures=caps[1:])
+    assert not rep.errors, rep.errors
+    assert sum(g["frames"] for g in rep.groups) == 2  # the first capture's stack is left out

@@ -8,6 +8,7 @@ stacks in ``<capture folder>/stacks/AS_P<pct>/`` (or under ``out``).
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -66,6 +67,28 @@ def find_captures(paths: list[Path], recursive: bool = False) -> list[Path]:
                 continue
             out.append(f)
     return out
+
+
+def latest_stack(capture: Path) -> dict[str, Any] | None:
+    """The newest stack log of a capture (any AS_P<pct> / AS_F<n> folder)."""
+    logs = []
+    for f in (capture.parent / "stacks").glob("AS_[PF]*/*.stack.json"):
+        try:
+            d = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if Path(d.get("capture", "")).name == capture.name:
+            logs.append((f.stat().st_mtime, d))
+    return max(logs, key=lambda t: t[0])[1] if logs else None
+
+
+def current_stack(capture: Path) -> Path | None:
+    """The capture's newest raw stack when it exists and is newer than the capture."""
+    log = Path((latest_stack(capture) or {}).get("raw") or "")
+    raw = capture.parent / "stacks" / log.parent.name / log.name  # the night may have moved
+    if raw.is_file() and raw.stat().st_mtime >= capture.stat().st_mtime:
+        return raw
+    return None
 
 
 def ingested(job: StackJob) -> IngestResult:

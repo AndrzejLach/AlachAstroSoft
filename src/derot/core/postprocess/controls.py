@@ -7,7 +7,10 @@ each control has two parts (x and y shift).
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
+
+from derot.core.postprocess.finish import COLOURS
 
 # (step, field, index or None, label, min, max, single step, decimals)
 CONTROLS: dict[str, list[tuple[str, int | None, str, float, float, float, int]]] = {
@@ -45,7 +48,7 @@ CONTROLS: dict[str, list[tuple[str, int | None, str, float, float, float, int]]]
         c
         for i in range(6)
         for c in (
-            ("gains", i, f"Layer {i + 1} gain", 0, 4, 0.05, 2),
+            ("gains", i, f"Layer {i + 1} gain", 0, 10, 0.05, 2),
             ("thresholds", i, f"Layer {i + 1} denoise", 0, 4, 0.1, 1),
         )
     ]
@@ -61,6 +64,7 @@ CONTROLS: dict[str, list[tuple[str, int | None, str, float, float, float, int]]]
         ("gamma", None, "Gamma", 0.3, 3, 0.05, 2),
         ("brightness", None, "Brightness", -0.5, 0.5, 0.01, 2),
         ("contrast", None, "Contrast", -0.8, 1.5, 0.02, 2),
+        ("rolloff", None, "Highlight protection", 0, 1, 0.05, 2),
     ],
     "local_contrast": [
         ("strength", None, "Strength", 0, 2, 0.05, 2),
@@ -78,6 +82,36 @@ CONTROLS: dict[str, list[tuple[str, int | None, str, float, float, float, int]]]
         ("strength", None, "Lift", 0, 1, 0.01, 2),
         ("protect_px", None, "Limb guard (px)", 1, 60, 0.5, 1),
     ],
+    "finish_tone": [
+        ("highlights", None, "Highlights", -1, 1, 0.01, 2),
+        ("shadows", None, "Shadows", -1, 1, 0.01, 2),
+        ("whites", None, "Whites", -1, 1, 0.01, 2),
+        ("blacks", None, "Blacks", -1, 1, 0.01, 2),
+    ],
+    "finish_detail": [
+        ("texture", None, "Texture", -1, 1, 0.01, 2),
+        ("clarity", None, "Clarity", -1, 1, 0.01, 2),
+    ],
+    "finish_colour": [
+        ("vibrance", None, "Vibrance", -1, 1, 0.01, 2),
+        *(
+            c
+            for i, name in enumerate(COLOURS)
+            for c in (
+                ("hue", i, f"{name} hue", -45.0, 45.0, 1.0, 0),
+                ("saturation", i, f"{name} saturation", -1.0, 1.0, 0.01, 2),
+                ("brightness", i, f"{name} brightness", -1.0, 1.0, 0.01, 2),
+            )
+        ),
+    ],
+    "frame": [
+        ("space", None, "Space around", 0, 2, 0.01, 2),
+        ("offset_x", None, "Move left/right", -0.5, 0.5, 0.005, 3),
+        ("offset_y", None, "Move down/up", -0.5, 0.5, 0.005, 3),
+        ("rotate_deg", None, "Rotate (°)", -180, 180, 0.5, 1),
+        ("scale", None, "Size (x)", 0.25, 4, 0.05, 2),
+        ("sharpen", None, "Output sharpening", 0, 2, 0.05, 2),
+    ],
 }
 TITLES = {
     "background": "Background & glow",
@@ -91,6 +125,10 @@ TITLES = {
     "local_contrast": "Local contrast (HDR)",
     "color": "Colour",
     "moons": "Highlight moons",
+    "finish_tone": "Tone & curve",
+    "finish_detail": "Texture & clarity",
+    "finish_colour": "Colours",
+    "frame": "Frame",
 }
 
 # Text choices of a step (shown as pickers): field -> [(value, label)]
@@ -117,6 +155,23 @@ CHOICES: dict[str, dict[str, list[tuple[str, str]]]] = {
             ("file", "Star / PSF image…"),
         ],
     },
+    "frame": {
+        "crop": [
+            ("original", "Whole picture"),
+            ("1:1", "Square 1:1"),
+            *((r, r) for r in ("5:4", "4:3", "3:2", "16:9", "4:5", "9:16")),
+        ],
+        "orient": [
+            ("as_is", "As it is"),
+            ("north", "North up"),
+            ("axis", "Planet's axis up"),
+        ],
+        "flip": [
+            ("none", "None"),
+            ("horizontal", "Left - right"),
+            ("vertical", "Top - bottom"),
+        ],
+    },
 }
 CHOICE_HINTS = {  # "<step>.<field>"
     "wavelets.channels": "Brightness only: the brightness is sharpened and the same change added "
@@ -135,9 +190,17 @@ CHOICE_HINTS = {  # "<step>.<field>"
     "deconv.psf": "The blur to undo. Moon: measured on a small moon in this image (seeing, "
     "stacking and collimation, asymmetry included). Auto uses the moon when one is usable, else "
     "a Gaussian.",
+    "frame.crop": "Whole picture, or a shape with the planet (and Saturn's rings) in the middle.",
+    "frame.orient": "Turns the picture by its measurement: celestial north up, or the planet's "
+    "north pole up. Without a measurement nothing is turned. South up: Rotate 180.",
+    "frame.flip": "Mirrors the picture, e.g. to undo a star diagonal.",
 }
 # A control is shown only when the step's choices match (field -> allowed values)
 CONTROL_WHEN: dict[tuple[str, str], dict[str, tuple[str, ...]]] = {
+    **{
+        ("frame", f): {"crop": ("1:1", "5:4", "4:3", "3:2", "16:9", "4:5", "9:16")}
+        for f in ("space", "offset_x", "offset_y")
+    },
     ("wavelets", "edge_contrast"): {"layers": ("edge",)},
     ("deconv", "sigma"): {"psf": ("auto", "gaussian", "moffat", "moon", "file")},
     ("deconv", "beta"): {"psf": ("moffat",)},
@@ -155,6 +218,7 @@ GROUPS = {
     "Sharpen": ("deconv", "wavelets", "dering"),
     "Tone": ("levels", "local_contrast", "moons"),
     "Colour": ("rgb_balance", "align", "color"),
+    "Finish": ("finish_tone", "finish_detail", "finish_colour", "frame"),
 }
 STEP_GROUP = {step: g for g, steps in GROUPS.items() for step in steps}
 
@@ -175,6 +239,13 @@ STEP_HINTS = {
     "as they are).",
     "color": "White balance, saturation, hue, and the planet's colours from NASA reference images.",
     "moons": "Brightens faint moons without touching the planet.",
+    "finish_tone": "Lighter or darker highlights, shadows, whites and blacks, and a curve to "
+    "draw by hand. Brightness only: colours keep their balance and black stays black.",
+    "finish_detail": "Texture for small features, clarity for belts and larger ones. The limb "
+    "keeps its shape.",
+    "finish_colour": "Vibrance, and hue, saturation and brightness of one colour at a time.",
+    "frame": "Crop, turn, flip and resize, with the planet kept in the middle. The stage shows "
+    "the outline; Save and Export… write the framed picture.",
 }
 CONTROL_HINTS = {
     "Gradient removal": "How much of the fitted sky gradient to subtract (1 = all of it).",
@@ -211,6 +282,8 @@ CONTROL_HINTS = {
     "Gamma": "Above 1 brightens mid-tones, below 1 darkens them.",
     "Brightness": "Shifts all tones up or down.",
     "Contrast": "Spreads tones apart (positive) or together (negative).",
+    "Highlight protection": "Eases the brightest tones toward white instead of cutting them off, "
+    "so bright zones keep their detail when contrast or sharpening pushes them up; 0 = off.",
     "Radius (px)": "Size of the features to bring out: small for fine detail, large for belts.",
     "Red": "Red gain.",
     "Green": "Green gain.",
@@ -224,6 +297,28 @@ CONTROL_HINTS = {
     "planet's brightness count as edges and are not sharpened (no halos). Lower = more edges "
     "protected.",
 }
+CONTROL_HINTS |= {
+    "Highlights": "Bright zones: left brings their detail back, right makes them glow.",
+    "Shadows": "Dark belts and the dim side of the disc: right opens them up. It also lifts the "
+    "faint glow around the planet.",
+    "Whites": "The very brightest tones: sets how close to white the picture goes.",
+    "Blacks": "The very darkest tones: left makes them deeper.",
+    "Texture": "Small features (a few pixels). Left smooths them.",
+    "Clarity": "Belts, zones and storms. Left gives a softer look.",
+    "Vibrance": "Strengthens pale colours more than strong ones, so nothing turns gaudy.",
+    "Space around": "Empty space on each side, as a share of the planet's width.",
+    "Move left/right": "Moves the planet off the middle, e.g. to make room for a moon.",
+    "Move down/up": "Moves the planet off the middle, e.g. to make room for a moon.",
+    "Rotate (°)": "Turns the picture clockwise.",
+    "Size (x)": "Size of the written picture; 1 = the stack's own pixels.",
+    "Output sharpening": "A light sharpening at the final size, on the planet only. Use it "
+    "after enlarging or shrinking; seen with Show framed.",
+}
+for _c in COLOURS:
+    CONTROL_HINTS[f"{_c} hue"] = f"Turns {_c.lower()} toward its neighbouring colours."
+    CONTROL_HINTS[f"{_c} saturation"] = f"Strength of {_c.lower()}; -1 = grey."
+    CONTROL_HINTS[f"{_c} brightness"] = f"Makes {_c.lower()} areas lighter or darker."
+
 for _i in range(6):
     CONTROL_HINTS[f"Layer {_i + 1} gain"] = (
         f"Sharpening of detail layer {_i + 1} "
@@ -245,7 +340,14 @@ for _i in range(6):
 # recipe as the base and asks for base + macros, so Auto's output is unchanged at the defaults.
 # (key, label, min, max, default, hint)
 MACROS: list[tuple[str, str, float, float, float, str]] = [
-    ("sharpen", "Sharpen", 0, 2, 1, "Deconvolution and wavelet detail together; 1 = as Auto chose"),
+    (
+        "sharpen",
+        "Sharpen",
+        0,
+        3,
+        1,
+        "Deconvolution and wavelet detail together; 100 % = as Auto chose",
+    ),
     (
         "noise",
         "Noise reduction",
@@ -296,9 +398,16 @@ def apply_macros(base: dict[str, Any], macros: dict[str, float]) -> dict[str, An
     if k != 1:
         w = step("wavelets")
         gains = [float(g) for g in w.get("gains", [1.0, 1.6, 1.5, 1.25, 1.1, 1.0])]
-        w["gains"] = [round(_clip(1 + (g - 1) * k, 0, 6), 4) for g in gains]
+        w["gains"] = [round(_clip(1 + (g - 1) * k, 0, 10), 4) for g in gains]
+        if k > 1 and gains:  # the finest layer, which Auto leaves alone, joins in gently
+            w["gains"][0] = round(_clip(w["gains"][0] + 0.3 * (k - 1), 0, 10), 4)
         d = step("deconv")
-        d["iterations"] = round(_clip(float(d.get("iterations", 12)) * k, 0, 100))
+        d["iterations"] = round(_clip(float(d.get("iterations", 12)) * min(k, math.sqrt(k)), 0, 60))
+        if k > 1:  # stronger detail rings further inside the limb: guard a wider band
+            dr = step("dering")
+            dr["width_px"] = round(
+                _clip(float(dr.get("width_px", 3.0)) * (1 + 0.6 * (k - 1)), 1, 12), 2
+            )
         if k == 0:
             d["enabled"] = False
             w["enabled"] = False
@@ -318,6 +427,10 @@ def apply_macros(base: dict[str, Any], macros: dict[str, float]) -> dict[str, An
     if c != 0:
         lc = step("local_contrast")
         lc["strength"] = round(_clip(float(lc.get("strength", 0.4)) * (1 + 2 * c), 0, 2), 4)
+    push = max(m["sharpen"] - 1, 4 * b, 4 * c)  # what drives bright zones past white
+    if push > 0:
+        lv = step("levels")
+        lv["rolloff"] = round(max(float(lv.get("rolloff", 0.0)), _clip(push, 0, 1)), 4)
     k = m["colour"]
     if k != 1:
         co = step("color")

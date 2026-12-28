@@ -17,7 +17,7 @@ from derot.core.io.images import FITS_SUFFIXES, IMAGE_SUFFIXES, PNG_SUFFIXES
 
 DEFAULT_SUFFIX = "_conv"
 # our own outputs are never stacks to pair
-DERIVED_MARKERS = ("_derot", "_proc", "_map_", "_globe", "_UVIR", "_sim", "_compare_")
+DERIVED_MARKERS = ("_derot", "_proc", "_map_", "_globe", "_UVIR", "_sim", "_compare_", "_export")
 
 
 @dataclass

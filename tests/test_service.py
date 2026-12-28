@@ -632,6 +632,7 @@ def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Pat
     import numpy as np
 
     from derot.core.postprocess.controls import CONTROLS
+    from derot.core.postprocess.finish import FINISH_STEPS
     from derot.core.postprocess.recipe import Recipe, apply
     from derot.service import process_api as pa
 
@@ -657,7 +658,9 @@ def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Pat
     out = json.load(_req(server, "/api/process/auto", "POST", {"path": str(f), "recipe": gentle}))
     assert out["status"].startswith("Auto: S/N") and out["recipe"]["deconv"]["enabled"] is False
     r = out["recipe"]
-    assert all(r[s]["auto"] for s in CONTROLS)  # Auto all switches every step to auto
+    # Auto all switches every step to auto, but never the finish (taste)
+    assert all(r[s]["auto"] is (s not in FINISH_STEPS) for s in CONTROLS)
+    assert not any(r[s]["enabled"] for s in FINISH_STEPS)
     # keep_manual: a manual step keeps its numbers
     r2 = json.loads(json.dumps(r))
     r2["levels"]["auto"], r2["levels"]["gamma"] = False, 1.7
@@ -684,6 +687,16 @@ def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Pat
     target = Path(saved["target"])
     assert target.exists() and target.with_suffix(".png").exists()
     assert target.with_name(target.name + ".process.json").exists()
+    for ext, head in ((".jpg", b"\xff\xd8"), (".png", b"\x89PNG"), (".tif", b"II")):
+        t = tmp_path / f"mine{ext}"
+        body = {"path": str(f), "recipe": r, "target": str(t)}
+        assert json.load(_req(server, "/api/process/export", "POST", body))["target"] == str(t)
+        assert t.read_bytes().startswith(head)
+    before = f.read_bytes()
+    for bad in (str(f), str(tmp_path / "x.gif"), str(tmp_path / "none" / "x.png"), "x.png"):
+        body = {"path": str(f), "recipe": r, "target": bad}
+        assert _code(lambda b=body: _req(server, "/api/process/export", "POST", b)) == 400
+    assert f.read_bytes() == before  # the original is never written over
     again = json.load(_req(server, "/api/process/save", "POST", {"path": str(f), "recipe": r}))
     assert Path(again["target"]).name.endswith("_proc_v2.tif") and target.exists()  # no overwrite
     rf = tmp_path / "mine.json"
@@ -712,6 +725,102 @@ def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Pat
         _code(lambda: _req(server, "/api/process/recipe/load", "POST", {"file": "/nope.json"}))
         == 404
     )
+
+
+def test_save_formats_and_folder(session: Path, server: Any, tmp_path: Path) -> None:
+    import cv2
+
+    from derot.core.postprocess.recipe import Recipe
+
+    f, r = session / CONV, Recipe.neutral()
+    r.frame.enabled, r.frame.crop = True, "1:1"  # framed: beside the image it gets a measurement
+    dest = tmp_path / "pictures"
+    dest.mkdir()
+
+    def save(**kw: Any) -> Any:
+        body = {"path": str(f), "recipe": r.to_dict(), **kw}
+        return json.load(_req(server, "/api/process/save", "POST", body))
+
+    _req(server, "/api/process/open", "POST", {"path": str(f)})
+    a = save(formats="jpg", save_to=str(dest))
+    assert Path(a["target"]) == dest / f"{f.stem}_proc.jpg" and not a["beside"]
+    assert [p.name for p in dest.iterdir()] == [f"{f.stem}_proc.jpg"]  # the picture alone
+    assert cv2.imread(a["target"]).ndim == 3
+    b = save(formats="png", save_to=str(dest))  # never over an earlier one, whatever its format
+    assert Path(b["target"]).name == f"{f.stem}_proc_v2.png"
+    c = save(formats="png")
+    assert c["beside"] and Path(c["target"]).suffix == ".png"
+    assert not Path(c["target"]).with_suffix(".tif").exists()
+    d = save(save_to=str(session))  # the image's own folder is "beside"; TIFF + PNG by default
+    assert d["beside"] and Path(d["target"]).suffix == ".tif" and "+ PNG" in d["status"]
+    for bad in ({"formats": "bmp"}, {"save_to": str(tmp_path / "gone")}, {"save_to": "x"}):
+        assert _code(lambda kw=bad: save(**kw)) == 400
+    params = {"folder": str(session), "recipe": r.to_dict(), "formats": "jpg"}
+    before = {p.name for p in session.iterdir()}
+    last = _wait(server.jobs.start("process-folder", params | {"save_to": str(dest)}), 300)
+    assert last["kind"] == "done", last
+    done = last["result"]["done"]
+    assert done and all(Path(p).parent == dest and p.endswith(".jpg") for p in done)
+    assert {p.name for p in session.iterdir()} == before
+
+
+def test_finish_live_render_frame_and_presets(session: Path, server: Any) -> None:
+    import cv2
+    import numpy as np
+
+    from derot.core.measure.model import load_sidecar, sidecar_path
+    from derot.core.postprocess.recipe import Recipe, apply
+    from derot.service import process_api as pa
+
+    f = session / CONV
+
+    def post(path: str, **body: Any) -> Any:
+        return _req(server, f"/api/process/{path}", "POST", {"path": str(f), **body})
+
+    def picture(**body: Any) -> Any:
+        buf = np.frombuffer(post("render", **body).read(), np.uint8)
+        return cv2.imdecode(buf, cv2.IMREAD_COLOR)[..., ::-1]
+
+    post("open")
+    meta = json.load(_req(server, "/api/process/meta"))
+    assert "Finish" in meta["groups"] and meta["finish_steps"][0] == "finish_tone"
+    assert [s["auto"] for s in meta["steps"]].count(False) == len(meta["finish_steps"])
+    r = Recipe.neutral()
+    plain = picture(recipe=r.to_dict())
+    base = pa.SESSIONS[str(f)].base
+    r.finish_tone.enabled, r.finish_tone.shadows = True, 1.0
+    r.frame.enabled, r.frame.crop, r.frame.scale = True, "4:3", 1.5
+    d = r.to_dict()
+    lit = picture(recipe=d)
+    assert pa.SESSIONS[str(f)].base is base  # only the finish ran again
+    s = pa.SESSIONS[str(f)]
+    want = (np.clip(apply(r, s.img, s.meas, s.planet), 0, 1) * 255).astype(np.uint8)
+    assert np.abs(lit.astype(int) - want).max() <= 1 and lit.mean() > plain.mean()
+    assert np.array_equal(picture(recipe=d, finish=False), plain)  # before / after
+    info = json.load(post("frame", recipe=d))
+    framed = picture(recipe=d, framed=True)
+    assert info["oriented"] and len(info["outline"]) == 4
+    assert framed.shape[:2] == (info["height"], info["width"])
+    assert info["width"] / info["height"] == pytest.approx(4 / 3, abs=0.02)
+    assert not json.load(post("frame", recipe=Recipe().to_dict()))["enabled"]
+    hist = "/api/process/histogram?" + urllib.parse.urlencode({"path": str(f), "which": "before"})
+    assert json.load(_req(server, hist))["l"]
+    # saved: framed, with the planet's place in the new picture; a plain save has none of its own
+    target = Path(json.load(post("save", recipe=d))["target"])
+    m = load_sidecar(sidecar_path(target))
+    assert m.image_size == (info["width"], info["height"])
+    assert m.center_x == pytest.approx((info["width"] - 1) / 2, abs=0.01)
+    plain_target = Path(json.load(post("save", recipe=Recipe.neutral().to_dict()))["target"])
+    assert not sidecar_path(plain_target).exists()
+    # presets: only the finish steps travel
+    assert json.load(post("finish/save", name="Soft light", recipe=d))["presets"] == ["Soft light"]
+    other = Recipe.neutral()
+    other.levels.gamma = 1.3
+    got = json.load(post("finish/load", name="Soft light", recipe=other.to_dict()))["recipe"]
+    assert got["finish_tone"]["shadows"] == 1.0 and got["levels"]["gamma"] == 1.3
+    assert _code(lambda: post("finish/load", name="nope", recipe=d)) == 400
+    assert _code(lambda: post("finish/save", name="../x", recipe=d)) == 400
+    assert json.load(post("finish/remove", name="Soft light"))["presets"] == []
 
 
 def test_process_folder_job(session: Path) -> None:

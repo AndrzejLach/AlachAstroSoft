@@ -64,16 +64,124 @@ final class ProcessStore {
             struct R: Decodable { let recipe: JSONValue }
             let body: [String: JSONValue] = ["recipe": base, "macros": .object(values.mapValues { .number($0) })]
             guard let r: R = try? await service.postJSON("api/process/macros", body, snake: false), !Task.isCancelled else { return }
-            recipe = r.recipe
+            recipe = keepingFinish(r.recipe)
             scheduleRender(dragging: dragging)
         }
+    }
+
+    // MARK: finish (the last touch; Auto, built-in recipes and the simple sliders leave it alone)
+
+    var finishSteps: [String] { meta?.finish_steps ?? [] }
+    /// Every step but the finish's: what Auto works on.
+    var autoSteps: [ProcStep] { (meta?.steps ?? []).filter { $0.auto != false } }
+    /// Nothing for the simple sliders to adjust yet.
+    var autoUnused: Bool { !autoSteps.contains { recipe[$0.key]?["enabled"]?.bool == true } }
+    var finishOn: Bool { finishSteps.contains { recipe[$0]?["enabled"]?.bool == true } }
+    var frameOn: Bool { recipe["frame"]?["enabled"]?.bool == true && info?.map != true }
+
+    private func keepingFinish(_ r: JSONValue) -> JSONValue {
+        guard case .object(var o) = r else { return r }
+        for k in finishSteps { if let v = recipe[k] { o[k] = v } }
+        return .object(o)
+    }
+
+    /// The picture before the finish (tone, detail, colours) instead of after it.
+    var beforeFinish = false { didSet { if beforeFinish != oldValue { scheduleRender(dragging: false) } } }
+    /// The stage shows the framed picture instead of the crop's outline.
+    var showFramed = false {
+        didSet {
+            guard showFramed != oldValue else { return }
+            if showFramed { showOriginal = false }
+            scheduleRender(dragging: false)
+        }
+    }
+    /// What the picture on the stage is: framed ones have their own size.
+    private(set) var framedOnStage = false
+    var frameInfo: FrameInfo?
+    var histogramBefore: ProcHistogram?
+    var finishPresets: [String] = []
+    var finishPresetName: String?
+
+    private func loadFrame() async {
+        guard let p = path, frameOn else { frameInfo = nil; return }
+        do {
+            let f: FrameInfo = try await service.postJSON("api/process/frame", ["path": .string(p), "recipe": recipe], snake: false)
+            guard path == p else { return }
+            let first = frameInfo == nil
+            frameInfo = f
+            if first, f.enabled, !showFramed, !f.outline.isEmpty {   // just switched on: show the whole crop
+                let xs = f.outline.map { $0[0] }, ys = f.outline.map { $0[1] }
+                camera.fit(CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!))
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// The stage's zoom follows the picture's size when it changes between whole and framed.
+    private func setStage(framed: Bool) {
+        let size = framed ? CGSize(width: frameInfo?.width ?? 0, height: frameInfo?.height ?? 0)
+                          : CGSize(width: info?.width ?? 0, height: info?.height ?? 0)
+        guard framed != framedOnStage || camera.imageSize != size else { return }
+        framedOnStage = framed
+        camera.imageSize = size
+        if framed { camera.fit() } else { camera.show(fitRect) }   // back to the shared zoom
+    }
+
+    /// ``save`` this tab's settings under a name, ``load`` or ``remove`` a saved preset.
+    func finishPreset(_ action: String, _ name: String) async {
+        struct R: Decodable { let presets: [String]; let recipe: JSONValue }
+        do {
+            let r: R = try await service.postJSON("api/process/finish/\(action)", ["name": .string(name), "recipe": recipe], snake: false)
+            finishPresets = r.presets
+            if action == "load" { markUndo(); recipe = r.recipe; scheduleRender(dragging: false) }
+            finishPresetName = action == "remove" ? (finishPresetName == name ? nil : finishPresetName) : name.trimmingCharacters(in: .whitespaces)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private static let straight = [0.0, 0.25, 0.5, 0.75, 1.0]
+    var curve: (x: [Double], y: [Double]) {
+        let t = recipe["finish_tone"]
+        let x = t?["curve_x"]?.array.compactMap(\.double) ?? [], y = t?["curve_y"]?.array.compactMap(\.double) ?? []
+        return x.count == 5 && y.count == 5 ? (x, y) : (Self.straight, Self.straight)
+    }
+    var curveIsStraight: Bool { curve.x == Self.straight && curve.y == Self.straight }
+
+    private func setCurve(_ x: [Double], _ y: [Double], dragging: Bool) {
+        recipe.setStep("finish_tone", "curve_x", .array(x.map { .number($0) }))
+        recipe.setStep("finish_tone", "curve_y", .array(y.map { .number($0) }))
+        finishPresetName = nil
+        scheduleRender(dragging: dragging)
+    }
+
+    /// Between its neighbours; the first point stays at the bottom (black stays black).
+    func moveCurvePoint(_ i: Int, x: Double, y: Double, dragging: Bool) {
+        var c = curve
+        guard c.x.indices.contains(i) else { return }
+        markUndo(coalesce: true)
+        let gap = 0.02
+        let lo = i == 0 ? 0 : c.x[i - 1] + gap, hi = i == 4 ? 1 : c.x[i + 1] - gap
+        c.x[i] = min(max(x, lo), max(hi, lo))
+        c.y[i] = i == 0 ? 0 : min(max(y, c.y[i - 1]), i == 4 ? 1 : c.y[i + 1])
+        setCurve(c.x, c.y, dragging: dragging)
+    }
+
+    func straightCurve() { markUndo(); setCurve(Self.straight, Self.straight, dragging: false) }
+
+    /// Wavelets' edge-aware layers, as a switch beside the simple sliders.
+    var edgeAware: Bool { choice("wavelets", "layers") != "b3" }
+
+    func setEdgeAware(_ on: Bool) {
+        markUndo()
+        let v = JSONValue.string(on ? "edge" : "b3")
+        macroBase?.setStep("wavelets", "layers", v)   // the sliders start again from the base
+        recipe.setStep("wavelets", "layers", v)
+        scheduleRender(dragging: false)
     }
 
     func resetMacros() {
         guard let b = macroBase else { return }
         markUndo()
         macros = [:]
-        recipe = b
+        recipe = keepingFinish(b)
         scheduleRender(dragging: false)
     }
 
@@ -99,6 +207,7 @@ final class ProcessStore {
     var showOriginal = false {
         didSet {
             if showOriginal && original == nil { Task { await loadOriginal() } }
+            if showOriginal { showFramed = false; setStage(framed: false) }
             if showOriginal != oldValue { Task { await loadHistogram() } }
         }
     }
@@ -126,7 +235,8 @@ final class ProcessStore {
     init(service: DerotService) { self.service = service }
 
     var fitRect: CGRect? {
-        info?.planetRect.map { CGRect(x: $0.cx - $0.r, y: $0.cy - $0.r, width: 2 * $0.r, height: 2 * $0.r) }
+        if framedOnStage { return nil }   // framed: the whole picture is the subject
+        return info?.planetRect.map { CGRect(x: $0.cx - $0.r, y: $0.cy - $0.r, width: 2 * $0.r, height: 2 * $0.r) }
     }
     var shown: NSImage? { showOriginal || result == nil ? original ?? result : result }
 
@@ -135,11 +245,12 @@ final class ProcessStore {
         do {
             let m: ProcMeta = try await service.getJSON("api/process/meta", snake: false)
             meta = m
+            finishPresets = m.finish_presets ?? []
             if case .object(let o) = recipe, o.isEmpty {
                 // start neutral: every step off and manual, values that leave the image as it
                 // is; Auto runs only when asked (Auto all, a step's Auto box, a built-in recipe)
                 var r = m.neutral ?? m.recipe
-                for st in m.steps { r.setStep(st.key, "auto", .bool(false)) }
+                for st in m.steps where st.auto != false { r.setStep(st.key, "auto", .bool(false)) }
                 recipe = r
                 defaults = r
             }
@@ -155,6 +266,8 @@ final class ProcessStore {
             info = o
             result = nil
             original = nil
+            frameInfo = nil
+            framedOnStage = false
             camera.imageSize = CGSize(width: o.width, height: o.height)
             await loadOriginal()
             camera.show(fitRect)   // the shared zoom, or fit
@@ -198,8 +311,8 @@ final class ProcessStore {
         // from a fresh (all off) start, Auto all switches on the usual steps; otherwise it keeps
         // the user's on/off choices
         markUndo()
-        if !keepManual, let m = meta, !m.steps.contains(where: { recipe[$0.key]?["enabled"]?.bool == true }) {
-            for st in m.steps { recipe.setStep(st.key, "enabled", m.recipe[st.key]?["enabled"] ?? .bool(false)) }
+        if !keepManual, let m = meta, autoUnused {
+            for st in autoSteps { recipe.setStep(st.key, "enabled", m.recipe[st.key]?["enabled"] ?? .bool(false)) }
         }
         autoing = true
         defer { autoing = false }
@@ -221,20 +334,21 @@ final class ProcessStore {
         do {
             let r: R = try await service.getJSON("api/process/builtin", ["name": name], snake: false)
             builtin = name
-            recipe = r.recipe
+            recipe = keepingFinish(r.recipe)
             await autoAll()
             if path == nil { defaults = recipe }
         } catch { self.error = error.localizedDescription }
     }
 
     func value(_ k: ProcKey) -> Double { recipe.value(k) ?? 0 }
-    func defaultValue(_ k: ProcKey) -> Double? { defaults.value(k) }
+    func defaultValue(_ k: ProcKey) -> Double? { (finishSteps.contains(k.step) ? meta?.neutral ?? defaults : defaults).value(k) }
 
     /// A slider/field change: the step becomes manual, then a (scaled while dragging) render.
     func edit(_ k: ProcKey, _ v: Double, dragging: Bool) {
         markUndo(coalesce: true)
         recipe.set(k, v)
         recipe.setStep(k.step, "auto", .bool(false))
+        if finishSteps.contains(k.step) { finishPresetName = nil }
         scheduleRender(dragging: dragging)
     }
 
@@ -270,15 +384,19 @@ final class ProcessStore {
 
     /// Dragging: render at the stage's size right away (one request at a time, the latest wins).
     /// Otherwise: full size 250 ms after the last change (the Qt tab's timer).
+    /// A full render is scheduled but has not started (the self-test waits for it).
+    @ObservationIgnored private(set) var renderDue = false
+
     func scheduleRender(dragging: Bool) {
         guard path != nil else { return }
         renderTask?.cancel()
         if dragging {
             Task { await render(scale: dragScale) }
         } else {
+            renderDue = true
             renderTask = Task {
                 try? await Task.sleep(for: .milliseconds(250))
-                if !Task.isCancelled { await render(scale: 1) }
+                if !Task.isCancelled { renderDue = false; await render(scale: 1) }
             }
         }
     }
@@ -300,6 +418,7 @@ final class ProcessStore {
         if inFlight { pendingScale = (pendingScale == 1 || scale == 1) ? 1 : scale; return }
         inFlight = true
         rendering = true
+        revealable = nil
         status = "Rendering…"
         defer {
             inFlight = false
@@ -307,8 +426,14 @@ final class ProcessStore {
             if let s = pendingScale { pendingScale = nil; Task { await render(scale: s) } }
         }
         do {
-            let data = try await service.postData("api/process/render", ["path": .string(p), "recipe": recipe, "scale": .number(scale)])
+            await loadFrame()
+            let framed = showFramed && frameOn && frameInfo?.enabled == true
+            let data = try await service.postData("api/process/render", [
+                "path": .string(p), "recipe": recipe, "scale": .number(scale),
+                "finish": .bool(!(beforeFinish && finishOn)), "framed": .bool(framed),
+            ])
             guard path == p else { return }
+            if !showOriginal { setStage(framed: framed) }
             result = NSImage(data: data)
             status = "\(URL(fileURLWithPath: p).lastPathComponent): " + (scale < 1 ? "preview (\(Int((scale * 100).rounded())) %)" : "ready")
             await loadHistogram()
@@ -335,6 +460,7 @@ final class ProcessStore {
             recipe.setStep("deconv", "psf_file", .string(f))
         }
         recipe.setStep(step, field, .string(v))
+        if finishSteps.contains(step) { finishPresetName = nil }
         // Auto on: re-measure (iterations, damping follow the PSF); else render these numbers
         if recipe[step]?["auto"]?.bool == true { Task { await autoAll(keepManual: true) } }
         else { scheduleRender(dragging: false) }
@@ -347,20 +473,61 @@ final class ProcessStore {
         if let h: ProcHistogram = try? await service.getJSON("api/process/histogram", ["path": p, "which": which, "bins": "256"]) {
             if path == p { histogram = h }
         }
+        if recipe["finish_tone"]?["enabled"]?.bool == true,   // behind the tone curve
+           let b: ProcHistogram = try? await service.getJSON("api/process/histogram", ["path": p, "which": "before", "bins": "128"]) {
+            if path == p { histogramBefore = b }
+        }
     }
 
     // MARK: output
 
+    /// What Save and Apply to folder write, and where (nil: beside the image). Remembered;
+    /// automated runs neither read nor change the user's choice.
+    static let saveFormats = [("tif,png", "TIFF + PNG"), ("tif", "TIFF"), ("png", "PNG"), ("jpg", "JPEG")]
+    var saveFormat = AppModel.automated ? "tif,png" : UserDefaults.standard.string(forKey: "process.saveFormat") ?? "tif,png" {
+        didSet { if !AppModel.automated { UserDefaults.standard.set(saveFormat, forKey: "process.saveFormat") } }
+    }
+    var saveFolder: String? = AppModel.automated ? nil : UserDefaults.standard.string(forKey: "process.saveFolder") {
+        didSet { if !AppModel.automated { UserDefaults.standard.set(saveFolder, forKey: "process.saveFolder") } }
+    }
+    func pickSaveFolder() { if let d = chooseFolder(prompt: "Save here") { saveFolder = d } }
+    private var destination: [String: JSONValue] {
+        ["formats": .string(saveFormat)].merging(saveFolder.map { ["save_to": .string($0)] } ?? [:]) { a, _ in a }
+    }
+
     func saveImage() async {
-        struct S: Decodable { let target: String; let status: String }
+        struct S: Decodable { let target: String; let status: String; let beside: Bool }
         guard let p = path else { return }
         do {
-            let s: S = try await service.postJSON("api/process/save", ["path": .string(p), "recipe": recipe], snake: false)
+            let s: S = try await service.postJSON("api/process/save", ["path": .string(p), "recipe": recipe].merging(destination) { a, _ in a }, snake: false)
             status = s.status
-            lastSaved = s.target
+            // the Simulation tab reads TIFF and PNG, and finds the measurement beside the image
+            if s.beside, !s.target.hasSuffix(".jpg") { lastSaved = s.target }
+            revealable = s.target
             savedGen += 1
         } catch { self.error = error.localizedDescription }
     }
+
+    /// Export…: the full-size picture with the current recipe, where and in the format the user chooses.
+    func exportImage() async {
+        guard let p = path else { return }
+        let stem = (URL(fileURLWithPath: p).lastPathComponent as NSString).deletingPathExtension
+        guard let target = chooseSave(name: stem + "_export", types: ["tif", "png", "jpg"]) else { return }
+        await export(to: target)
+    }
+
+    func export(to target: String) async {
+        struct S: Decodable { let target: String; let status: String }
+        guard let p = path else { return }
+        do {
+            let s: S = try await service.postJSON("api/process/export", ["path": .string(p), "recipe": recipe, "target": .string(target)], snake: false)
+            status = s.status
+            revealable = s.target
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// The file Save image or Export… wrote last: the status line offers it in Finder until the next change.
+    var revealable: String?
 
     /// The image Save image wrote last (the Simulation tab opens it).
     var lastSaved: String?
@@ -376,7 +543,7 @@ final class ProcessStore {
         let j = JobState(title: "Apply to folder")
         job = j
         do {
-            try await service.runJob("process-folder", params: ["folder": .string(f), "recipe": recipe], into: j)
+            try await service.runJob("process-folder", params: ["folder": .string(f), "recipe": recipe].merging(destination) { a, _ in a }, into: j)
             status = j.raw?["status"]?.string ?? j.text
             if j.finished == "done" { savedGen += 1 }
             await refreshAnimation()

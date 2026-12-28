@@ -32,12 +32,55 @@ struct RecipeInspector: View {
                 SimpleRecipe()
             } else {
                 let shown = steps(in: tab)
+                if tab == "Finish" { FinishHeader() }
                 ForEach(shown) { step in
                     StepSection(step: step, last: step.key == shown.last?.key)
                 }
             }
         }
         .formStyle(.grouped)
+        // in words, on every tab: a tester could not tell what the toolbar's save icon did
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 10) {
+            SaveDestination()
+            HStack(spacing: 10) {
+                Button { Task { await store.saveImage() } } label: { Text("Save").frame(maxWidth: .infinity) }
+                    .hint("Save  ⌘S", "A new _proc version, in the format and folder set above.")
+                Button { Task { await store.exportImage() } } label: { Text("Export…").frame(maxWidth: .infinity) }
+                    .hint("Export…  ⇧⌘E", "TIFF, PNG or JPEG, with the name and in the folder you choose.")
+            }
+            .controlSize(.large)
+            .tint(Theme.ink)   // the graphite control tint made both look switched off
+            .disabled(store.path == nil)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(.bar)
+        }
+    }
+}
+
+/// Format and folder of Save and Apply to folder, above the Save button.
+struct SaveDestination: View {
+    @Environment(ProcessStore.self) private var store
+    var body: some View {
+        @Bindable var store = store
+        HStack(spacing: 8) {
+            Picker("Format", selection: $store.saveFormat) {
+                ForEach(ProcessStore.saveFormats, id: \.0) { f in Text(f.1).tag(f.0) }
+            }
+            .labelsHidden().fixedSize()
+            .hint("Format", "For Save and Apply to folder. TIFF and PNG keep 16 bits; JPEG is 8-bit (quality 95), small, for sharing. Maps are always saved as TIFF.")
+            Menu {
+                Button("Beside the image") { store.saveFolder = nil }
+                Button("Choose folder…") { store.pickSaveFolder() }
+            } label: {
+                Label(store.saveFolder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Beside the image", systemImage: "folder")
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity)
+            .hint("Folder", (store.saveFolder ?? "Beside the image, with the settings used.")
+                  + " A folder of your own gets the pictures only; the Simulation tab and animations use the ones saved beside the image.")
+        }
     }
 }
 
@@ -50,7 +93,7 @@ struct SimpleRecipe: View {
         Group {
             Section {
                 Button { Task { await store.autoAll() } } label: {
-                    Label(store.unchanged ? "Auto: set everything from the image" : "Auto again", systemImage: "wand.and.stars")
+                    Label(store.autoUnused ? "Auto: set everything from the image" : "Auto again", systemImage: "wand.and.stars")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent).alachTint()
@@ -73,13 +116,16 @@ struct SimpleRecipe: View {
                             .accessibilityValue(fmt(m, store.macro(m)))
                     }
                     .hint(m.hint)
-                    .disabled(store.path == nil || store.unchanged)
+                    .disabled(store.path == nil || store.autoUnused)
                 }
+                Toggle("Edge-aware sharpening", isOn: Binding(get: { store.edgeAware }, set: { store.setEdgeAware($0) }))
+                    .hint("Edge-aware sharpening", "Keeps steep edges (the limb, the rings, a bright cap) out of the sharpening, so they get no halos. Off: classic wavelets, as in RegiStax.")
+                    .disabled(store.path == nil || store.autoUnused)
                 Button("Back to Auto") { store.resetMacros() }
                     .disabled(store.macros.isEmpty)
             }
             Section {
-                Text("Auto first, then the sliders. Every tool and value: the other tabs. Save (⌘S) writes a new _proc version.")
+                Text("Auto first, then the sliders. Every tool and value: the other tabs. Save (⌘S) writes a new _proc version in the format and folder set below; Export… (⇧⌘E) asks for a name each time.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -98,6 +144,8 @@ struct StepSection: View {
     /// The group's last tool: no separator under it.
     var last = false
 
+    private static let choiceNames = ["psf": "PSF", "layers": "Edges", "orient": "Direction"]
+
     /// Controls that apply to the chosen method/PSF only (e.g. Wiener K only for Wiener).
     private func visible(_ c: ProcControl) -> Bool {
         (c.when ?? [:]).allSatisfy { field, allowed in allowed.contains(store.choice(step.key, field)) }
@@ -108,16 +156,19 @@ struct StepSection: View {
         Section {
             if on { Group {
                 ForEach(step.choices ?? [], id: \.field) { c in
-                    Picker(c.field == "psf" ? "PSF" : c.field.capitalized,
+                    Picker(Self.choiceNames[c.field] ?? c.field.capitalized,
                            selection: Binding(get: { store.choice(step.key, c.field) }, set: { store.setChoice(step.key, c.field, $0) })) {
                         ForEach(c.options, id: \.value) { o in Text(o.label).tag(o.value) }
                     }
                     .hint(c.hint)
                 }
                 if step.key == "deconv" { PsfPreview() }
-                ForEach(rows(step).filter { visible($0.control) }, id: \.id) { r in
+                ForEach(rows(step).filter { visible($0.control) && !(step.key == "finish_colour" && $0.key.index != nil) }, id: \.id) { r in
                     ProcSlider(key: r.key, label: r.label, control: r.control)
                 }
+                if step.key == "finish_tone" { CurveEditor() }
+                if step.key == "finish_colour" { ColourMixer(step: step) }
+                if step.key == "frame" { FrameFooter() }
                 if step.key == "color" {
                     Picker("Palette", selection: Binding(get: { store.palette }, set: { store.setPalette($0) })) {
                         ForEach(store.meta?.palettes ?? [], id: \.value) { p in Text(p.label).tag(p.value) }
@@ -143,11 +194,13 @@ struct StepSection: View {
                     }
                     .hint(step.title, step.hint)
                     Spacer()
-                    Toggle("Auto", isOn: Binding(get: { store.recipe[step.key]?["auto"]?.bool ?? false },
-                                                 set: { store.setAuto(step.key, $0) }))
-                        .toggleStyle(.checkbox)
-                        .disabled(!on)
-                        .hint("Auto", "Settings measured from the image (noise, seeing, S/N). Moving a slider switches it to manual.")
+                    if step.auto != false {
+                        Toggle("Auto", isOn: Binding(get: { store.recipe[step.key]?["auto"]?.bool ?? false },
+                                                     set: { store.setAuto(step.key, $0) }))
+                            .toggleStyle(.checkbox)
+                            .disabled(!on)
+                            .hint("Auto", "Settings measured from the image (noise, seeing, S/N). Moving a slider switches it to manual.")
+                    }
                 }
                 .padding(.vertical, 6)
                 // A tool that is off is only this header (no card), so a line keeps the tools apart.

@@ -111,6 +111,9 @@ struct AlachAstroMacApp: App {
                         }
                     }
                     Divider()
+                    Button("Export Picture…") { Task { await delegate.app.process.exportImage() } }
+                        .keyboardShortcut("e", modifiers: [.command, .shift])
+                        .disabled(delegate.app.tab != .process || delegate.app.process.path == nil)
                     Button("Import WinJUPOS Measurements…") { Extras.importWinJUPOS(delegate.app) }
                 }
                 CommandGroup(before: .sidebar) {
