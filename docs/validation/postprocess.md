@@ -92,6 +92,25 @@ Edge-aware layers take most of the halo and keep the shadow from being crushed t
 detail. Deringing still cleans up what remains. Comparison: out/compare/wavelets-edge-aware-saturn-2026-11-08.png.
 
 
+## Sharpening fade at the limb (2026-12-13)
+
+Owner's report: a double edge on Jupiter's right limb after Process (2026-03-09 19:22:54, 15 AS!3
+`_conv` stacks, deconvolution RL Gaussian FWHM 3.1 px + wavelets). Findings:
+
+- Not from derotation: the reference stack alone gives the same limb. The right limb is the sunlit
+  one at phase 9.8°, a hard edge; the terminator side is a soft ramp and shows nothing.
+- AS!3's `_conv` already leaves a slight flattening ~6-7 px inside that limb in every stack.
+- The visible line came from Process: sharpening faded out over a fixed 0.95-0.99 R (1.3-6.7 px on
+  a 135 px disc), which cut the dark undershoot of deconvolution + wavelets off from the limb.
+  Deringing does not reach it (it works on the outline). Telescope diffraction (203 mm, 34 %
+  obstruction) and a reflection ghost were ruled out by simulation and by the edge all round the limb.
+- Fix: the fade starts at 0.99 R and is `6 x deconvolution sigma + 0.6 x wavelet boost` px wide
+  (boost = sum of (gain - 1) x 2**layer px), at least 0.04 R (`recipe.sharpen_fade_px`). Dark line
+  inside the limb (dip below the line between +-3 px, relative to the disc): owner-like settings
+  0.026 -> 0, default wavelets + deconvolution 0.015 -> 0, Auto 0.0008. Cost: the outer ~10 % of
+  the radius is sharpened less with strong settings.
+- Best practice stays: derotate the unsharpened stacks (main output) and sharpen once.
+
 ## Stronger sharpening, protected highlights (2026-12-28, tester feedback)
 
 A tester could not give Jupiter "punch", unlike in RegiStax. On a raw-like Jupiter stack (2026-01-20, AS!3's `_conv`
@@ -116,11 +135,13 @@ Detail = band-pass 1.5-4 px RMS / brightness, % (inner 88 % of the disc):
 |---|---|---|---|---|---|
 | Jupiter 2026-01-20, raw-like | 1167 | 0.71 | 0.99 | 1.23 | 1.77 |
 | Jupiter 2026-01-20, `_conv` | 84 | 1.15 | 1.15 | 1.23 | 1.54 |
-| Jupiter 2026-03-08, derotated | 326 | 2.60 | 2.63 | 3.19 | 4.02 |
-| Saturn 2026-12-03, raw | 566 | 1.50 | 1.67 | 2.01 | 2.29 |
-| Saturn 2026-10-24, raw | 558 | 1.56 | 1.66 | 2.32 | 2.36 |
-| Saturn 2026-11-27, derotated | 116 | 4.15 | 4.15 | 4.14 | 4.25 |
+| Jupiter 2026-03-08, derotated | 326 | 2.63 | 2.66 | 3.22 | 4.10 |
+| Saturn 2026-12-03, raw | 566 | 1.51 | 1.68 | 1.95 | 2.17 |
+| Saturn 2026-10-24, raw | 558 | 1.57 | 1.66 | 2.25 | 2.11 |
+| Saturn 2026-11-27, derotated | 116 | 4.14 | 4.14 | 4.12 | 4.22 |
 
-Limits: at 300 % a faint ring inside the limb shows on the sharpest Jupiter, and noise on Venus. On Saturn 2026-10-24 the
-red channel still touches white (2 % of the disc at Sharpen 300 %, 10 % at Contrast +0.5): the palette adds it after the
+With the fade at the limb above, the faint ring inside Jupiter's limb at 300 % is gone (out/compare/merge-2.png). The
+fade widens with the gains, so on small Saturn discs (R ~60 px) the outer part gains less at 300 %.
+Limits: noise on Venus at 300 %. On Saturn 2026-10-24 the
+red channel still touches white (3 % of the disc at Sharpen 300 %, 10 % at Contrast +0.5): the palette adds it after the
 protection. Pictures: out/compare/sharpen-1.png, sharpen-2.png.

@@ -1,6 +1,78 @@
 {
- "about": "Public reference maps, downloaded only when the user asks (docs/design/simulation.md). An entry is downloadable only when pinned: terms read, SHA-256, size, epoch and conventions checked. Mars (USGS Viking) and Mercury (USGS MESSENGER) are not listed: their pages could not be read yet. Each OPAL epoch is the mid time of the mosaic's FITS (EXPSTART..EXPEND); pinned 2026-12-11.",
+ "about": "Public reference maps, downloaded only when the user asks (docs/design/simulation.md). An entry is downloadable only when pinned: terms read, SHA-256, size, epoch and conventions checked. Mercury, Venus and Mars come from Solar System Scope (CC BY 4.0, stylised; pinned 2026-12-12) until calibrated USGS maps can be pinned; 'static' entries are undated composites. Each OPAL epoch is the mid time of the mosaic's FITS (EXPSTART..EXPEND); pinned 2026-12-11.",
  "maps": [
+  {
+   "id": "sss-mercury-2k",
+   "planet": "mercury",
+   "title": "Solar System Scope Mercury (2k)",
+   "url": "https://www.solarsystemscope.com/textures/download/2k_mercury.jpg",
+   "sha256": "5a5c80607f643496bac9a631e71957def35ed788895f18b678ac849c2b38e48a",
+   "size": 872555,
+   "convention": {
+    "system": "IAU",
+    "lon_positive": "east",
+    "lon_increasing": "right",
+    "lon_left_edge": -180.0,
+    "lat_type": "planetocentric",
+    "lat_top": 90.0,
+    "lat_bottom": -90.0
+   },
+   "notes": "2048 x 1024 JPEG, MESSENGER-based mosaic. Left edge 180 W, east longitude increasing to the right: Kuiper (11.3 S, 31.5 W) and Debussy (33.9 S, 12.5 E) within 1 deg of their columns. Stylised (colours tuned, gaps filled): a look, not calibrated albedo.",
+   "source": "Solar System Scope textures (INOVE)",
+   "page": "https://www.solarsystemscope.com/textures/",
+   "credit": "Solar System Scope (solarsystemscope.com), based on NASA mission data (CC BY 4.0)",
+   "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+   "pinned": true,
+   "static": true
+  },
+  {
+   "id": "sss-venus-clouds-2k",
+   "planet": "venus",
+   "title": "Solar System Scope Venus clouds (2k, illustrative)",
+   "url": "https://www.solarsystemscope.com/textures/download/2k_venus_atmosphere.jpg",
+   "sha256": "225012ad4911730605c4e189ca2a3bf674fce50cc48aab4102b936b47d6991ac",
+   "size": 229696,
+   "convention": {
+    "system": "Clouds",
+    "lon_positive": "east",
+    "lon_increasing": "right",
+    "lon_left_edge": -180.0,
+    "lat_type": "planetocentric",
+    "lat_top": 90.0,
+    "lat_bottom": -90.0
+   },
+   "notes": "2048 x 1024 JPEG cloud illustration. Venus' clouds change within days, so its longitudes mean nothing: a look only; your own UV map (derot map --uvir) is the real thing.",
+   "source": "Solar System Scope textures (INOVE)",
+   "page": "https://www.solarsystemscope.com/textures/",
+   "credit": "Solar System Scope (solarsystemscope.com), based on NASA mission data (CC BY 4.0)",
+   "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+   "pinned": true,
+   "static": true
+  },
+  {
+   "id": "sss-mars-2k",
+   "planet": "mars",
+   "title": "Solar System Scope Mars (2k)",
+   "url": "https://www.solarsystemscope.com/textures/download/2k_mars.jpg",
+   "sha256": "2d187f3e77a98eaa8cea5f4cc722f633c122ef170b9e94ace6b5fb6cbc3f8e01",
+   "size": 750547,
+   "convention": {
+    "system": "IAU",
+    "lon_positive": "east",
+    "lon_increasing": "right",
+    "lon_left_edge": -180.0,
+    "lat_type": "planetocentric",
+    "lat_top": 90.0,
+    "lat_bottom": -90.0
+   },
+   "notes": "2048 x 1024 JPEG, Viking-based colour mosaic. Left edge 180 W, east longitude increasing to the right: Olympus Mons at 133.8 W, Syrtis Major and Hellas near 290 W. Colours a little saturated by the maker; dust storms and caps change from year to year.",
+   "source": "Solar System Scope textures (INOVE)",
+   "page": "https://www.solarsystemscope.com/textures/",
+   "credit": "Solar System Scope (solarsystemscope.com), based on NASA mission data (CC BY 4.0)",
+   "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+   "pinned": true,
+   "static": true
+  },
   {
    "id": "opal-jupiter-2025a",
    "planet": "jupiter",
@@ -71,9 +143,9 @@
     "lat_top": 90.0,
     "lat_bottom": -90.0,
     "centres_on_edges": true,
-    "lat_valid_min": 0.0
+    "lat_valid_min": 8.0
    },
-   "notes": "README: right edge = 0 E. longitude, increasing to the left; planetographic; 721 x 361 (2 px/deg, edges inclusive), F547M. South of the equator only limb streaks: not used. Longitudes not checked against own data (Uranus features drift fast; use the longitude offset)."
+   "notes": "README: right edge = 0 E. longitude, increasing to the left; planetographic; 721 x 361 (2 px/deg, edges inclusive), F547M. South of +8 deg only limb streaks (dark spikes up to ~6 deg N): not used. Longitudes not checked against own data (Uranus features drift fast; use the longitude offset). Single filter: coloured with Uranus' NASA palette when loaded."
   },
   {
    "id": "opal-neptune-2026a",

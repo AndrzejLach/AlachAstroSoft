@@ -379,6 +379,7 @@ private struct SitePane: View {
             let s: SiteState = try await app.service.postJSON("api/site", body)
             show(s); error = nil; saved = true
             await app.capture.loadPlanets(force: true)
+            await app.ephemeris.siteChanged()   // the planner shows the night at the new site at once
         } catch { self.error = error.localizedDescription }
     }
 }

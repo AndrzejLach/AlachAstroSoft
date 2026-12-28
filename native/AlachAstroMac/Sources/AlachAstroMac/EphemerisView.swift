@@ -53,7 +53,9 @@ final class EphemerisStore {
     var plannerSite = "default"
     var plan: NightPlanDTO?
     var moment: MomentDTO?
-    var cursor = Date()
+    var cursor = Date() {
+        didSet { if let t = discAt { liveGlobe.show(offsetDays: cursor.timeIntervalSince(t) / 86400) } }
+    }
     var plannerBusy = false
     var plannerError: String?
     var loadedNightKey = ""
@@ -63,10 +65,42 @@ final class EphemerisStore {
         didSet { UserDefaults.standard.set(orientation, forKey: "ephemeris.orientation"); scheduleMoment() }
     }
     var disc: SimMomentReply?
+    /// Disc zoom: the planet's size against the default framing (0.25 shows the moons' orbits).
+    var discZoom = UserDefaults.standard.object(forKey: "ephemeris.discZoom") as? Double ?? 1.0 {
+        didSet {
+            UserDefaults.standard.set(discZoom, forKey: "ephemeris.discZoom")
+            // the shown picture is scaled at once; the sharp one is drawn when zooming stops
+            discZoomTask?.cancel()
+            discZoomTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+                await self?.loadDisc()
+            }
+        }
+    }
+    @ObservationIgnored var discZoomTask: Task<Void, Never>?
+    /// The zoom the shown picture was drawn at (the view scales it to discZoom meanwhile).
+    var discPictureZoom = 1.0
+    /// Names of features (belts, zones, GRS, Mars and Mercury landmarks, poles) on the disc.
+    var discNames = UserDefaults.standard.object(forKey: "ephemeris.discNames") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(discNames, forKey: "ephemeris.discNames") }
+    }
+    static let discZooms: [Double] = [0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 2.8, 4]
     var discImage: NSImage?
+    /// The moment the shown picture is of (the live globe turns from it).
+    var discAt: Date?
+    /// Drawn by the app while the picture is behind the zoom or the moment (LiveGlobe.swift).
+    @ObservationIgnored let liveGlobe = LiveGlobeModel()
+    /// The live globe stands in for the picture: same planet and orientation, other zoom or moment.
+    var liveShown: Bool {
+        guard liveGlobe.ready, let d = disc, d.globe != nil, d.planet == planet, d.orientation == orientation,
+              let t = discAt else { return false }
+        return abs(discPictureZoom - discZoom) > 1e-9 || abs(cursor.timeIntervalSince(t)) > 0.5
+    }
     var discError: String?
     var discBusy = false
     @ObservationIgnored var discKey = ""
+    var discFetching: String?   // a reference map downloading for the disc
     @ObservationIgnored var sessionRoot: () -> String? = { nil }
     // events of the nights from the shown one (E3)
     var events: EventsDTO?
@@ -204,41 +238,9 @@ struct EphemerisView: View {
             ToolbarItem(placement: .principal) { TabPicker() }
             if store.mode == "table" {
                 ToolbarItem(placement: .primaryAction) {
-                    Picker("Table", selection: $store.which) {
-                        Text("Geometry").tag(0)
-                        Text("Moons").tag(1)
-                    }
-                    .pickerStyle(.segmented)
-                }
-                ToolbarItem(placement: .primaryAction) {
                     Button { Task { await store.exportCSV() } } label: { Label("Export CSV", systemImage: "square.and.arrow.up") }
                         .disabled(store.current.rows.isEmpty)
                         .hint("Export the shown table as CSV")
-                }
-            } else {
-                ToolbarItem(placement: .primaryAction) {
-                    Picker("Orientation", selection: $store.orientation) {
-                        Text("Axis up").tag("axis")
-                        Text("Sky").tag("sky")
-                        Text("Camera").tag("camera")
-                    }
-                    .pickerStyle(.segmented)
-                    .hint("Disc orientation. Axis up: the planet's north up, as maps. Sky: north up, east left. Camera: as the open session's measured images")
-                }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button { store.moveCursor(minutes: -15) } label: { Label("Earlier", systemImage: "backward") }
-                        .keyboardShortcut(.leftArrow, modifiers: .command)
-                        .hint("Moment 15 minutes earlier (⌘←)")
-                    Button {
-                        Task {
-                            if !(store.nightRange?.contains(Date()) ?? false) { await store.loadNight(force: true, tonight: true) }
-                            store.cursor = Date(); store.scheduleMoment()
-                        }
-                    } label: { Label("Now", systemImage: "clock") }
-                        .hint("Tonight, at this moment")
-                    Button { store.moveCursor(minutes: 15) } label: { Label("Later", systemImage: "forward") }
-                        .keyboardShortcut(.rightArrow, modifiers: .command)
-                        .hint("Moment 15 minutes later (⌘→)")
                 }
             }
         }
@@ -300,7 +302,16 @@ struct EphemerisView: View {
                 }
             }
             .formStyle(.grouped)
-            .sidebarTop { modeSwitch }
+            .sidebarTop {
+                modeSwitch
+                Picker("Table", selection: $store.which) {
+                    Text("Geometry").tag(0)
+                    Text("Moons").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .hint("Geometry of the planet, or its moons' positions")
+            }
             .sidebarColumn()
         } detail: {
             VStack(spacing: 0) {

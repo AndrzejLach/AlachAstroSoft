@@ -34,6 +34,7 @@ class MomentSpec:
     size: int = 600
     orientation: str = "axis"
     like: Measurement | None = None  # orientation "camera": the measured image to look like
+    zoom: float = 1.0  # the planet's size in the picture: 1 = DISC_FILL, < 1 shows more around it
 
 
 def moment_measurement(spec: MomentSpec) -> Measurement:
@@ -43,8 +44,10 @@ def moment_measurement(spec: MomentSpec) -> Measurement:
         raise ValueError(f"orientation is {', '.join(ORIENTATIONS)}, not {spec.orientation!r}")
     if not 64 <= spec.size <= 4096:
         raise ValueError("size must be 64-4096 px")
+    if not 0.05 <= spec.zoom <= 20.0:
+        raise ValueError("zoom must be 0.05-20")
     g = planet_geometry(spec.planet, spec.time)
-    span = DISC_FILL * spec.size
+    span = DISC_FILL * spec.size * spec.zoom
     if spec.planet is Planet.SATURN:
         span /= SATURN_RING_OUTER_KM / PLANETS[Planet.SATURN].equatorial_radius_km
     mirrored = False

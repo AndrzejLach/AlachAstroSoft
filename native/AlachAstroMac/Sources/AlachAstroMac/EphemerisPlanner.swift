@@ -150,11 +150,36 @@ extension EphemerisStore {
         if let best = plan?.observable?.max(by: { $0.minutes < $1.minutes }),
            let a = PlannerTime.date(best.start), let b = PlannerTime.date(best.end) {
             cursor = a.addingTimeInterval(b.timeIntervalSince(a) / 2)
+        } else if let d = bestUnobservable {
+            cursor = d.t   // not into daylight (ephemeris-audit F2)
         } else if let t = PlannerTime.date(plan?.maxAltTime) {
             cursor = t
         } else {
             cursor = r.lowerBound.addingTimeInterval(r.upperBound.timeIntervalSince(r.lowerBound) / 2)
         }
+    }
+
+    static let discBase = 560
+    /// Picture size for a zoom: grows with zoom in (up to 2000 px, then the view scales it).
+    static func discPicture(_ zoom: Double) -> Int { min(Int((Double(discBase) * max(zoom, 1)).rounded()), 2000) }
+
+    func stepDiscZoom(_ dir: Int) {
+        let z = Self.discZooms
+        let i = z.firstIndex { $0 >= discZoom - 1e-9 } ?? z.count - 1
+        let cur = abs(z[i] - discZoom) < 1e-9 ? i : (dir > 0 ? i - 1 : i)
+        discZoom = z[min(max(cur + dir, 0), z.count - 1)]
+    }
+
+    /// Pinch: to the nearest zoom step of the new size.
+    func zoomDisc(by m: CGFloat) {
+        let want = discZoom * Double(m)
+        discZoom = Self.discZooms.min { abs(log($0 / want)) < abs(log($1 / want)) } ?? 1
+    }
+
+    /// Tonight's night, the moment at the current time when that lies in it.
+    func goToNow() async {
+        if !(nightRange?.contains(Date()) ?? false) { await loadNight(force: true, tonight: true) }
+        if nightRange?.contains(Date()) ?? false { cursor = Date(); scheduleMoment() }
     }
 
     func moveCursor(minutes: Double) {
@@ -182,29 +207,54 @@ extension EphemerisStore {
     func loadDisc() async {
         guard plan?.needsSite == false else { disc = nil; discImage = nil; return }
         let m = simMoment
-        let key = "\(m.planet)|\(m.time)|\(m.orientation)|\(sessionRoot() ?? "")"
+        let zoom = discZoom
+        let at = cursor
+        let key = "\(m.planet)|\(m.time)|\(m.orientation)|\(zoom)|\(sessionRoot() ?? "")"
         guard key != discKey else { return }
         discKey = key
         discBusy = true
         defer { if discKey == key { discBusy = false } }
         var body: [String: JSONValue] = [
             "planet": .string(m.planet), "time": .string(m.time), "orientation": .string(m.orientation),
-            "size": .number(520), "texture": .string("auto"), "rings": .string("auto"), "moons": .bool(true),
+            // zoom in = a bigger picture (the view shows it larger, cropped only by the view);
+            // zoom out = the planet smaller in the same picture (room for the moons' orbits)
+            "size": .number(Double(Self.discPicture(zoom))), "zoom": .number(min(zoom, 1)), "texture": .string("auto"), "rings": .string("auto"), "moons": .bool(true),
         ]
         if let r = sessionRoot() { body["session"] = .string(r) }
         do {
             let r: SimMomentReply = try await service.postJSON("api/simulate/moment", body, snake: false)
             guard discKey == key else { return }
+            liveGlobe.load(r.globe)
+            discAt = at
+            liveGlobe.show(offsetDays: cursor.timeIntervalSince(at) / 86400)
             disc = r
             discImage = NSImage(contentsOfFile: r.simPng)
+            discPictureZoom = zoom
             discError = nil
         } catch {
             guard discKey == key else { return }
             discKey = ""   // try again next time
+            liveGlobe.load(nil)
             disc = nil
             discImage = nil
             discError = error.localizedDescription
         }
+    }
+
+    /// Download a public reference map for the disc (the Simulation tab's job), then draw again.
+    func fetchDiscMap(_ id: String) async {
+        guard discFetching == nil else { return }
+        discFetching = "Starting…"
+        defer { discFetching = nil }
+        let job = JobState(title: "Reference map")
+        do {
+            try await service.runJob("refmaps-fetch", params: ["id": .string(id)], into: job) { [weak self] ev in
+                if let t = ev.text { self?.discFetching = t }
+            }
+            if job.finished != "done" { discError = job.text; return }
+            discKey = ""
+            await loadDisc()
+        } catch { discError = error.localizedDescription }
     }
 
     func loadMoment() async {
@@ -277,6 +327,18 @@ struct NightTimeline: View {
         return a.alt + (b.alt - a.alt) * f
     }
 
+    /// The name beside an event's mark in the lanes: the moon (two letters), GRS, or the moons of a double shadow.
+    static func laneLabel(_ e: EventDTO) -> some View {
+        let t: String
+        switch e.kind {
+        case "grs": t = "GRS"
+        case "double-shadow": t = e.moons.map { String($0.prefix(2)) }.joined(separator: "+")
+        case "mutual-occultation", "mutual-eclipse": t = e.moons.map { String($0.prefix(2)) }.joined(separator: "→")
+        default: t = String((e.moons.first ?? "").prefix(2))
+        }
+        return Text(t).font(.system(size: 9, weight: .medium)).foregroundStyle(EventTint.color(e)).fixedSize()
+    }
+
     /// Two-hourly ticks on whole UT hours, none within an hour of either end (no clipped labels).
     static func ticks(_ r: ClosedRange<Date>) -> [Date] {
         let h = 3600.0
@@ -302,9 +364,10 @@ struct NightTimeline: View {
         let cmSeries = store.plan?.samples?.cm[cmKey] ?? []
         let range = store.nightRange ?? Date()...Date().addingTimeInterval(3600)
         let events = store.nightEvents
-        let top: Double = store.hasEvents && store.events != nil ? 107 : 92
+        let top: Double = store.hasEvents && store.events != nil && !events.isEmpty ? 116 : 92
         let cursorAlt = Self.altitude(pts, at: store.cursor)
         let highest = PlannerTime.date(store.plan?.maxAltTime)
+        let cmAtCursor = store.sampleIndex(store.cursor).flatMap { $0 < cmSeries.count ? cmSeries[$0] : nil }
         Chart {
             // the sky: day, then the twilights fading into night
             ForEach(pts.indices.dropLast(), id: \.self) { i in
@@ -338,9 +401,9 @@ struct NightTimeline: View {
             }
             if let t = highest, let a = store.plan?.maxAltDeg, a > 0 {
                 // the peak's label gives way to the cursor's when they would overlap
-                // (the cursor's readout sits to its right, about 3 h wide, just above the point)
+                // (the cursor's readout sits to its right, about 4.5 h wide, just above the point)
                 let dt = t.timeIntervalSince(store.cursor) / 3600
-                let near = dt > -0.6 && dt < 3.6 && abs(a - (cursorAlt ?? -99)) < 16
+                let near = dt > -0.6 && dt < 5 && abs(a - (cursorAlt ?? -99)) < 16
                 if near {
                     PointMark(x: .value("Highest", t), y: .value("Altitude", a))
                         .foregroundStyle(Theme.ink).symbolSize(22)
@@ -355,20 +418,23 @@ struct NightTimeline: View {
             // the night's events (E3), in lanes above the sky: GRS, Io, Europa, Ganymede, Callisto, double shadows
             ForEach(events) { e in
                 if let a = e.startDate, let b = e.endDate {
-                    let h = 14.4 / Double(EventTint.lanes(store.planet))
-                    let row = 106 - EventTint.lane(e, planet: store.planet) * h
+                    let h = 22 / Double(EventTint.lanes(store.planet))
+                    let row = 115 - EventTint.lane(e, planet: store.planet) * h
                     if e.kind == "grs" {
                         PointMark(x: .value("GRS", a), y: .value("Lane", row - h * 0.375))
                             .foregroundStyle(EventTint.color(e)).symbolSize(20)
+                            .annotation(position: .leading, spacing: 3) { Self.laneLabel(e) }
                     } else if e.kind.hasPrefix("mutual"), let p = e.mid {
                         // minutes long: a diamond at the greatest phase, in the dimmed moon's lane
                         PointMark(x: .value("Mutual", p), y: .value("Lane", row - h * 0.375))
                             .symbol(.diamond).foregroundStyle(EventTint.color(e)).symbolSize(26)
+                            .annotation(position: .leading, spacing: 3) { Self.laneLabel(e) }
                     } else {
                         RectangleMark(xStart: .value("From", a), xEnd: .value("To", b),
                                       yStart: .value("Low", row - h * 0.75), yEnd: .value("High", row))
                             .foregroundStyle(EventTint.color(e).opacity(e.kind == "shadow" || e.kind == "double-shadow" ? 1 : 0.5))
                             .cornerRadius(1.5)
+                            .annotation(position: .leading, spacing: 3) { Self.laneLabel(e) }
                     }
                 }
             }
@@ -380,7 +446,7 @@ struct NightTimeline: View {
                     .symbol { Circle().fill(Theme.astro).stroke(Theme.bg, lineWidth: 2).frame(width: 10, height: 10) }
                     .annotation(position: .topTrailing, spacing: 4,
                                 overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-                        Text("\(PlannerTime.utHM.string(from: store.cursor)) UT · \(Int(a.rounded()))°")
+                        Text("\(PlannerTime.utHM.string(from: store.cursor)) UT · \(Int(a.rounded()))°\(cmAtCursor.map { " · CM \(cmKey) \(Int($0.rounded()))°" } ?? "")")
                             .font(.caption2.monospacedDigit().weight(.medium))
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Theme.panel.opacity(0.9), in: Capsule())
@@ -405,9 +471,6 @@ struct NightTimeline: View {
                         VStack(spacing: 1) {
                             Text(PlannerTime.utHM.string(from: d)).monospacedDigit()
                             Text(PlannerTime.localHM.string(from: d)).foregroundStyle(.secondary).monospacedDigit()
-                            if let i = store.sampleIndex(d), i < cmSeries.count {
-                                Text("\(cmKey) \(Int(cmSeries[i].rounded()))°").foregroundStyle(.secondary).monospacedDigit()
-                            }
                         }
                         .font(.caption2)
                         .fixedSize()   // Charts shortens the last label otherwise ("II 2…")
@@ -458,99 +521,143 @@ extension EphemerisStore {
     }
 }
 
-/// Sunset … sunrise and the planet's rising, transit and setting, one line each.
-struct NightSummary: View {
-    @Environment(EphemerisStore.self) private var store
-
-    var body: some View {
-        let p = store.plan
-        let hours = (p?.observableMinutes ?? 0) / 60
-        HStack(alignment: .top, spacing: 22) {
-            fact("Sunset", PlannerTime.both(PlannerTime.date(p?.sunset)))
-            fact("Dark (Sun < \(fmt(p?.sunLimitDeg))°)",
-                 p?.dark.map { "\(PlannerTime.both(PlannerTime.date($0.start))) – \(PlannerTime.both(PlannerTime.date($0.end)))" } ?? "no darkness")
-            fact("Rises", PlannerTime.both(PlannerTime.date(p?.planetRise)))
-            fact("Highest", "\(fmt(p?.maxAltDeg))° at \(PlannerTime.both(PlannerTime.date(p?.maxAltTime)))")
-            fact("Sets", PlannerTime.both(PlannerTime.date(p?.planetSet)))
-            fact("Observable (> \(fmt(p?.minAltDeg))°)", hours > 0 ? String(format: "%.1f h", hours) : "not tonight")
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-    }
-
-    private func fmt(_ v: Double?) -> String { v.map { String(format: "%g", ($0 * 10).rounded() / 10) } ?? "—" }
-
-    private func fact(_ title: String, _ value: String) -> some View {
-        // "20:15 UT · 21:15" -> UT on the line, local time under it in secondary ink
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(PlannerTime.utOnly(value)).font(.callout).monospacedDigit()
-            if value.contains(" UT · ") {
-                Text(PlannerTime.localOnly(value) + " local").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-    }
-}
-
-/// The facts at the cursor: sky position, geometry and moons.
+/// The facts at the moment: the sky, what happens next, the central meridian, the moons, the disc.
 struct MomentInspector: View {
     @Environment(EphemerisStore.self) private var store
-
-    private static let keys: [(String, String)] = [
-        ("diam eq\"", "Diameter (″)"), ("P", "P (°)"), ("De", "De (°)"), ("Ds", "Ds (°)"),
-        ("phase", "Phase (°)"), ("illum", "Illuminated"), ("ring B", "Ring B (°)"), ("dist AU", "Distance (AU)"),
-    ]
+    @AppStorage("ephemeris.discOpen") private var discOpen = false
+    @AppStorage("ephemeris.moonsOpen") private var moonsOpen = false
 
     var body: some View {
         Form {
-            if let m = store.moment {
-                Section(PlannerTime.both(PlannerTime.date(m.time))) {
+            if let m = store.moment, let t = PlannerTime.date(m.time) {
+                Section {
                     if let s = m.sky {
-                        row("Altitude", String(format: "%.1f°", s.altDeg))
-                        row("Azimuth", String(format: "%.0f°", s.azDeg))
-                        row("Airmass", s.airmass.map { String(format: "%.2f", $0) } ?? "below horizon")
-                        row("Sun", String(format: "%.1f°", s.sunAltDeg))
+                        let low = s.altDeg < store.minAlt
+                        row("Altitude", String(format: "%.0f°", s.altDeg), warn: low)
+                        row("Airmass", s.airmass.map { String(format: "%.2f", $0) } ?? "below horizon", warn: low)
+                        row("Azimuth", String(format: "%.0f° ", s.azDeg) + compass(s.azDeg))
+                        row("Sun", String(format: "%.0f°", s.sunAltDeg) + " · " + sunState(s.sunAltDeg))
+                    }
+                } header: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("At \(PlannerTime.hm(t)) UT").font(Theme.brand(17, .semibold)).foregroundStyle(Theme.ink)
+                        Text("\(PlannerTime.hm(t, local: true)) local · \(Self.dayName.string(from: t))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .textCase(nil)
+                    .padding(.bottom, 4)
+                }
+                if store.hasEvents {
+                    let next = store.nextEvents(2)
+                    Section("Next") {
+                        if next.isEmpty {
+                            Text(store.events == nil ? "…" : "No events ahead").foregroundStyle(.secondary)
+                        }
+                        ForEach(next) { e in
+                            LabeledContent { Text(when(e)).monospacedDigit() } label: {
+                                Label { Text(shortTitle(e)) } icon: { Image(systemName: e.symbol).foregroundStyle(EventTint.color(e)) }
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { Task { await store.showEvent(e) } }
+                            .hint("\(e.title). Click to show it")
+                        }
                     }
                 }
                 Section("Central meridian") {
                     ForEach(m.geometry.keys.filter { $0.hasPrefix("CM") }.sorted(), id: \.self) { k in
-                        row(k == "CM" ? "CM (IAU)" : k, (m.geometry[k]?.double).map { String(format: "%.1f°", $0) } ?? "—")
-                    }
-                    if store.planet == "jupiter", let g = store.nextGRS, let d = g.startDate {
-                        row("GRS on the CM", PlannerTime.both(d))
-                            .hint(store.events?.grs.map { String(format: "GRS at L2 %.0f° on %@, %+.2f°/month: %@", $0.grsLonIi, $0.grsEpoch, $0.grsDriftDegPerMonth, $0.grsSource) } ?? "")
-                    }
-                }
-                Section("Disc") {
-                    ForEach(Self.keys.filter { m.geometry[$0.0] != nil }, id: \.0) { k, label in
-                        row(label, m.geometry[k]?.display ?? "—")
+                        row(k == "CM" ? "IAU" : String(k.dropFirst(3)), (m.geometry[k]?.double).map { String(format: "%.1f°", $0) } ?? "—")
                     }
                 }
                 if let st = store.strip, st.planet == store.planet, !st.moons.isEmpty {
-                    Section("Moons tonight") { MoonStrip(data: st) }
-                }
-                if !m.moons.isEmpty {
-                    Section("Moons") {
-                        ForEach(Array(m.moons.enumerated()), id: \.offset) { _, r in
-                            let state = r["state"]?.string ?? ""
-                            let shadow = (r["shadow x"]?.double != nil) ? "shadow on disc" : ""
-                            row(r["moon"]?.string ?? "?", [state, shadow].filter { !$0.isEmpty }.joined(separator: ", ").ifEmpty(
-                                String(format: "%+.1f R", r["x (R)"]?.double ?? 0)))
+                    Section("Moons tonight") {
+                        MoonStrip(data: st, height: 260)
+                        if !m.moons.isEmpty {
+                            DisclosureGroup("At this moment", isExpanded: $moonsOpen) { moonRows(m) }
                         }
                     }
+                } else if !m.moons.isEmpty {
+                    Section("Moons") { moonRows(m) }
                 }
-            } else {
-                Text(store.plan?.needsSite == true ? "Set an observing site to plan a night." : "Drag along the timeline.")
-                    .foregroundStyle(.secondary)
+                Section("Disc") {
+                    DisclosureGroup(isExpanded: $discOpen) {
+                        ForEach(Self.keys.filter { m.geometry[$0.0] != nil }, id: \.0) { k, label, f in
+                            row(label, m.geometry[k]?.double.map(f) ?? m.geometry[k]?.display ?? "—")
+                        }
+                    } label: {
+                        Text(discSummary(m)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+            } else if store.plan?.needsSite != true {
+                Text("Drag along the timeline.").foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
     }
 
-    private func row(_ k: String, _ v: String) -> some View {
-        LabeledContent(k) { Text(v).monospacedDigit() }
+    /// Disc values with their units, at a planning precision (audit F8).
+    private static let keys: [(String, String, (Double) -> String)] = [
+        ("diam eq\"", "Diameter", { String(format: "%.1f″", $0) }),
+        ("P", "Pole angle P", { String(format: "%.1f°", $0) }),
+        ("De", "De (Earth latitude)", { String(format: "%.2f°", $0) }),
+        ("Ds", "Ds (Sun latitude)", { String(format: "%.2f°", $0) }),
+        ("phase", "Phase", { String(format: "%.1f°", $0) }),
+        ("illum", "Illuminated", { String(format: "%.1f %%", $0 * 100) }),
+        ("ring B", "Ring tilt B", { String(format: "%.1f°", $0) }),
+        ("dist AU", "Distance", { String(format: "%.3f AU", $0) }),
+    ]
+
+    static let dayName: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "EEE d MMM"
+        return f
+    }()
+
+    private func discSummary(_ m: MomentDTO) -> String {
+        var parts: [String] = []
+        if let d = m.geometry["diam eq\""]?.double { parts.append(String(format: "%.1f″", d)) }
+        if let b = m.geometry["ring B"]?.double { parts.append(String(format: "B %.1f°", b)) }
+        if let p = m.geometry["P"]?.double { parts.append(String(format: "P %.1f°", p)) }
+        if let i = m.geometry["illum"]?.double, i < 0.98 { parts.append(String(format: "%.0f %% lit", i * 100)) }
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private func moonRows(_ m: MomentDTO) -> some View {
+        ForEach(Array(m.moons.enumerated()), id: \.offset) { _, r in
+            let state = r["state"]?.string ?? ""
+            let shadow = (r["shadow x"]?.double != nil) ? "shadow on disc" : ""
+            row(r["moon"]?.string ?? "?", [state, shadow].filter { !$0.isEmpty }.joined(separator: ", ").ifEmpty(
+                String(format: "%+.1f radii", r["x (R)"]?.double ?? 0)))
+        }
+    }
+
+    private func sunState(_ a: Double) -> String {
+        a > -0.8333 ? "day" : a > store.sunLimit ? "twilight" : "dark"
+    }
+
+    private func shortTitle(_ e: EventDTO) -> String { e.kind == "grs" ? "GRS on the CM" : e.title }
+
+    /// "until 01:26 UT" (under way), "02:39 UT · in 2 h 16 m" (tonight), "Tue 20 · 19:02 UT" (later).
+    private func when(_ e: EventDTO) -> String {
+        guard let a = e.startDate else { return "" }
+        let c = store.cursor
+        if a <= c, let b = e.endDate, e.kind != "grs" { return "until \(PlannerTime.hm(b)) UT" }
+        let dt = a.timeIntervalSince(c)
+        if dt < 18 * 3600 {
+            let h = Int(dt / 3600), mi = Int(dt.truncatingRemainder(dividingBy: 3600) / 60)
+            return "\(PlannerTime.hm(a)) UT · in " + (h > 0 ? "\(h) h \(mi) m" : "\(mi) m")
+        }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "EEE d"
+        return "\(f.string(from: a)) · \(PlannerTime.hm(a)) UT"
+    }
+
+    private func row(_ k: String, _ v: String, warn: Bool = false) -> some View {
+        LabeledContent(k) { Text(v).monospacedDigit().foregroundStyle(warn ? Theme.run : Theme.ink) }
     }
 }
 
@@ -558,10 +665,10 @@ extension String {
     func ifEmpty(_ other: String) -> String { isEmpty ? other : self }
 }
 
-/// The planner's sidebar: planet, night, limits.
+/// The planner's sidebar: planet and night, then what is coming (events, season), the limits last.
 struct PlannerSidebar: View {
     @Environment(EphemerisStore.self) private var store
-    @Environment(AppModel.self) private var app
+    @AppStorage("ephemeris.limitsOpen") private var limitsOpen = false
 
     var body: some View {
         @Bindable var store = store
@@ -579,48 +686,43 @@ struct PlannerSidebar: View {
                 HStack {
                     Button { Task { await store.shiftNight(-1) } } label: { Image(systemName: "chevron.left") }
                         .hint("Previous night")
-                    Button("Tonight") { Task { await store.loadNight(force: true, tonight: true) } }
-                        .hint("The night that is now, or the coming one")
+                    Button("Tonight") { Task { await store.goToNow() } }
+                        .hint("The night that is now, or the coming one, with the moment at the current time when it is in that night (⌘T)")
+                        .keyboardShortcut("t", modifiers: .command)
                     Button { Task { await store.shiftNight(1) } } label: { Image(systemName: "chevron.right") }
                         .hint("Next night")
                 }
                 .buttonStyle(.glass).tint(nil)
             }
-            if let p = store.plan, !p.needsSite {
-                Section("Limits") {
-                    Stepper(value: Binding(get: { p.sunLimitDeg ?? -12 },
-                                           set: { v in Task { await store.saveLimit(store.sunLimitKey, v) } }),
-                            in: -18...0, step: 1) {
-                        LabeledContent("Sun below", value: String(format: "%g°", p.sunLimitDeg ?? -12))
-                    }
-                    .hint(["venus", "mercury"].contains(store.planet)
-                          ? "\(store.planet.capitalized) is imaged in twilight: its own Sun limit (Settings)"
-                          : "Night starts when the Sun is this far below the horizon (−6 civil, −12 nautical, −18 astronomical)")
-                    Stepper(value: Binding(get: { p.minAltDeg ?? 20 },
-                                           set: { v in Task { await store.saveLimit("min_altitude_deg", v) } }),
-                            in: 0...80, step: 5) {
-                        LabeledContent("Planet above", value: String(format: "%g°", p.minAltDeg ?? 20))
-                    }
-                    .hint("Lower than this the seeing is rarely worth it")
-                }
-            }
-            if store.plan?.needsSite == false, let s = store.season, s.nights?.isEmpty == false {
-                Section {
-                    SeasonStrip(data: s)
-                } header: {
-                    Text("Season")
-                } footer: {
-                    Text("A year around this night; click a date to open it").font(.caption2).foregroundStyle(.secondary)
-                }
-            }
             if store.plan?.needsSite == false && store.hasEvents {
                 EventsSection()
             }
-            if store.plan?.needsSite == true {
-                Section {
-                    Text("The night planner needs an observing site.").foregroundStyle(.secondary)
-                    Button("Set the site…") { app.openSettings("site") }
-                        .buttonStyle(.glassProminent).alachTint()
+            if store.plan?.needsSite == false, let s = store.season, s.nights?.isEmpty == false {
+                Section("Season") {
+                    SeasonStrip(data: s)
+                }
+            }
+            if let p = store.plan, !p.needsSite {
+                Section("Limits") {
+                    DisclosureGroup(isExpanded: $limitsOpen) {
+                        Stepper(value: Binding(get: { p.sunLimitDeg ?? -12 },
+                                               set: { v in Task { await store.saveLimit(store.sunLimitKey, v) } }),
+                                in: -18...0, step: 1) {
+                            LabeledContent("Sun below", value: String(format: "%g°", p.sunLimitDeg ?? -12))
+                        }
+                        .hint(["venus", "mercury"].contains(store.planet)
+                              ? "\(store.planet.capitalized) is imaged in twilight: its own Sun limit (Settings)"
+                              : "Night starts when the Sun is this far below the horizon (−6 civil, −12 nautical, −18 astronomical)")
+                        Stepper(value: Binding(get: { p.minAltDeg ?? 20 },
+                                               set: { v in Task { await store.saveLimit("min_altitude_deg", v) } }),
+                                in: 0...80, step: 5) {
+                            LabeledContent("Planet above", value: String(format: "%g°", p.minAltDeg ?? 20))
+                        }
+                        .hint("Lower than this the seeing is rarely worth it")
+                    } label: {
+                        Text(String(format: "Sun below %g°, planet above %g°", p.sunLimitDeg ?? -12, p.minAltDeg ?? 20))
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }
@@ -631,11 +733,12 @@ struct PlannerSidebar: View {
 /// The planner's stage: the night's summary over its timeline.
 struct PlannerStage: View {
     @Environment(EphemerisStore.self) private var store
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         VStack(spacing: 0) {
             if store.plan?.needsSite == false {
-                NightSummary()
+                VerdictHeader()
                 Divider()
                 MomentDisc()
                     .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
@@ -649,15 +752,36 @@ struct PlannerStage: View {
                     legend(Theme.astro, "moment (drag)")
                     legend(LinearGradient(colors: (0...4).map { NightTimeline.sky.opacity(NightTimeline.skyOpacity([5, -3, -9, -15, -20][$0])) },
                                           startPoint: .leading, endPoint: .trailing), "day → twilights → night", width: 30)
+                    if store.hasEvents && !store.nightEvents.isEmpty {
+                        legend(EventTint.moon("Io"), "events (top): GRS, moons")
+                    }
                     Spacer()
-                    Text("Times UT · local").foregroundStyle(.secondary)
+                    Text("Times: UT, local under it").foregroundStyle(.secondary)
                 }
                 .font(.caption)
                 .padding(.horizontal, 16).padding(.bottom, 10)
+            } else if store.plan?.needsSite == true {
+                // one message and one action, in the middle (the sidebar and inspector stay quiet)
+                ContentUnavailableView {
+                    Label("Where do you observe from?", systemImage: "location.circle")
+                } description: {
+                    Text("The planner works out twilight, the planet's altitude, the observable hours and the events for your site.")
+                } actions: {
+                    Button("Set the site…") { app.openSettings("site") }
+                        .buttonStyle(.glassProminent).alachTint()
+                }
             } else {
                 ContentUnavailableView("No night plan yet", systemImage: "moon.stars",
                                        description: Text(store.plannerError ?? store.plan?.note ?? "Pick a planet and a night."))
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)   // the view bar stays at the top when the stage is empty
+        .background {  // ⌘← / ⌘→ move the moment (the toolbar buttons that did it are gone)
+            Group {
+                Button("Earlier") { store.moveCursor(minutes: -15) }.keyboardShortcut(.leftArrow, modifiers: .command)
+                Button("Later") { store.moveCursor(minutes: 15) }.keyboardShortcut(.rightArrow, modifiers: .command)
+            }
+            .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
         }
         .overlay(alignment: .top) {
             if let e = store.plannerError, store.plan?.needsSite == false {
@@ -678,6 +802,159 @@ struct PlannerStage: View {
 
 // MARK: - the disc at the moment (E2)
 
+/// Orientation, names and zoom of the disc, on the disc (they used to sit in the toolbar).
+struct DiscControls: View {
+    @Environment(EphemerisStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        VStack(alignment: .trailing, spacing: 8) {
+            Picker("Orientation", selection: $store.orientation) {
+                Text("Axis up").tag("axis")
+                Text("Sky").tag("sky")
+                Text("Camera").tag("camera")
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .hint("Disc orientation. Axis up: the planet's north up, as maps. Sky: north up, east left. Camera: as the open session's measured images")
+            HStack(spacing: 6) {
+                Toggle(isOn: $store.discNames) { Label("Names", systemImage: "textformat") }
+                    .toggleStyle(.button).buttonStyle(.glass).tint(Theme.control)
+                    .hint("Names of belts and zones, the Great Red Spot, Mars' and Mercury's landmarks, the poles (⇧⌘N)")
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                GlassEffectContainer {
+                    HStack(spacing: 0) {
+                        ZoomButton(symbol: "minus.magnifyingglass", help: "Zoom out: the moons' orbits (⌘−)",
+                                   enabled: store.discZoom > EphemerisStore.discZooms.first!) { store.stepDiscZoom(-1) }
+                            .keyboardShortcut("-", modifiers: .command)
+                        Button { store.discZoom = 1 } label: {
+                            Text(store.discZoom == 1 ? "1×" : String(format: "%g×", store.discZoom))
+                                .font(.caption.monospacedDigit()).frame(minWidth: 34, minHeight: 30)
+                        }
+                        .hint("Default size (⌘0)")
+                        .keyboardShortcut("0", modifiers: .command)
+                        ZoomButton(symbol: "plus.magnifyingglass", help: "Zoom in on the planet (⌘+)",
+                                   enabled: store.discZoom < EphemerisStore.discZooms.last!) { store.stepDiscZoom(1) }
+                            .keyboardShortcut("=", modifiers: .command)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular, in: .capsule)
+                }
+            }
+        }
+        .controlSize(.small)
+    }
+}
+
+/// Mouse wheel (or trackpad scroll) over the view: zoom by steps. A local event monitor, so
+/// clicks, drags and the controls on top keep working.
+struct WheelZoom: NSViewRepresentable {
+    let zoom: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> WheelView { WheelView() }
+    func updateNSView(_ v: WheelView, context: Context) { v.zoom = zoom }
+
+    final class WheelView: NSView {
+        var zoom: ((CGFloat) -> Void)?
+        private var monitor: Any?
+        private var acc: CGFloat = 0
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+                guard let self, let w = self.window, e.window === w,
+                      self.bounds.contains(self.convert(e.locationInWindow, from: nil)) else { return e }
+                // a wheel click is one step; a trackpad's small deltas add up to one
+                self.acc += e.hasPreciseScrollingDeltas ? e.scrollingDeltaY / 40 : e.scrollingDeltaY
+                if abs(self.acc) >= 1 {
+                    self.zoom?(self.acc > 0 ? 1.3 : 1 / 1.3)
+                    self.acc = 0
+                }
+                return nil
+            }
+        }
+
+        override func removeFromSuperview() {
+            if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
+            super.removeFromSuperview()
+        }
+    }
+}
+
+/// A feature name on the disc: a dot for points, plain text for regions and bands.
+struct FeatureLabel: View {
+    let feature: DiscFeature
+
+    var body: some View {
+        let point = feature.kind == "point"
+        HStack(spacing: 3) {
+            if point { Circle().fill(Theme.astroOnPlate).frame(width: 4, height: 4) }
+            Text(feature.name)
+                .font(feature.kind == "band" ? .caption2.weight(.medium) : .caption2)
+                .foregroundStyle(feature.kind == "region" ? Theme.skyInk.opacity(0.85) : Theme.astroOnPlate)
+        }
+        .shadow(color: .black, radius: 2)
+        .fixedSize()
+        // the dot sits on the feature, the name to its right
+        .offset(x: point ? textWidth / 2 - 2 : 0)
+    }
+
+    private var textWidth: CGFloat { CGFloat(feature.name.count) * 5.5 + 7 }
+}
+
+/// Moons (and, while the live globe stands in, their shadows) from the moment's track, with names.
+/// Outside the square picture the moons would be cut off, so they are drawn here; inside it the
+/// picture has them, except while the time is dragged.
+private struct MoonMarks: View {
+    let moons: [MoonTrack.At]
+    let live: Bool
+    let disc: (Double, Double, Double)   // centre x, y, equatorial radius (picture px)
+    let picture: CGSize
+    let origin: CGPoint
+    let k: CGFloat
+    let view: CGSize
+
+    private func point(_ x: Double, _ y: Double) -> CGPoint {
+        CGPoint(x: origin.x + CGFloat(x + 0.5) * k, y: origin.y + CGFloat(y + 0.5) * k)
+    }
+    private func size(_ m: MoonTrack.At) -> CGFloat { max(2 * CGFloat(m.r) * k, 3) }
+    private func shadowOnDisc(_ m: MoonTrack.At) -> CGPoint? {
+        guard live, let s = m.shadow, hypot(Double(s.x) - disc.0, Double(s.y) - disc.1) < disc.2 * 0.98 else { return nil }
+        return point(Double(s.x), Double(s.y))
+    }
+    private func dotShown(_ m: MoonTrack.At) -> Bool {
+        let outside = m.x < 0 || m.y < 0 || m.x >= Double(picture.width) || m.y >= Double(picture.height)
+        return !m.hidden && (live || outside)
+    }
+    /// The name is centred over the moon: shown only when it fits whole in the view.
+    private func labelShown(_ p: CGPoint, _ name: String) -> Bool {
+        let half = CGFloat(name.count) * 3.2
+        return p.x > half + 4 && p.x < view.width - half - 4 && p.y > 8 && p.y < view.height - 8
+    }
+
+    var body: some View {
+        ForEach(moons, id: \.name) { m in
+            if let s = shadowOnDisc(m) {
+                Circle().fill(.black).frame(width: size(m), height: size(m)).position(s)
+            }
+        }
+        ForEach(moons, id: \.name) { m in
+            if dotShown(m) {
+                Circle().fill(Color(white: 0.82)).frame(width: size(m), height: size(m)).position(point(m.x, m.y))
+            }
+        }
+        ForEach(moons, id: \.name) { m in
+            let p = point(m.x, m.y)
+            // a moon behind the disc or in the planet's shadow is not drawn, so it gets no name
+            if !m.hidden && labelShown(p, m.name) {
+                Text(m.name).font(.caption2).foregroundStyle(Theme.skyInk).shadow(color: .black, radius: 2)
+                    .position(x: p.x, y: p.y - size(m) / 2 - 9)
+            }
+        }
+    }
+}
+
 /// The simulated planet at the cursor: map, phase, rings, moons and their shadows (no image).
 struct MomentDisc: View {
     @Environment(EphemerisStore.self) private var store
@@ -688,20 +965,36 @@ struct MomentDisc: View {
             Color.black
             if let img = store.discImage, let d = store.disc {
                 GeometryReader { geo in
-                    let side = min(geo.size.width, geo.size.height)
+                    // the picture's own zoom: a 560 px picture fills the view's short side
+                    // drawn at discPictureZoom; scaled to the zoom asked for until the new one comes
+                    let pz = store.discPictureZoom
+                    let side = min(geo.size.width, geo.size.height) * CGFloat(store.discZoom / min(pz, 1))
                     let k = side / CGFloat(max(d.width, 1))
                     let ox = (geo.size.width - side) / 2, oy = (geo.size.height - side) / 2
-                    Image(nsImage: img).resizable().interpolation(.high)
-                        .frame(width: side, height: side).position(x: geo.size.width / 2, y: geo.size.height / 2)
-                    ForEach(d.outlines.moons, id: \.name) { m in
-                        let x = ox + CGFloat(m.x + 0.5) * k, y = oy + CGFloat(m.y + 0.5) * k
-                        // a moon behind the disc is not drawn, so it gets no name
-                        let hidden = m.front == false && hypot(m.x - discCentre(d).0, m.y - discCentre(d).1) < discCentre(d).2
-                        if !hidden, x > 8, x < geo.size.width - 8, y > 8, y < geo.size.height - 8 {
-                            Text(m.name).font(.caption2).foregroundStyle(Theme.skyInk).shadow(color: .black, radius: 2)
-                                .position(x: x, y: y - max(CGFloat(m.r) * k, 3) - 9)
+                    let live = store.liveShown
+                    if live, let g = d.globe {
+                        // zooming or moving the moment: the app's globe until the picture comes
+                        LiveGlobeView(model: store.liveGlobe, size: geo.size, origin: CGPoint(x: ox, y: oy), k: k)
+                            .scaleEffect(x: g.mirrored ? -1 : 1, y: 1)
+                    } else {
+                        Image(nsImage: img).resizable().interpolation(.high)
+                            .frame(width: side, height: side).position(x: geo.size.width / 2, y: geo.size.height / 2)
+                    }
+                    if store.discNames && !live {
+                        let r = CGFloat(discCentre(d).2) * k
+                        ForEach(d.features ?? [], id: \.self) { f in
+                            let x = ox + CGFloat(f.x + 0.5) * k, y = oy + CGFloat(f.y + 0.5) * k
+                            // bands stack up on a small disc: names only when there is room for them
+                            if (f.kind != "band" || r > 110), x > 4, x < geo.size.width - 4, y > 4, y < geo.size.height - 4 {
+                                FeatureLabel(feature: f).position(x: x, y: y)
+                            }
                         }
                     }
+                    // moons from the track: outside the square picture they would be cut off, and
+                    // while the globe stands in (time dragged) they and their shadows move with it
+                    MoonMarks(moons: d.moonTrack?.at(store.cursor) ?? [], live: live, disc: discCentre(d),
+                              picture: CGSize(width: d.width, height: d.height), origin: CGPoint(x: ox, y: oy), k: k,
+                              view: geo.size)
                 }
             } else if let e = store.discError {
                 Text(e).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
@@ -709,8 +1002,12 @@ struct MomentDisc: View {
             if store.discBusy && store.discImage == nil { ProgressView().controlSize(.small) }
         }
         .overlay(alignment: .topLeading) {
-            Text(caption).font(.caption).foregroundStyle(Theme.skyInk.opacity(0.8)).padding(10)
+            if let w = store.momentWarning, store.disc != nil { MomentBadge(text: w).padding(10) }
         }
+        .clipped()
+        .background(WheelZoom { store.zoomDisc(by: $0) })
+        .overlay(alignment: .topTrailing) { DiscControls().padding(10) }
+        .gesture(MagnifyGesture().onEnded { v in store.zoomDisc(by: v.magnification) })
         .overlay(alignment: .bottomTrailing) {
             Button("Open in Simulation", systemImage: "circle.lefthalf.filled") { openInSimulation() }
                 .buttonStyle(.glassProminent).alachTint()
@@ -719,12 +1016,26 @@ struct MomentDisc: View {
                 .padding(12)
         }
         .overlay(alignment: .bottomLeading) {
-            if let w = store.disc?.facts["texture"]?.string {
-                Text(URL(fileURLWithPath: w).deletingPathExtension().lastPathComponent)
+            if let w = store.disc?.facts["texture"]?.string, let d = store.disc {
+                Text(mapName(w, d))
                     .font(.caption2).foregroundStyle(Theme.skyInk.opacity(0.6)).lineLimit(1).padding(10)
-            } else if store.disc != nil {
-                Text("No map: plain disc (download a reference map in Simulation)")
-                    .font(.caption2).foregroundStyle(Theme.skyInk.opacity(0.6)).padding(10)
+                    .hint(w)
+            } else if let d = store.disc {
+                let offer = (d.refmaps ?? []).first { $0.available && !$0.installed }
+                HStack(spacing: 8) {
+                    Text(offer == nil ? "No map: plain disc" : "No map yet")
+                        .font(.caption2).foregroundStyle(Theme.skyInk.opacity(0.6))
+                    if let f = store.discFetching {
+                        ProgressView().controlSize(.mini)
+                        Text(f).font(.caption2).foregroundStyle(Theme.skyInk.opacity(0.6)).lineLimit(1)
+                    } else if let r = offer {
+                        Button("Download \(r.title)\(r.size.map { String(format: " (%.1f MB)", Double($0) / 1e6) } ?? "")",
+                               systemImage: "arrow.down.circle") { Task { await store.fetchDiscMap(r.id) } }
+                            .buttonStyle(.glass).tint(nil).controlSize(.small)
+                            .hint("\(r.source). \(r.licence). Downloaded once, checked against its checksum, then used offline, also in Simulation")
+                    }
+                }
+                .padding(10)
             }
         }
     }
@@ -736,12 +1047,11 @@ struct MomentDisc: View {
         return (cx, cy, r)
     }
 
-    private var caption: String {
-        switch store.orientation {
-        case "sky": return "North up, east left"
-        case "camera": return "As the camera sees it (the session's measured images)"
-        default: return "Planet's north up"
-        }
+    /// "Map: Hubble OPAL Jupiter 2025a" for a public map, else the map file's name.
+    private func mapName(_ path: String, _ d: SimMomentReply) -> String {
+        let file = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+        if let r = (d.refmaps ?? []).first(where: { file.hasPrefix($0.id) }) { return "Map: " + r.title }
+        return "Map: " + file
     }
 
     /// Hand the moment to Simulation like the Develop steps hand over results (banner + Undo).

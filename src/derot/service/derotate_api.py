@@ -117,7 +117,9 @@ class DerotSession:
         if view not in ("corrected", "captured"):
             raise ApiError(400, "view must be corrected or captured")
         sys_obj = systems[system] if system else systems[default_system(self)]
-        return DerotateOptions(view=view, system=sys_obj)
+        from derot.core.derotate.session import one_size
+
+        return one_size(DerotateOptions(view=view, system=sys_obj), self.images)
 
     # -- payloads --------------------------------------------------------------------------
     def rows(self) -> list[dict[str, Any]]:

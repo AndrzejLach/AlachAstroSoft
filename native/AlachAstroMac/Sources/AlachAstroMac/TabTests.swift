@@ -56,6 +56,91 @@ import AppKit
         return f.date(from: s + "Z")!
     }
 
+    /// The live globe stands in for the picture: it must look like it (same place, same turn), and
+    /// after the moment moves, like the new picture. Only with a map (a plain disc has no globe).
+    static func liveGlobeChecks(_ e: EphemerisStore) async {
+        guard let d = e.disc, d.globe != nil, let img = e.discImage else { return }
+        let n = 160
+        func grey(_ i: NSImage?) -> [Float] {
+            guard let cg = i?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else { return [] }
+            ctx.interpolationQuality = .high
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+            guard let p = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return [] }
+            return (0..<n * n).map { Float(p[$0]) }
+        }
+        // inside the disc only (the sky would make any two discs alike)
+        func corr(_ a: [Float], _ b: [Float]) -> Double {
+            guard a.count == b.count, !a.isEmpty else { return 0 }
+            let idx = b.indices.filter { b[$0] > 40 && a[$0] > 40 }
+            guard idx.count > 100 else { return 0 }
+            let ma = idx.reduce(Float(0)) { $0 + a[$1] } / Float(idx.count)
+            let mb = idx.reduce(Float(0)) { $0 + b[$1] } / Float(idx.count)
+            var sab: Float = 0, saa: Float = 0, sbb: Float = 0
+            for i in idx { let x = a[i] - ma, y = b[i] - mb; sab += x * y; saa += x * x; sbb += y * y }
+            return Double(sab / max((saa * sbb).squareRoot(), 1e-6))
+        }
+        let still = grey(e.liveGlobe.snapshot(size: d.width))
+        let c0 = corr(still, grey(img))
+        check(c0 > 0.8, "planner: live globe matches the picture (correlation \(String(format: "%.3f", c0)))")
+        // a mirrored picture (camera orientation of a mirrored night) is drawn flipped
+        if let g = d.globe, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+           let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
+                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+            ctx.translateBy(x: CGFloat(cg.width), y: 0); ctx.scaleBy(x: -1, y: 1)
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+            let flipped = ctx.makeImage().map { NSImage(cgImage: $0, size: NSSize(width: cg.width, height: cg.height)) }
+            let probe = LiveGlobeModel()
+            probe.load(g.mirroredCopy(width: d.width))
+            let cm = corr(grey(probe.snapshot(size: d.width)), grey(flipped))
+            check(probe.info?.mirrored == true && cm > 0.8, "planner: mirrored live globe matches the flipped picture (correlation \(String(format: "%.3f", cm)))")
+            if let dir = ProcessInfo.processInfo.environment["DEROT_SELFTEST_GLOBE_PNG"] {
+                for (name, im) in [("picture", img), ("globe", e.liveGlobe.snapshot(size: d.width)), ("mirrored", probe.snapshot(size: d.width))] {
+                    if let t = im?.tiffRepresentation, let rep = NSBitmapImageRep(data: t),
+                       let png = rep.representation(using: .png, properties: [:]) {
+                        try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("live-\(name).png"))
+                    }
+                }
+            }
+        }
+        // Saturn: the rings in the globe's equator, framed like the picture's
+        let body: [String: JSONValue] = ["planet": .string("saturn"), "time": .string(d.time), "orientation": .string("sky"),
+                                         "size": .number(560), "texture": .string("auto"), "rings": .string("auto"), "moons": .bool(false)]
+        if let r: SimMomentReply = try? await e.service.postJSON("api/simulate/moment", body, snake: false), let g = r.globe {
+            let probe = LiveGlobeModel()
+            probe.load(g)
+            let shot = probe.snapshot(size: r.width)
+            let cs = corr(grey(shot), grey(NSImage(contentsOfFile: r.simPng)))
+            check(g.rings != nil && cs > 0.8, "planner: Saturn live globe with rings matches its picture (correlation \(String(format: "%.3f", cs)))")
+            if let dir = ProcessInfo.processInfo.environment["DEROT_SELFTEST_GLOBE_PNG"],
+               let t = shot?.tiffRepresentation, let rep = NSBitmapImageRep(data: t), let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("live-saturn-globe.png"))
+                try? FileManager.default.removeItem(atPath: dir + "/live-saturn-picture.png")
+                try? FileManager.default.copyItem(atPath: r.simPng, toPath: dir + "/live-saturn-picture.png")
+            }
+        }
+        let t0 = e.cursor
+        e.cursor = t0.addingTimeInterval(40 * 60)   // the globe turns at once, the picture comes later
+        check(e.liveShown, "planner: live globe shown while the moment moves")
+        let turned = e.liveGlobe.snapshot(size: d.width)
+        e.momentTask?.cancel()
+        await e.loadDisc()
+        // the moons move with the time too: the first picture's track, 40 min on, against the new picture
+        if let tr = d.moonTrack, let now = e.disc?.outlines.moons {
+            let moved = tr.at(t0.addingTimeInterval(40 * 60))
+            let worst = now.compactMap { m in moved.first { $0.name == m.name }.map { hypot($0.x - m.x, $0.y - m.y) } }.max() ?? 99
+            check(moved.count == now.count && worst < 1, "planner: moon track 40 min on matches the picture's moons (worst \(String(format: "%.2f", worst)) px)")
+        }
+        let later = grey(e.discImage)
+        let c1 = corr(grey(turned), later), cStill = corr(still, later)
+        check(c1 > 0.8 && c1 > cStill + 0.03 && !e.liveShown,
+              "planner: turned live globe matches the picture 40 min later (correlation \(String(format: "%.3f", c1)), unturned \(String(format: "%.3f", cStill)))")
+        e.cursor = t0
+        e.momentTask?.cancel()
+        await e.loadDisc()
+    }
+
     static func ephemeris(_ app: AppModel, _ folder: String) async {
         let e = app.ephemeris
         await e.loadDefaults()
@@ -87,6 +172,18 @@ import AppKit
         e.plannerSite = "geo"
         await e.loadNight(force: true)
         check(e.plan?.needsSite == true, "planner: asks for a site without one")
+        // saving a site in Settings loads the planner at once (only where no site is set: never touches a real one)
+        if let st: SiteState = try? await app.service.getJSON("api/site"), st.lat == nil {
+            e.plannerSite = "default"
+            await e.loadNight(force: true)
+            let _: SiteState? = try? await app.service.postJSON("api/site", ["lat": .number(50), "lon": .number(10), "elevation_m": .number(0)])
+            await e.siteChanged()
+            check(e.plan?.needsSite == false && e.verdict != nil, "planner: loads when the site is saved (\(e.plan?.note ?? "ok"))")
+            let _: SiteState? = try? await app.service.postJSON("api/site", ["clear": .bool(true)])
+            await e.siteChanged()
+            check(e.plan?.needsSite == true, "planner: asks again when the site is cleared")
+            e.plannerSite = "geo"
+        }
         e.plannerSite = "50,10,0"
         e.night = utc("2027-01-18T00:00:00")
         await e.loadNight(force: true)
@@ -101,18 +198,40 @@ import AppKit
         check(abs(alt - 36.34) < 0.05 && e.moment?.moons.count == 4, "planner: facts at 22:00 UT (alt \(alt))")
         // E2: the disc at the moment, in each orientation, and the hand-over to Simulation
         e.orientation = "axis"
+        let zoomBefore = e.discZoom, namesBefore = e.discNames
+        e.discZoom = 1
         e.momentTask?.cancel()
         e.discKey = ""
         await e.loadDisc()
         let moons = Set(e.disc?.outlines.moons.map(\.name) ?? [])
-        check(e.disc?.width == 520 && e.discImage != nil && moons == ["Io", "Europa", "Ganymede", "Callisto"],
+        let names = Set(e.disc?.features?.map(\.name) ?? [])
+        check(names.isSuperset(of: ["NEB", "SEB", "EZ"]), "planner: disc names belts and zones (\(names.sorted()))")
+        check(e.disc?.width == 560 && e.discImage != nil && moons == ["Io", "Europa", "Ganymede", "Callisto"],
               "planner: disc at the moment (\(e.discError ?? "\(e.disc?.width ?? 0) px, \(moons.sorted())"))")
+        await liveGlobeChecks(e)
+        // every planet has a public map: with none on this Mac the disc offers one to download
+        if e.disc?.facts["texture"]?.string == nil {
+            let offer = (e.disc?.refmaps ?? []).first { $0.available && !$0.installed }
+            check(offer != nil, "planner: disc offers a reference map download (\(offer?.title ?? "none"))")
+        }
+        // zoom: the planet's radius follows the zoom in the same picture size
+        func radius() -> Double {
+            if case .object(let o)? = e.disc?.measurement, case .number(let r)? = o["eq_radius_px"] { return r }
+            return 0
+        }
+        let r1 = radius()
+        e.stepDiscZoom(1)
+        await e.loadDisc()
+        check(e.discZoom == 1.4 && abs(radius() / max(r1, 1) - 1.4) < 0.01 && e.disc?.width == 784,
+              "planner: disc zoom 1.4x (radius \(Int(r1)) -> \(Int(radius())) px)")
+        e.discZoom = 1
         e.orientation = "sky"
         e.momentTask?.cancel()
         await e.loadDisc()
         var rot: Double?
         if case .object(let o)? = e.disc?.measurement, case .number(let r)? = o["rotation_deg"] { rot = r }
         check(e.disc?.orientation == "sky" && rot == 0, "planner: disc north up (rotation \(rot ?? -1))")
+        e.discZoom = zoomBefore; e.discNames = namesBefore  // the owner's settings (UserDefaults are shared)
         let sim = app.simulation
         let before = sim.path
         await sim.openMoment(e.simMoment)
@@ -124,6 +243,20 @@ import AppKit
         check(e.cursor == e.nightRange?.upperBound, "planner: the moment stays inside the night")
         await e.shiftNight(1)
         check(e.plan?.night == "2027-01-19", "planner: next night (\(e.plan?.night ?? "nil"))")
+        // the verdict first (ephemeris-audit): a good night says how long and when, a bad one why,
+        // and its moment stays out of daylight
+        let good = e.verdict
+        check(good?.observable == true && good?.title.hasSuffix("h observable") == true && good?.line.contains(" UT · ") == true,
+              "planner: verdict on a good night (\(good?.title ?? "nil"), \(good?.line ?? ""))")
+        e.night = utc("2032-02-01T00:00:00")
+        await e.loadNight(force: true)
+        let bad = e.verdict
+        let cursorSun = e.plannerPoints.min { abs($0.t.timeIntervalSince(e.cursor)) < abs($1.t.timeIntervalSince(e.cursor)) }?.sunAlt ?? 99
+        check(bad?.observable == false && bad?.line.contains("daylight") == true && cursorSun < -0.8333,
+              "planner: not observable on 2032-02-01, moment out of daylight (\(bad?.line ?? "nil"); Sun \(cursorSun)°)")
+        await e.loadMoment()
+        check(e.momentWarning != nil && e.momentWarning?.hasPrefix("Daylight") == false,
+              "planner: poor moment flagged (\(e.momentWarning ?? "none"))")
         // E3: the events of the coming nights, on the timeline, and going to one
         let kinds = e.eventKinds, only = e.observableOnly, nights = e.eventNights
         defer { e.eventKinds = kinds; e.observableOnly = only; e.eventNights = nights }
@@ -1189,9 +1322,17 @@ extension TabTests {
                 await e.loadNight(force: true)
                 if let o = env["DEROT_SNAPSHOT_ORIENT"] { e.orientation = o }   // axis | sky | camera
                 if let t = env["DEROT_SNAPSHOT_MOMENT"] { e.cursor = TabTests.utc(t) }
+                // note: the disc zoom is a shared UserDefaults setting (the owner's app reads it too)
+                if let z = env["DEROT_SNAPSHOT_DISC_ZOOM"].flatMap(Double.init) { e.discZoom = z }
+                e.discZoomTask?.cancel()
                 e.momentTask?.cancel()
                 await e.loadMoment()
                 await e.loadDisc()
+                // the live globe as while dragging: the moment moved, the picture not yet redrawn
+                if let mins = env["DEROT_SNAPSHOT_LIVE_MIN"].flatMap(Double.init) {
+                    e.cursor = e.cursor.addingTimeInterval(mins * 60)
+                    e.momentTask?.cancel()
+                }
             } else {
             e.planet = "saturn"; e.step = "10m"
             e.start = TabTests.utc("2026-11-08T20:30:00"); e.end = TabTests.utc("2026-11-08T22:30:00")

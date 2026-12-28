@@ -106,6 +106,48 @@ def test_catalogue_entries_are_complete_or_not_downloadable() -> None:
         assert e.pinned == (not e.problems()), e.id
 
 
+def test_every_planet_has_a_downloadable_map() -> None:
+    have = {e.planet for e in refmaps.catalogue() if not e.problems()}
+    assert have == set(Planet)
+
+
+# Solar System Scope textures: left edge 180 W, east longitude growing to the right
+SSS = refmaps.SourceConvention("IAU", "east", "right", -180.0, "planetocentric", 90.0, -90.0)
+
+
+@pytest.mark.parametrize("planet", [Planet.MARS, Planet.MERCURY, Planet.VENUS])
+def test_solar_system_scope_layout_lands_features_right(planet: Planet) -> None:
+    m = refmaps.convert(_source(planet, SSS), planet, SSS, res_deg=0.5)
+    truth = _truth(planet, m)
+    inner = np.abs(m.lat) < 80
+    assert np.corrcoef(m.image[inner].ravel(), truth[inner].ravel())[0, 1] > 0.99
+    entry = refmaps.entries_for(planet)[0]
+    c = entry.convention
+    assert c is not None and (c.lon_positive, c.lon_increasing, c.lon_left_edge) == (
+        "east",
+        "right",
+        -180.0,
+    )
+
+
+def test_one_filter_maps_get_the_planets_colour_and_limits(tmp_path: Path) -> None:
+    tint = refmaps.planet_tint(Planet.URANUS)
+    assert tint is not None and tint.max() == pytest.approx(1.0)
+    assert tint[2] > tint[0] and tint[1] > tint[0]  # cyan: blue and green over red
+    assert refmaps.planet_tint(Planet.MERCURY) is None  # no palette: left grey
+    conv = refmaps.SourceConvention("IAU", "east", "left", 360.0, "planetographic", 90.0, -90.0)
+    m = refmaps.convert(np.full((180, 360), 0.8, np.float32), Planet.URANUS, conv, res_deg=1.0)
+    tif = refmaps.write_converted(
+        m, tmp_path, "opal-uranus-2026a", {"refmap_id": "opal-uranus-2026a"}
+    )
+    got = load_map(tif)
+    assert got.image.ndim == 3 and got.image.shape[2] == 3
+    lat = np.asarray(got.lat)
+    assert not got.seen[lat < 7.5].any() and got.seen[lat > 8.5].all()  # Uranus trusted from 8 N
+    px = got.image[np.argmin(np.abs(lat - 45)), 0]
+    assert px[2] > px[0] and px.max() == pytest.approx(65535, rel=0.02)  # white = the map's top
+
+
 def _png_bytes(a: np.ndarray) -> bytes:
     import cv2
 

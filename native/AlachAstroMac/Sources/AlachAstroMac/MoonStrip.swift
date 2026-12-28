@@ -49,6 +49,7 @@ extension EphemerisStore {
 struct MoonStrip: View {
     @Environment(EphemerisStore.self) private var store
     let data: StripDTO
+    var height: CGFloat = 360
 
     /// The span shown: the dark part of the night (sunset to sunrise), else the whole night.
     private var span: (Date, Date)? {
@@ -89,7 +90,7 @@ struct MoonStrip: View {
                         store.scheduleMoment()
                     })
             }
-            .frame(height: 360)
+            .frame(height: height)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Moons over the night, east to the left, time downwards")
             HStack {

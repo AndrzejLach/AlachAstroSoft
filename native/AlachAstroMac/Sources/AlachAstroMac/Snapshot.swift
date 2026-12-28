@@ -4,7 +4,7 @@ import ScreenCaptureKit
 /// Dev aid for docs screenshots:
 ///   DEROT_SNAPSHOT=out.png [DEROT_SNAPSHOT_SIZE=1320x820] [DEROT_SNAPSHOT_DARK=1|0] [DEROT_SNAPSHOT_DELAY=8]
 ///   [DEROT_SNAPSHOT_SESSION=<folder>] [DEROT_SNAPSHOT_TAB=night|measure|derotate|process|simulation|ephemeris] [DEROT_SNAPSHOT_SIM_OUTLINES=1] [DEROT_SNAPSHOT_SIM_MODE=side|blink|swipe|overlay] [DEROT_SNAPSHOT_SIM_BLEND=0-1] [DEROT_SNAPSHOT_SIM_ON=image|simulation|both] [DEROT_SNAPSHOT_SIM_ZOOM=3] [DEROT_SNAPSHOT_ROW=n] (select frame n) [DEROT_SNAPSHOT_EDIT=1] (nudge the outline: unsaved state)
-///   ephemeris: [DEROT_SNAPSHOT_EPHEM=planner|table] [DEROT_SNAPSHOT_PLANET=jupiter] [DEROT_SNAPSHOT_SITE=lat,lon] [DEROT_SNAPSHOT_NIGHT=2027-01-18] [DEROT_SNAPSHOT_MOMENT=2027-01-18T22:00:00] [DEROT_SNAPSHOT_ORIENT=axis|sky|camera]
+///   ephemeris: [DEROT_SNAPSHOT_EPHEM=planner|table] [DEROT_SNAPSHOT_PLANET=jupiter] [DEROT_SNAPSHOT_SITE=lat,lon] [DEROT_SNAPSHOT_NIGHT=2027-01-18] [DEROT_SNAPSHOT_MOMENT=2027-01-18T22:00:00] [DEROT_SNAPSHOT_ORIENT=axis|sky|camera] [DEROT_SNAPSHOT_DISC_ZOOM=0.35] [DEROT_SNAPSHOT_LIVE_MIN=40] (live globe)
 ///   simulation of a moment (no image): DEROT_SNAPSHOT_SIM_MOMENT=jupiter,2026-01-18T20:47:00[,axis|sky|camera]
 ///   [DEROT_SNAPSHOT_JOB=1] (start Auto-measure all: progress HUD; writes sidecars)
 ///   [DEROT_SNAPSHOT_SETTINGS=1] (Settings -> Equipment window) [DEROT_SNAPSHOT_WELCOME=1] (Getting Started sheet)

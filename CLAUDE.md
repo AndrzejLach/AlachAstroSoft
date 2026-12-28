@@ -133,7 +133,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - `uv run derot kernels download` — DE440s + 1990–2040 moon kernels (~110 MB, outside the repo)
   - `uv run derot ephem saturn --time 2026-11-08T20:45:50 [--moons] [--site lat,lon] [-f csv]`
   - `uv run derot ephem --files <folder>` — geometry at each file's capture time
-  - disc at a moment (no image): service `POST /api/simulate/moment {planet, time, size, orientation axis|sky|camera, session}`;
+  - disc at a moment (no image): service `POST /api/simulate/moment {planet, time, size, zoom, orientation axis|sky|camera, session}`
+    (reply `features`: named belts/zones, GRS, Mars/Mercury landmarks, poles in picture px, core/simulate/features.py);
     snapshots `DEROT_SNAPSHOT_ORIENT=sky` (ephemeris), `DEROT_SNAPSHOT_SIM_MOMENT=jupiter,2026-01-18T20:47:00[,axis]` (simulation)
   - `uv run derot events jupiter [--from 2027-01-01|tonight] [--nights 30] [--kinds shadow,double-shadow,grs] [--site lat,lon] [--all] [-f csv|json]`
     — moon events + GRS transits by night ([hh:mm] hidden contact, (hh:mm) not observable; Saturn adds ring-occultation,
@@ -357,6 +358,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     at download and before use, conversion to the map convention), `derot refmaps`, auto after the night's own maps;
     Hubble OPAL Jupiter/Saturn/Uranus/Neptune pinned 2026-12-11 (conventions from their READMEs; Jupiter checked on
     2026-01-03: GRS where it is, offset +6.5 deg vs +6.2 predicted; Saturn's ~1 deg is one belt edge, not geometry)
+  - [x] Maps of every planet (2026-12-12): Mercury, Venus (illustrative clouds), Mars from Solar System Scope (CC BY 4.0,
+    stylised, layout checked on Olympus Mons / Kuiper / Debussy); one-filter maps (Uranus) coloured from the NASA palette,
+    Uranus trusted from 8 N; download button on the Ephemeris disc (docs/validation/simulation.md)
 - [x] Visual Ephemeris + event finder (design docs/design/ephemeris-visual.md; owner's answers in §9)
   - [x] E1 (2026-12-12): night planner (`core/ephem/sky.py`, `night.py`), `/api/ephem/night|moment`, `/api/observing`,
     `derot ephem --night`, Ephemeris → Planner (timeline, facts at a moment); altitudes within 0.0012 deg, twilight and
@@ -823,6 +827,18 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   longitude: Settings value seeded from Sky & Telescope's published L2 + drift, "Set from a map" on the owner's own
   maps, never downloaded (no source states reuse terms). The satellite-kernel segment wrapper takes time arrays spanning
   several segments (event scans need it).
+- 2026-12-13: Ephemeris planner layout (owner approved docs/design/ephemeris-audit.md): verdict first ("9.7 h observable" /
+  "Not observable this night" in amber, with the window or the reason), the night's times on one line (local beside UT);
+  on a night with nothing observable the moment goes to the highest point in darkness, else twilight, never daylight,
+  and a badge on the disc flags a poor moment. Sidebar: night, events, season (next observable night), limits last.
+  Inspector: the moment ("At hh:mm UT"), sky, next events, CM, moons, disc folded. Event marks on the timeline are named.
+- 2026-12-13: A Jupiter map from another date (Hubble OPAL, System III) is turned so the GRS stays where the GRS setting
+  puts it: (its system's rate − System II's + the GRS drift) × days since the map's mid time; an offset set by hand or
+  fitted replaces it. Without it the 2025-12-11 map drew the GRS ~30° off on 2026-03-09. Sharpening in Process fades
+  out inside the limb over 6 × PSF sigma + 0.6 × wavelet boost (was a fixed 0.95-0.99 R that left a second edge).
+- 2026-12-13: Ephemeris disc live globe (owner): while the zoom or moment differs from the shown picture, the app draws a
+  SceneKit globe from the moment reply's `globe` (texture, body -> picture matrix, spin, Sun, map shift; core/simulate/live.py)
+  and the service's picture replaces it when it arrives. The picture stays the reference (moons, shadows, exact shading).
 - 2026-12-28: Tester feedback. The app's Process night never stacked: it passed the (empty) groups it had found, so
   `process_night` skipped stacking and video-only folders were refused. Presets with `stack` now always find their groups after
   stacking (min 1 stack, any span); with nothing to derotate each stack is processed itself. Captures have ticks

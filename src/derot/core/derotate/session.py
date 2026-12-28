@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 import tomllib
@@ -244,6 +245,30 @@ def choose_frames(
     if count is not None:
         chosen = chosen[:count]
     return sorted(chosen, key=lambda mi: mi.meas.time.jd)
+
+
+def session_size(images: list[MeasuredImage]) -> tuple[int, int] | None:
+    """The (width, height) most of a session's stacks have. Every output of a session gets it
+    (corrected view: the planet is centred), so a series, rolling batches and their animation
+    share one size even when a few stacks were cropped differently (each output used to take
+    its reference stack's size: 480x2552 and 1096x1936 outputs among 480x480 ones)."""
+    from collections import Counter
+
+    sizes = Counter(
+        tuple(mi.meas.image_size) for mi in images if min(mi.meas.image_size or (0, 0)) > 0
+    )
+    if not sizes:
+        return None
+    (w, h), _ = sizes.most_common(1)[0]
+    return int(w), int(h)
+
+
+def one_size(opts: DerotateOptions, images: list[MeasuredImage]) -> DerotateOptions:
+    """``opts`` with the session's common output size (unless a size is set or the view keeps
+    the reference frame's own framing)."""
+    if opts.size is None and opts.view != "captured":
+        opts.size = session_size(images)
+    return opts
 
 
 def series_epochs(images: list[MeasuredImage], window_min: float, every_min: float) -> list[Time]:
@@ -492,12 +517,17 @@ ROLLING_RAW_DIR = "raw"  # derotated raw stacks of every batch
 ROLLING_CONV_DIR = "conv"  # derotated sharpened (_conv) stacks of every batch
 
 
+ROLLING_GAP_MIN = 60.0  # stacks further apart than this are on different nights (or sessions)
+
+
 def rolling_batches(
     images: list[MeasuredImage], size: int, step: int = 1
 ) -> list[list[MeasuredImage]]:
     """Consecutive batches of the selected frames in time order: with size 5 and step 1,
     frames 1-5, 2-6, 3-7, ... Frames left out (unticked or by the rules) are skipped, so the
-    sequence stays continuous. Fewer selected frames than ``size``: one batch of all of them."""
+    sequence stays continuous. Fewer selected frames than ``size``: one batch of all of them.
+    Batches stay within a run of stacks with no gap over ROLLING_GAP_MIN (a night); a run of
+    one stack among several runs gives no batch."""
     if size < 2:
         raise ValueError("a batch needs at least 2 frames")
     if step < 1:
@@ -505,9 +535,21 @@ def rolling_batches(
     sel = sorted((mi for mi in images if mi.selected), key=lambda mi: mi.meas.time.jd)
     if not sel:
         return []
-    if len(sel) <= size:
-        return [sel]
-    return [sel[i : i + size] for i in range(0, len(sel) - size + 1, step)]
+    # a batch never spans a break between nights (a folder of several nights paired the last
+    # stack of one night with the first of the next, weeks apart: a smeared frame)
+    runs: list[list[MeasuredImage]] = [[sel[0]]]
+    for a, b in itertools.pairwise(sel):
+        if (b.meas.time.jd - a.meas.time.jd) * 24 * 60 > ROLLING_GAP_MIN:
+            runs.append([])
+        runs[-1].append(b)
+    out: list[list[MeasuredImage]] = []
+    for run in runs:
+        if len(run) <= size:
+            if len(run) >= 2 or len(runs) == 1:
+                out.append(run)
+            continue
+        out += [run[i : i + size] for i in range(0, len(run) - size + 1, step)]
+    return out
 
 
 def batch_epoch(batch: list[MeasuredImage]) -> Time:
@@ -559,6 +601,7 @@ def run_rolling(
     ``rolling-N<n>/raw/``, the sharpened (_conv) ones into ``rolling-N<n>/conv/``. Animations
     are made later from processed images (core.postprocess.animate)."""
     batches = rolling_batches(images, size, step)
+    opts = one_size(opts, images)
     folder = rolling_folder(out_root, size, step)
     res = RollingResult(folder)
     if not batches:

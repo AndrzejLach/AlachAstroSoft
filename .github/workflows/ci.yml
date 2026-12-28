@@ -32,7 +32,7 @@ jobs:
   app:
     # SwiftUI app: needs the macOS 26 SDK and Swift 6 (GitHub's macos-26 image, Xcode 26.x)
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -53,7 +53,8 @@ jobs:
       - name: Download missing kernels
         run: uv run derot kernels download
       - name: App self-test (simulated camera and fake camera SDKs)
-        timeout-minutes: 15
+        # ~12 min on a quick runner (290 checks); slower runners went past 15
+        timeout-minutes: 25
         run: scripts/native_selftest.sh
       - name: Keep the self-test log
         if: failure()

@@ -13,6 +13,7 @@ from derot.core.derotate.session import (
     apply_selection,
     choose_frames,
     find_measured,
+    one_size,
     parse_outputs,
     parse_reference,
     run_derotation,
@@ -152,7 +153,7 @@ def derotate_cmd(
         raise typer.Exit(1)
     if len({mi.meas.image_size for mi in images}) > 1:
         typer.echo("Note: images of different sizes; each keeps its own measurement.", err=True)
-    opts = DerotateOptions(view=view, align_rgb=align_rgb)
+    opts = one_size(DerotateOptions(view=view, align_rgb=align_rgb), images)
     if system:
         planet = images[0].meas.target
         match = [s for s in default_systems(planet) if s.name.upper() == system.upper()]

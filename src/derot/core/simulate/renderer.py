@@ -79,11 +79,41 @@ def _map_level_now(m: PlanetMap) -> Arr:
     return np.maximum(out, 1e-6)
 
 
+JUPITER_III_RATE = 870.536  # deg/day, IAU 2015
+
+
+def auto_drift(meas: Measurement, m: PlanetMap) -> float:
+    """Jupiter: degrees per day a map from another date is turned so the Great Red Spot stays
+    where the GRS setting puts it: the map system's rate against System II (clouds follow
+    System II; III gains 0.266 deg/day on it) plus the GRS's own drift in System II. The Hubble
+    map of 2025-12-11 drew the GRS ~30 deg off on 2026-03-09 without it. Other planets: 0."""
+    if meas.target is not Planet.JUPITER:
+        return 0.0
+    from derot.core.ephem.events import grs_from_config
+    from derot.core.ephem.rotation import JUPITER_II
+
+    rate = {s.name.upper(): s.rate_deg_per_day for s in default_systems(Planet.JUPITER)}
+    own = rate.get(m.system.upper()) if m.system else None
+    if own is None:  # System III = IAU (Archinal et al. 2018: W = 284.95 + 870.536 d)
+        own = JUPITER_III_RATE
+    if JUPITER_II.rate_deg_per_day is None:
+        return 0.0
+    grs = grs_from_config().drift_deg_per_month / (365.25 / 12)
+    return float(own - JUPITER_II.rate_deg_per_day + grs)
+
+
 def _lon_shift(meas: Measurement, opts: SimOptions, m: PlanetMap | None) -> float:
+    """Map longitude shift: the offset given, plus a drift since the map's mid time. With no
+    drift given and no offset set (by hand or fitted), Jupiter's automatic drift applies."""
     shift = float(opts.lon_offset_deg)
-    if m is not None and opts.drift_deg_per_day and m.log.get("mid_time"):
+    if m is None or not m.log.get("mid_time"):
+        return shift
+    drift = opts.drift_deg_per_day
+    if drift is None:
+        drift = auto_drift(meas, m) if opts.lon_offset_deg == 0 else 0.0
+    if drift:
         dt = (meas.time - Time(m.log["mid_time"], scale="utc")).to_value("day")
-        shift += float(opts.drift_deg_per_day) * float(dt)
+        shift += float(drift) * float(dt)
     return shift
 
 
@@ -141,17 +171,24 @@ def render(
     )
     shift = _lon_shift(meas, opts, texture)
     sc = max(1, int(scale))
-    # supersampled only at 1x: at 2x and more the output pixels are already finer than the image's
-    ss = sc * (max(1, int(opts.supersample)) if sc == 1 else 1)
+    # every scale is supersampled (a zoomed render without it had stepped ring and limb edges);
+    # at 1x the whole picture is made at ss and reduced at the end (moons drawn supersampled),
+    # finer renders reduce each chunk as it is made so memory stays at the output's size
+    f = max(1, int(opts.supersample))
+    ss = sc * f
+    by_chunk = sc > 1 and f > 1
     big_w, big_h = w * ss, h * ss
+    out_w, out_h = (w * sc, h * sc) if by_chunk else (big_w, big_h)
     xs_1d = (np.arange(big_w) + 0.5) / ss - 0.5
     e_vec, n_vec = fg.body @ fg.east, fg.body @ fg.north
     d = fg.body @ fg.toward_obs
     ring0 = cm if east else -cm  # ring longitude 0 = toward the observer at the image's time
 
-    img = np.zeros((big_h, big_w, channels), np.float32)
-    layers = {n: np.zeros((big_h, big_w), np.float32) for n in ("disc", "seen", "rings", "shadows")}
+    img = np.zeros((out_h, out_w, channels), np.float32)
+    layers = {n: np.zeros((out_h, out_w), np.float32) for n in ("disc", "seen", "rings", "shadows")}
     rows = max(1, CHUNK_RAYS // big_w)
+    if by_chunk:
+        rows = max(f, rows - rows % f)  # whole output rows per chunk
     seen_map = _seen_map(texture) if texture is not None else None
     for y0 in range(0, big_h, rows):
         y1 = min(big_h, y0 + rows)
@@ -163,11 +200,20 @@ def render(
             hit, opts, texture, level, shift, east, k, sun, sun_angle, ld_k, rt, ring0,
             shadow_moons, seen_map,
         )  # fmt: skip
-        img[y0:y1] = col.reshape(y1 - y0, big_w, channels)
-        for name, val in lay.items():
-            layers[name][y0:y1] = val.reshape(y1 - y0, big_w)
+        chunk = col.reshape(y1 - y0, big_w, channels)
+        if by_chunk:  # box average of f x f rays (big_h is a multiple of f, so are the chunks)
+            o0, o1 = y0 // f, y1 // f
+            img[o0:o1] = downsample(chunk, (out_w, o1 - o0)).reshape(o1 - o0, out_w, channels)
+            for name, val in lay.items():
+                layers[name][o0:o1] = downsample(val.reshape(y1 - y0, big_w), (out_w, o1 - o0))
+        else:
+            img[y0:y1] = chunk
+            for name, val in lay.items():
+                layers[name][y0:y1] = val.reshape(y1 - y0, big_w)
+    if by_chunk:
+        ss = sc  # moons are drawn on the output
 
-    moon_alpha = np.zeros((big_h, big_w), np.float32)
+    moon_alpha = np.zeros((out_h, out_w), np.float32)
     if opts.moons and moons:
         img, moon_alpha = _draw_moons(img, layers, moons, level, ss)
     layers["moons"] = moon_alpha
