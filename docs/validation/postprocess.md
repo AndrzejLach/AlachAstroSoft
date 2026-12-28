@@ -91,3 +91,36 @@ Brightness only removes the colour fringes along the shadow and halves the colou
 Edge-aware layers take most of the halo and keep the shadow from being crushed to black; 0.15 keeps 96 % of the belt
 detail. Deringing still cleans up what remains. Comparison: out/compare/wavelets-edge-aware-saturn-2026-11-08.png.
 
+
+## Stronger sharpening, protected highlights (2026-12-28, tester feedback)
+
+A tester could not give Jupiter "punch", unlike in RegiStax. On a raw-like Jupiter stack (2026-01-20, AS!3's `_conv`
+with its kernel undone, as no raw stack of that night is kept) Sharpen 200 % added only 24 % mid-size detail over Auto,
+and Contrast +0.5 burned out 21 % of the disc.
+
+- **Auto** used at most the base wavelet gains (S/N ~300). It now goes on to 2.6x at S/N >= 1000 (`wavelet_strength`):
+  clean raw stacks get more, noisy or already sharpened ones the same as before.
+- **Sharpen slider** 0-300 % (was 200 %); above 100 % the finest layer joins in, the deconvolution grows with
+  the square root and the deringing band widens. Wavelet gains go up to 10 (was 4).
+- **Highlight protection** (Levels, `ops.rolloff`): tones above 0.8 are eased toward white, all channels together. The
+  simple sliders switch it on as they push the picture up.
+- **Contrast** spreads tones around the planet's median on the brightness only (`pivot`): the old line through 0.5 on each
+  channel cut the soft limb and tinted Saturn's rings. Recipes without `pivot` keep the old way.
+- **Auto white point** comes back once when its steps overshoot (clean pictures were left up to 12 % too dark).
+- Recipe **punchy**: Auto with wavelets x1.7, local contrast x1.8 and highlight protection.
+  `jupiter-detail` is now Auto x1.25 (its fixed gains were overwritten by Auto in the app).
+
+Detail = band-pass 1.5-4 px RMS / brightness, % (inner 88 % of the disc):
+
+| Stack | S/N | Auto before | Auto now | Punchy | Sharpen 300 % |
+|---|---|---|---|---|---|
+| Jupiter 2026-01-20, raw-like | 1167 | 0.71 | 0.99 | 1.23 | 1.77 |
+| Jupiter 2026-01-20, `_conv` | 84 | 1.15 | 1.15 | 1.23 | 1.54 |
+| Jupiter 2026-03-08, derotated | 326 | 2.60 | 2.63 | 3.19 | 4.02 |
+| Saturn 2026-12-03, raw | 566 | 1.50 | 1.67 | 2.01 | 2.29 |
+| Saturn 2026-10-24, raw | 558 | 1.56 | 1.66 | 2.32 | 2.36 |
+| Saturn 2026-11-27, derotated | 116 | 4.15 | 4.15 | 4.14 | 4.25 |
+
+Limits: at 300 % a faint ring inside the limb shows on the sharpest Jupiter, and noise on Venus. On Saturn 2026-10-24 the
+red channel still touches white (2 % of the disc at Sharpen 300 %, 10 % at Contrast +0.5): the palette adds it after the
+protection. Pictures: out/compare/sharpen-1.png, sharpen-2.png.

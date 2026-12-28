@@ -8,6 +8,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from derot.core.ephem.bodies import Planet
 from derot.core.ephem.table import guess_planet
 from derot.core.io.images import IMAGE_SUFFIXES, read_image
@@ -16,6 +18,7 @@ from derot.core.postprocess import ops
 from derot.core.postprocess.recipe import BUILTINS, Recipe, apply, builtin, resolve
 
 PROC_SUFFIX = "_proc"
+EXPORT_SUFFIX = "_export"  # the name the app suggests for Export…
 
 
 def load_recipe(choice: str) -> Recipe:
@@ -53,6 +56,7 @@ def list_images(folder: Path) -> list[Path]:
         for f in sorted(folder.iterdir())
         if f.suffix.lower() in IMAGE_SUFFIXES
         and PROC_SUFFIX not in f.stem
+        and not f.stem.endswith(EXPORT_SUFFIX)
         and (f not in products or is_ring_map(f))  # Saturn's ring map is processed too
     ]
     # a PNG twin of a TIFF (derotation previews) would give the same <name>_proc.tif
@@ -72,17 +76,10 @@ def output_path(path: Path, out_dir: Path | None = None, new_version: bool = Fal
     return target
 
 
-def process_file(
-    path: Path,
-    recipe: Recipe,
-    out_dir: Path | None = None,
-    png: bool = False,
-    planet: Planet | None = None,
-    new_version: bool = False,
-) -> tuple[Path, Recipe, dict[str, Any]]:
-    import cv2
-    import tifffile
-
+def _render_file(
+    path: Path, recipe: Recipe, planet: Planet | None = None
+) -> tuple[ops.F32, Recipe, dict[str, Any]]:
+    """The image (or planet map, or ring map) with the recipe: picture, resolved recipe, facts."""
     from derot.core.postprocess import mapmode, ringmode
 
     data = read_image(path).data
@@ -105,6 +102,57 @@ def process_file(
     else:
         resolved, facts = resolve(recipe, img, m, pl, path)
         out = apply(resolved.manual(), img, m, pl, path)  # resolved once (auto is not redone)
+    return out, resolved, facts
+
+
+EXPORT_FORMATS = (".tif", ".tiff", ".png", ".jpg", ".jpeg")
+JPEG_QUALITY = 95
+
+
+def export_file(path: Path, recipe: Recipe, target: Path, planet: Planet | None = None) -> Path:
+    """The processed picture alone at ``target``, in the format its suffix names: 16-bit TIFF or
+    PNG, or 8-bit JPEG (quality 95, full colour resolution). Never writes over the source."""
+    import cv2
+    import tifffile
+
+    if target.suffix.lower() not in EXPORT_FORMATS:
+        raise ValueError(f"cannot export {target.suffix or 'without a suffix'}: use tif, png, jpg")
+    if target.exists() and target.samefile(path):
+        raise ValueError("that is the original image: choose another name")
+    out, _, _ = _render_file(path, recipe, planet)
+    if target.suffix.lower() in (".jpg", ".jpeg"):
+        arr = np.asarray(ops.from_float(out, 255.0)).astype(np.uint8)
+        params = [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]
+        params += [cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444]
+    else:
+        arr, params = ops.from_float(out, 65535.0), []
+    if target.suffix.lower() in (".tif", ".tiff"):
+        tifffile.imwrite(target, arr, photometric="rgb" if arr.ndim == 3 else "minisblack")
+        return target
+    bgr = np.ascontiguousarray(arr[..., ::-1]) if arr.ndim == 3 else arr
+    ok, buf = cv2.imencode(target.suffix.lower(), bgr, params)
+    if not ok:
+        raise OSError(f"could not encode {target.name}")
+    target.write_bytes(bytes(buf))
+    return target
+
+
+def process_file(
+    path: Path,
+    recipe: Recipe,
+    out_dir: Path | None = None,
+    png: bool = False,
+    planet: Planet | None = None,
+    new_version: bool = False,
+) -> tuple[Path, Recipe, dict[str, Any]]:
+    import cv2
+    import tifffile
+
+    from derot.core.postprocess import mapmode, ringmode
+
+    is_rings = ringmode.is_ring_map(path)
+    is_map = mapmode.is_map(path)
+    out, resolved, facts = _render_file(path, recipe, planet)
     target = output_path(path, out_dir, new_version)
     target.parent.mkdir(parents=True, exist_ok=True)
     arr = ops.from_float(out, 65535.0)

@@ -684,6 +684,16 @@ def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Pat
     target = Path(saved["target"])
     assert target.exists() and target.with_suffix(".png").exists()
     assert target.with_name(target.name + ".process.json").exists()
+    for ext, head in ((".jpg", b"\xff\xd8"), (".png", b"\x89PNG"), (".tif", b"II")):
+        t = tmp_path / f"mine{ext}"
+        body = {"path": str(f), "recipe": r, "target": str(t)}
+        assert json.load(_req(server, "/api/process/export", "POST", body))["target"] == str(t)
+        assert t.read_bytes().startswith(head)
+    before = f.read_bytes()
+    for bad in (str(f), str(tmp_path / "x.gif"), str(tmp_path / "none" / "x.png"), "x.png"):
+        body = {"path": str(f), "recipe": r, "target": bad}
+        assert _code(lambda b=body: _req(server, "/api/process/export", "POST", b)) == 400
+    assert f.read_bytes() == before  # the original is never written over
     again = json.load(_req(server, "/api/process/save", "POST", {"path": str(f), "recipe": r}))
     assert Path(again["target"]).name.endswith("_proc_v2.tif") and target.exists()  # no overwrite
     rf = tmp_path / "mine.json"

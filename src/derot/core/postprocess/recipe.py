@@ -85,6 +85,7 @@ class Wavelets:
     # edge-aware: steps above ~this x the planet's brightness are edges; on Saturn 2026-11-08 0.15
     # kept 96 % of the belt detail and took most of the ring-shadow halo (0.08: 81 % detail)
     edge_contrast: float = 0.15
+    boost: float = 1.0  # Auto only: gains (above 1) x this; recipes such as "punchy" ask for more
 
 
 @dataclass
@@ -105,6 +106,8 @@ class Levels:
     gamma: float = 1.0
     brightness: float = 0.0
     contrast: float = 0.0
+    pivot: float = 0.0  # contrast around this brightness (Auto: the planet's median); 0 = old way
+    rolloff: float = 0.0  # highlight protection 0..1 (ops.rolloff), after local contrast
 
 
 @dataclass
@@ -113,6 +116,7 @@ class LocalContrast:
     auto: bool = True
     strength: float = 0.4
     radius_px: float = 8.0
+    boost: float = 1.0  # Auto only: its strength x this (already part of `strength`)
 
 
 @dataclass
@@ -184,6 +188,7 @@ class Recipe:
         r.wavelets.thresholds = [0.0] * 6
         r.dering.strength = 0.0
         r.local_contrast.strength = 0.0
+        r.levels.pivot = 0.5
         r.color.palette, r.color.palette_strength = "none", 0.0
         r.moons.strength = 0.0
         for f in fields(r):
@@ -212,14 +217,18 @@ def builtin(name: str) -> Recipe:
         r.local_contrast.strength, r.local_contrast.radius_px = 0.9, 0.0  # radius: auto from R
         r.local_contrast.auto = True
     elif name == "jupiter-detail":
-        r.wavelets.gains = [1.0, 1.9, 1.7, 1.35, 1.15, 1.0]
-        r.wavelets.auto = False
+        r.wavelets.boost = 1.25
+    elif name == "punchy":
+        r.wavelets.boost = 1.7
+        r.local_contrast.boost = 1.8
+        r.local_contrast.strength *= 1.8
+        r.levels.rolloff = 1.0
     elif name != "auto":
         raise ValueError(f"unknown recipe {name!r}; built in: {', '.join(BUILTINS)}")
     return r
 
 
-BUILTINS = ("auto", "gentle", "saturn-belts", "jupiter-detail")
+BUILTINS = ("auto", "gentle", "saturn-belts", "jupiter-detail", "punchy")
 
 
 # --- automatic parameters ------------------------------------------------------------------------
@@ -329,12 +338,15 @@ def resolve(
         base = [1.0, 1.6, 1.5, 1.25, 1.1, 1.0]
         if pl is Planet.JUPITER:
             base = [1.0, 1.8, 1.6, 1.3, 1.1, 1.0]
-        k = float(np.clip((math.log10(max(snr, 1)) - 1.0) / 1.5, 0.2, 1.0))
+        k = wavelet_strength(snr) * r.wavelets.boost
         r.wavelets.gains = [round(1 + (g - 1) * k, 3) for g in base]
         r.wavelets.thresholds = [1.5, 1.0, 0.5, 0.0, 0.0, 0.0]
     if r.dering.enabled and r.dering.auto:
         r.dering.width_px = round(max(2.0, 1.5 * sigma), 2)
     if r.local_contrast.enabled and r.local_contrast.auto:
+        # strength always includes the boost: taken out here, back in below (resolving twice = once)
+        boost = max(r.local_contrast.boost, 0.1)
+        r.local_contrast.strength /= boost
         if pl is Planet.SATURN:
             r.local_contrast.strength = max(r.local_contrast.strength, 0.6)
             r.local_contrast.radius_px = round(0.15 * radius, 1)
@@ -343,6 +355,7 @@ def resolve(
             r.local_contrast.radius_px = round(0.08 * radius, 1)
         else:
             r.local_contrast.radius_px = round(0.12 * radius, 1)
+        r.local_contrast.strength = round(r.local_contrast.strength * boost, 3)
     if r.color.enabled and r.color.auto and img.ndim == 3:
         # with the RGB balance on, the channels are already matched: no second white balance
         r.color.gains = (
@@ -361,7 +374,21 @@ def resolve(
         r.levels.black, r.levels.white = round(black, 4), round(max(white, black + 0.05), 4)
         r.levels.gamma = 1.0
         facts.update(_keep_highlights(r, img, m, pl, mask, source))
+        if (globe > 0.5).any():  # contrast then spreads tones around the planet's own middle
+            mid = (signal - r.levels.black) / max(r.levels.white - r.levels.black, 1e-6)
+            r.levels.pivot = round(float(np.clip(mid, 0.2, 0.8)), 3)
     return r, facts
+
+
+def wavelet_strength(snr: float) -> float:
+    """How much of the base wavelet gains Auto uses. Noise limits it on ordinary stacks (0.2 to 1
+    at S/N ~300); a clean, soft stack (a raw one of thousands of frames) can take far more."""
+    k = float(np.clip((math.log10(max(snr, 1)) - 1.0) / 1.5, 0.2, 1.0))
+    clean = float(np.clip((math.log10(max(snr, 1)) - 2.5) / 0.5, 0.0, 1.0))
+    return k + clean * (CLEAN_STRENGTH - 1.0)
+
+
+CLEAN_STRENGTH = 2.6  # S/N >= 1000
 
 
 # Auto never proposes burnt-out highlights: after every step is chosen, the planet's brightest
@@ -397,6 +424,17 @@ def _keep_highlights(
         f = 1.12 if top >= 0.998 else top / HIGHLIGHT_TARGET
         span = (trial.levels.white - trial.levels.black) * max(f, 1.01)
         trial.levels.white = round(trial.levels.black + span, 4)
+    if clipped <= HIGHLIGHT_CLIP_MAX and 0.3 < top < 0.94 and trial.levels.white > r.levels.white:
+        # the steps up went too far (a dull planet): come back once, if that clips nothing
+        good = trial.levels.white
+        span = (good - trial.levels.black) * top / HIGHLIGHT_TARGET
+        trial.levels.white = round(max(trial.levels.black + span, r.levels.white), 4)
+        out = _render(trial, img, m, pl, source)
+        vals = (out.max(axis=2) if out.ndim == 3 else out)[inside]
+        if float((vals >= 0.998).mean()) <= HIGHLIGHT_CLIP_MAX:
+            clipped, top = float((vals >= 0.998).mean()), float(np.percentile(vals, 99.95))
+        else:
+            trial.levels.white = good
     r.levels.white = trial.levels.white
     return {"highlights_clipped_pct": round(100 * clipped, 4), "highlights_top": round(top, 4)}
 
@@ -460,12 +498,24 @@ def _render(
     if recipe.dering.enabled:
         dr = recipe.dering
         out = ops.dering(before_sharp, out, mask, dr.strength, dr.width_px, dr.edge_threshold)
+    # with highlight protection, values above white live until it has eased them back
+    protect = recipe.levels.rolloff if recipe.levels.enabled else 0.0
+    top = 4.0 if protect > 0 else 1.0
     if recipe.levels.enabled:
         lv = recipe.levels
-        out = ops.levels(out, lv.black, lv.white, lv.gamma, lv.brightness, lv.contrast)
+        out = ops.levels(
+            out, lv.black, lv.white, lv.gamma, lv.brightness, lv.contrast, lv.pivot, top
+        )
     if recipe.local_contrast.enabled:
         lc = recipe.local_contrast
-        out = ops.local_contrast(out, lc.strength, max(lc.radius_px, 1.0), surface)
+        out = ops.local_contrast(out, lc.strength, max(lc.radius_px, 1.0), surface, top)
+    if protect > 0:
+        if recipe.color.enabled and out.ndim == 3:  # the white balance pushes channels up too
+            out = np.asarray(out * np.array(recipe.color.gains, dtype=np.float32), np.float32)
+        out = ops.rolloff(out, protect)
+        if recipe.color.enabled and out.ndim == 3:
+            back = np.maximum(np.array(recipe.color.gains, dtype=np.float32), 1e-3)
+            out = np.asarray(out / back, dtype=np.float32)
     if recipe.color.enabled and out.ndim == 3:
         c = recipe.color
         out = ops.white_balance(out, tuple(c.gains))  # type: ignore[arg-type]

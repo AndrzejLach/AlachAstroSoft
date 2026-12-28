@@ -619,7 +619,14 @@ extension TabTests {
         check(p.psfInfo?.source == "moffat" && p.psfImage != nil, "process: PSF preview (\(p.psfInfo?.source ?? "none"))")
         p.recipe.setStep("deconv", "psf", .string("auto"))
         await p.saveImage()
-        check(p.status.hasPrefix("Saved "), "process: save image (\(p.status))")
+        check(p.status.hasPrefix("Saved ") && p.revealable != nil, "process: save image (\(p.status))")
+        let jpg = FileManager.default.temporaryDirectory.appendingPathComponent("derot-selftest-export.jpg").path
+        await p.export(to: jpg)
+        check(p.revealable == jpg && NSImage(contentsOfFile: jpg) != nil, "process: export as JPEG (\(p.status))")
+        try? FileManager.default.removeItem(atPath: jpg)
+        p.setEdgeAware(false)
+        check(p.choice("wavelets", "layers") == "b3" && !p.edgeAware, "process: edge-aware switch")
+        p.setEdgeAware(true)
         // one zoom for every image and tab: zoom here, open another image, switch tab
         p.camera.zoom(by: 1.6)
         let z = p.camera.scale
@@ -679,6 +686,21 @@ extension TabTests {
             await SelfTest.waitFor(20) { s.selection == one }
             check(app.session.root == caps && s.folder == caps && s.selection == one,
                   "stack: a single capture file opens its folder's session, selected (\(s.selection ?? "none"))")
+            check(app.session.ticked(s.captures.map(\.path)) == [one], "stack: only the opened capture is ticked")
+            // Process night on a folder of videos only (it was refused: no stack groups yet)
+            let n = app.night
+            let wasFolders = n.folders, wasPreset = n.preset, wasPost = n.postprocess
+            await n.follow(caps, kind: "captures")
+            await SelfTest.waitFor(20) { n.captures.count == 2 }
+            check(n.captures.count == 2 && n.canRun(ticked: [one]) && !n.canRun(ticked: []), "night: videos alone can be processed")
+            n.postprocess = true
+            await n.run(ticked: [one])
+            check(n.job?.finished == "done" && n.captures.filter(\.stacked).map(\.path) == [one],
+                  "night: only the ticked capture is stacked (\(n.job?.text ?? n.error ?? ""))")
+            check(n.results.first?.processed.count == 1, "night: one stack ends in a processed picture")
+            n.postprocess = wasPost
+            n.folders = wasFolders; n.preset = wasPreset
+            await n.rescan()
         }
         await s.open(caps)
         check(s.captures.count == 2 && s.image != nil, "stack: two captures listed, best frame shown (\(s.captures.count))")

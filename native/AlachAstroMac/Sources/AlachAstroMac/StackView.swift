@@ -159,12 +159,30 @@ struct StackView: View {
     @State private var showInspector = true
     static let accept = OpenAccept(folders: true, types: OpenAccept.captures)
 
+    /// The ticked captures: what Analyse and Stack work on.
+    private var ticked: [String] { app.session.ticked(store.captures.map(\.path)) }
+    private var stackTitle: String {
+        let n = ticked.count, all = store.captures.count
+        return all <= 1 ? "Stack" : n == all ? "Stack all \(all)" : "Stack \(n) of \(all)"
+    }
+
     var body: some View {
         @Bindable var store = store
         NavigationSplitView {
             List(selection: Binding(get: { store.selection }, set: { p in Task { await store.select(p) } })) {
-                Section(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Captures") {
-                    ForEach(store.captures) { c in CaptureRow(c: c).tag(c.path) }
+                Section {
+                    ForEach(store.captures) { c in
+                        HStack(spacing: 8) {
+                            if store.captures.count > 1 { CaptureTick(path: c.path, name: c.name).labelsHidden() }
+                            CaptureRow(c: c)
+                        }
+                        .tag(c.path)
+                    }
+                } header: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.folder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Captures")
+                        if store.captures.count > 1 { CaptureTickBar(paths: store.captures.map(\.path)) }
+                    }
                 }
             }
             .overlay {
@@ -239,25 +257,26 @@ struct StackView: View {
                 .hint("Stack (when there is one) or the best graded frame")
                 Toggle(isOn: $store.showAPs) { Label("AP grid", systemImage: "square.grid.3x3") }
                     .hint("Alignment points of the stack")
-                Button { Task { await store.run(store.captures.map(\.path), analyseOnly: true) } } label: {
+                Button { Task { await store.run(ticked, analyseOnly: true) } } label: {
                     Label("Analyse", systemImage: "waveform.path.ecg")
                 }
-                .hint("Find the planet, reject bad frames and grade every frame (no stacking yet)")
-                .disabled(store.captures.isEmpty || store.job?.running == true)
+                .hint("Analyse", "Find the planet, reject bad frames and grade every frame of the ticked captures (no stacking yet).")
+                .disabled(ticked.isEmpty || store.job?.running == true)
                 Button { if let p = store.selection { Task { await store.run([p], analyseOnly: false) } } } label: {
                     Label("Stack selected", systemImage: "square.stack.3d.down.right")
                 }
-                .hint("Stack selected", "Stack the capture selected in the list.")
+                .hint("Stack selected", "Stack only the highlighted capture, whatever is ticked.")
                 .disabled(store.selection == nil || store.job?.running == true)
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {
-                Button { Task { await store.run(store.captures.map(\.path), analyseOnly: false) } } label: {
-                    Label("Stack all", systemImage: "square.stack.3d.up.fill")
+                Button { Task { await store.run(ticked, analyseOnly: false) } } label: {
+                    Label(stackTitle, systemImage: "square.stack.3d.up.fill")
                 }
-                .hint("Stack all", "Stack every capture in the list.")
+                .labelStyle(.titleAndIcon)
+                .hint("Stack", "Stack the ticked captures.")
                 .buttonStyle(.glassProminent).tint(Theme.astro)
-                .disabled(store.captures.isEmpty || store.job?.running == true)
+                .disabled(ticked.isEmpty || store.job?.running == true)
             }
             ToolbarSpacer(.fixed)
             ToolbarItem(placement: .primaryAction) {

@@ -52,7 +52,7 @@ struct ProcessView: View {
                 Button { Task { await store.saveImage() } } label: { Label("Save image", systemImage: "square.and.arrow.down") }
                     .disabled(store.path == nil)
                     .keyboardShortcut("s")
-                    .hint("Save image  ⌘S", "Writes a new _proc version beside the image. The original never changes.")
+                    .hint("Save image  ⌘S", "Writes a new _proc version (16-bit TIFF + PNG) beside the image. The original never changes. Export… asks where and in which format.")
                 Button { Task { await store.applyToFolder() } } label: { Label("Apply to folder", systemImage: "square.stack.3d.down.right") }
                     .disabled(store.path == nil || store.job?.running == true)
                     .hint("Apply to folder", "Process every image in this folder with the current recipe.")

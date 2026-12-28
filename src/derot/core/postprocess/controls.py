@@ -7,6 +7,7 @@ each control has two parts (x and y shift).
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
 
 # (step, field, index or None, label, min, max, single step, decimals)
@@ -45,7 +46,7 @@ CONTROLS: dict[str, list[tuple[str, int | None, str, float, float, float, int]]]
         c
         for i in range(6)
         for c in (
-            ("gains", i, f"Layer {i + 1} gain", 0, 4, 0.05, 2),
+            ("gains", i, f"Layer {i + 1} gain", 0, 10, 0.05, 2),
             ("thresholds", i, f"Layer {i + 1} denoise", 0, 4, 0.1, 1),
         )
     ]
@@ -61,6 +62,7 @@ CONTROLS: dict[str, list[tuple[str, int | None, str, float, float, float, int]]]
         ("gamma", None, "Gamma", 0.3, 3, 0.05, 2),
         ("brightness", None, "Brightness", -0.5, 0.5, 0.01, 2),
         ("contrast", None, "Contrast", -0.8, 1.5, 0.02, 2),
+        ("rolloff", None, "Highlight protection", 0, 1, 0.05, 2),
     ],
     "local_contrast": [
         ("strength", None, "Strength", 0, 2, 0.05, 2),
@@ -211,6 +213,8 @@ CONTROL_HINTS = {
     "Gamma": "Above 1 brightens mid-tones, below 1 darkens them.",
     "Brightness": "Shifts all tones up or down.",
     "Contrast": "Spreads tones apart (positive) or together (negative).",
+    "Highlight protection": "Eases the brightest tones toward white instead of cutting them off, "
+    "so bright zones keep their detail when contrast or sharpening pushes them up; 0 = off.",
     "Radius (px)": "Size of the features to bring out: small for fine detail, large for belts.",
     "Red": "Red gain.",
     "Green": "Green gain.",
@@ -245,7 +249,14 @@ for _i in range(6):
 # recipe as the base and asks for base + macros, so Auto's output is unchanged at the defaults.
 # (key, label, min, max, default, hint)
 MACROS: list[tuple[str, str, float, float, float, str]] = [
-    ("sharpen", "Sharpen", 0, 2, 1, "Deconvolution and wavelet detail together; 1 = as Auto chose"),
+    (
+        "sharpen",
+        "Sharpen",
+        0,
+        3,
+        1,
+        "Deconvolution and wavelet detail together; 100 % = as Auto chose",
+    ),
     (
         "noise",
         "Noise reduction",
@@ -296,9 +307,16 @@ def apply_macros(base: dict[str, Any], macros: dict[str, float]) -> dict[str, An
     if k != 1:
         w = step("wavelets")
         gains = [float(g) for g in w.get("gains", [1.0, 1.6, 1.5, 1.25, 1.1, 1.0])]
-        w["gains"] = [round(_clip(1 + (g - 1) * k, 0, 6), 4) for g in gains]
+        w["gains"] = [round(_clip(1 + (g - 1) * k, 0, 10), 4) for g in gains]
+        if k > 1 and gains:  # the finest layer, which Auto leaves alone, joins in gently
+            w["gains"][0] = round(_clip(w["gains"][0] + 0.3 * (k - 1), 0, 10), 4)
         d = step("deconv")
-        d["iterations"] = round(_clip(float(d.get("iterations", 12)) * k, 0, 100))
+        d["iterations"] = round(_clip(float(d.get("iterations", 12)) * min(k, math.sqrt(k)), 0, 60))
+        if k > 1:  # stronger detail rings further inside the limb: guard a wider band
+            dr = step("dering")
+            dr["width_px"] = round(
+                _clip(float(dr.get("width_px", 3.0)) * (1 + 0.6 * (k - 1)), 1, 12), 2
+            )
         if k == 0:
             d["enabled"] = False
             w["enabled"] = False
@@ -318,6 +336,10 @@ def apply_macros(base: dict[str, Any], macros: dict[str, float]) -> dict[str, An
     if c != 0:
         lc = step("local_contrast")
         lc["strength"] = round(_clip(float(lc.get("strength", 0.4)) * (1 + 2 * c), 0, 2), 4)
+    push = max(m["sharpen"] - 1, 4 * b, 4 * c)  # what drives bright zones past white
+    if push > 0:
+        lv = step("levels")
+        lv["rolloff"] = round(max(float(lv.get("rolloff", 0.0)), _clip(push, 0, 1)), 4)
     k = m["colour"]
     if k != 1:
         co = step("color")

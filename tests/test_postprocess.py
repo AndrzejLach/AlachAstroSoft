@@ -121,7 +121,7 @@ def test_recipe_round_trip_and_builtins(tmp_path: Path) -> None:
     p = r.save(tmp_path / "r.json")
     back = Recipe.load(p)
     assert back.to_dict() == r.to_dict()
-    assert set(BUILTINS) == {"auto", "gentle", "saturn-belts", "jupiter-detail"}
+    assert set(BUILTINS) == {"auto", "gentle", "saturn-belts", "jupiter-detail", "punchy"}
     with pytest.raises(ValueError):
         builtin("nope")
     man = r.manual()

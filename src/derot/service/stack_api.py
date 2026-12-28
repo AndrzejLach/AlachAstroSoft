@@ -10,7 +10,6 @@ stack results, previews of a capture's best frame and of its stack, and the ``st
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -26,21 +25,9 @@ def _stacks_root(capture: Path) -> Path:
     return capture.parent / "stacks"
 
 
-def _latest_stack(capture: Path) -> dict[str, Any] | None:
-    """The newest stack log of a capture (any AS_P<pct> / AS_F<n> folder)."""
-    logs = []
-    for f in _stacks_root(capture).glob("AS_[PF]*/*.stack.json"):
-        try:
-            d = json.loads(f.read_text())
-        except (OSError, ValueError):
-            continue
-        if Path(d.get("capture", "")).name == capture.name:
-            logs.append((f.stat().st_mtime, d))
-    return max(logs, key=lambda t: t[0])[1] if logs else None
-
-
 def capture_info(capture: Path) -> dict[str, Any]:
     from derot.core.stack.ingest import INGEST_VERSION, IngestResult
+    from derot.core.stack.pipeline import latest_stack
     from derot.core.stack.quality import GradeResult
 
     info: dict[str, Any] = {
@@ -67,7 +54,7 @@ def capture_info(capture: Path) -> dict[str, Any]:
             graded=True, kept=len(g.keep), keep_pct=round(g.keep_pct, 1), keep_reason=g.reason,
             curve=g.curve, mid_utc=g.mid_utc, noise_robust=g.noise_robust,
         )  # fmt: skip
-    log = _latest_stack(capture)
+    log = latest_stack(capture)
     if log is not None:
         info["stack"] = {
             k: log.get(k)
@@ -155,7 +142,9 @@ def frame_png(path: str, index: int | None = None) -> bytes:
 def result_png(path: str, kind: str = "raw") -> bytes:
     import tifffile
 
-    log = _latest_stack(Path(path))
+    from derot.core.stack.pipeline import latest_stack
+
+    log = latest_stack(Path(path))
     if log is None:
         raise ApiError(404, "not stacked yet")
     f = log.get("conv") if kind == "conv" and log.get("conv") else log.get("raw")

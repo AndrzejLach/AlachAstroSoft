@@ -20,7 +20,13 @@ struct ProcessStage: View {
             .overlay(alignment: .bottom) {
                 if let j = store.job { JobProgressView(job: j) { store.cancel() }.padding(.bottom, 18) }
                 else {
-                    Text(store.status).font(.callout).lineLimit(1)
+                    HStack(spacing: 10) {
+                        Text(store.status).font(.callout).lineLimit(1)
+                        if let f = store.revealable {
+                            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f)]) }
+                                .buttonStyle(.link).font(.callout)
+                        }
+                    }
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .glassEffect(.regular, in: .capsule)
                         .padding(.bottom, 18)

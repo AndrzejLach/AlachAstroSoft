@@ -333,6 +333,21 @@ def save(path: str, recipe: dict[str, Any]) -> dict[str, Any]:
     return {"target": str(target), "status": f"Saved {target.name} (+ PNG and settings)"}
 
 
+def export(path: str, recipe: dict[str, Any], target: str) -> dict[str, Any]:
+    """Export…: the full-size picture at ``target`` (.tif 16 bit, .png 16 bit, .jpg quality 95)."""
+    from derot.core.postprocess.run import export_file
+
+    s = _session(path)
+    t = Path(target).expanduser()
+    if not t.is_absolute() or not t.parent.is_dir():
+        raise ApiError(400, f"not a folder: {t.parent}")
+    try:
+        export_file(s.path, _recipe(recipe).manual(), t)
+    except (OSError, ValueError) as e:
+        raise ApiError(400, str(e)) from e
+    return {"target": str(t), "status": f"Exported {t.name}"}
+
+
 def save_recipe(file: str, recipe: dict[str, Any]) -> dict[str, Any]:
     p = Path(file).expanduser()
     if not p.is_absolute():
@@ -440,6 +455,8 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return original(q["path"])
     if method == "POST" and path == "/api/process/save":
         return save(str(body["path"]), body.get("recipe") or {})
+    if method == "POST" and path == "/api/process/export":
+        return export(str(body["path"]), body.get("recipe") or {}, str(body.get("target") or ""))
     if method == "POST" and path == "/api/process/recipe/save":
         return save_recipe(str(body["file"]), body.get("recipe") or {})
     if method == "POST" and path == "/api/process/recipe/load":

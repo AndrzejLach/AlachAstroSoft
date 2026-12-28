@@ -69,6 +69,17 @@ final class ProcessStore {
         }
     }
 
+    /// Wavelets' edge-aware layers, as a switch beside the simple sliders.
+    var edgeAware: Bool { choice("wavelets", "layers") != "b3" }
+
+    func setEdgeAware(_ on: Bool) {
+        markUndo()
+        let v = JSONValue.string(on ? "edge" : "b3")
+        macroBase?.setStep("wavelets", "layers", v)   // the sliders start again from the base
+        recipe.setStep("wavelets", "layers", v)
+        scheduleRender(dragging: false)
+    }
+
     func resetMacros() {
         guard let b = macroBase else { return }
         markUndo()
@@ -300,6 +311,7 @@ final class ProcessStore {
         if inFlight { pendingScale = (pendingScale == 1 || scale == 1) ? 1 : scale; return }
         inFlight = true
         rendering = true
+        revealable = nil
         status = "Rendering…"
         defer {
             inFlight = false
@@ -358,9 +370,31 @@ final class ProcessStore {
             let s: S = try await service.postJSON("api/process/save", ["path": .string(p), "recipe": recipe], snake: false)
             status = s.status
             lastSaved = s.target
+            revealable = s.target
             savedGen += 1
         } catch { self.error = error.localizedDescription }
     }
+
+    /// Export…: the full-size picture with the current recipe, where and in the format the user chooses.
+    func exportImage() async {
+        guard let p = path else { return }
+        let stem = (URL(fileURLWithPath: p).lastPathComponent as NSString).deletingPathExtension
+        guard let target = chooseSave(name: stem + "_export", types: ["tif", "png", "jpg"]) else { return }
+        await export(to: target)
+    }
+
+    func export(to target: String) async {
+        struct S: Decodable { let target: String; let status: String }
+        guard let p = path else { return }
+        do {
+            let s: S = try await service.postJSON("api/process/export", ["path": .string(p), "recipe": recipe, "target": .string(target)], snake: false)
+            status = s.status
+            revealable = s.target
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// The file Save image or Export… wrote last: the status line offers it in Finder until the next change.
+    var revealable: String?
 
     /// The image Save image wrote last (the Simulation tab opens it).
     var lastSaved: String?

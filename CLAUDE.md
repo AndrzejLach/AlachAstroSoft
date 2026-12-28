@@ -152,7 +152,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Link more owner nights into testdata: `uv run python scripts/link_testdata.py ~/Documents/Astrophotgraphy/2025/12-17`
 - Refresh Horizons fixtures (rarely): `uv run python scripts/fetch_horizons.py`
 - Post-process (colour, levels, deconvolution, wavelets, deringing, local contrast; manual or auto):
-  `uv run derot process <images|folders> [--recipe auto|gentle|saturn-belts|jupiter-detail|my.json] [--png]`
+  `uv run derot process <images|folders> [--recipe auto|punchy|gentle|saturn-belts|jupiter-detail|my.json] [--png]`
   → `<name>_proc.tif` + `.process.json`
 - Frame selection on derotate: `--exclude 2003_4 --include ... --min-sharpness 0.5 --all` (stored in derot.toml `[derotate]`)
 - Rebuild the NASA reference palettes (rarely): `uv run python scripts/build_palettes.py`
@@ -379,6 +379,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   with a step bar and hand-offs, guided Night Overview ("Process night"), Maps view, Simple/Advanced inspectors
   (Process macro sliders), job centre + notifications, undo in Measure/Process, Help menu, WinJUPOS import /
   own reference map / Save as preset in the app
+- [x] Tester feedback (2026-12-28): Process night on video-only folders, capture ticks, Export…, stronger Sharpen + highlight
+  protection (docs/validation/postprocess.md)
+- [ ] Finish tab (last touch without Lightroom): design docs/design/finish.md, waiting for the owner's OK
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -820,3 +823,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   longitude: Settings value seeded from Sky & Telescope's published L2 + drift, "Set from a map" on the owner's own
   maps, never downloaded (no source states reuse terms). The satellite-kernel segment wrapper takes time arrays spanning
   several segments (event scans need it).
+- 2026-12-28: Tester feedback. The app's Process night never stacked: it passed the (empty) groups it had found, so
+  `process_night` skipped stacking and video-only folders were refused. Presets with `stack` now always find their groups after
+  stacking (min 1 stack, any span); with nothing to derotate each stack is processed itself. Captures have ticks
+  (`SessionStore.unticked`, shared by Stack and Session; opening one SER/AVI ticks only that one); the job's `captures`
+  reuses stacks newer than their capture (app only, the CLI always stacks). Export… (⇧⌘E, `/api/process/export`): TIFF/PNG 16 bit,
+  JPEG q95, `_export` names are never taken for stacks. Sharpening: Auto gains follow S/N up to 2.6x on clean stacks,
+  Sharpen to 300 %, highlight roll-off, contrast around the planet's median on brightness only, recipe `punchy`.

@@ -141,6 +141,7 @@ def status(folder: str) -> dict[str, Any]:
         "name": root.name,
         "stacks": str(stacks) if stacks else None,
         "capture": str(capture) if capture else None,
+        "captures": [str(c) for c in captures],
         "kind": "captures" if captures else "stacks" if pairs else "empty",
         "steps": steps,
         "next": nxt,

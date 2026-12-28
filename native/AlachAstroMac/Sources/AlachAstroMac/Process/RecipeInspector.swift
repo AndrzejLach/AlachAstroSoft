@@ -38,6 +38,19 @@ struct RecipeInspector: View {
             }
         }
         .formStyle(.grouped)
+        // in words, on every tab: a tester could not tell what the toolbar's save icon did
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 10) {
+                Button { Task { await store.saveImage() } } label: { Text("Save").frame(maxWidth: .infinity) }
+                    .hint("Save  ⌘S", "A new _proc version (16-bit TIFF + PNG) beside the image.")
+                Button { Task { await store.exportImage() } } label: { Text("Export…").frame(maxWidth: .infinity) }
+                    .hint("Export…  ⇧⌘E", "TIFF, PNG or JPEG, with the name and in the folder you choose.")
+            }
+            .controlSize(.large)
+            .disabled(store.path == nil)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(.bar)
+        }
     }
 }
 
@@ -75,11 +88,14 @@ struct SimpleRecipe: View {
                     .hint(m.hint)
                     .disabled(store.path == nil || store.unchanged)
                 }
+                Toggle("Edge-aware sharpening", isOn: Binding(get: { store.edgeAware }, set: { store.setEdgeAware($0) }))
+                    .hint("Edge-aware sharpening", "Keeps steep edges (the limb, the rings, a bright cap) out of the sharpening, so they get no halos. Off: classic wavelets, as in RegiStax.")
+                    .disabled(store.path == nil || store.unchanged)
                 Button("Back to Auto") { store.resetMacros() }
                     .disabled(store.macros.isEmpty)
             }
             Section {
-                Text("Auto first, then the sliders. Every tool and value: the other tabs. Save (⌘S) writes a new _proc version.")
+                Text("Auto first, then the sliders. Every tool and value: the other tabs. Save (⌘S) writes a new _proc version; Export… (⇧⌘E) asks for the folder and format.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -108,7 +124,7 @@ struct StepSection: View {
         Section {
             if on { Group {
                 ForEach(step.choices ?? [], id: \.field) { c in
-                    Picker(c.field == "psf" ? "PSF" : c.field.capitalized,
+                    Picker(c.field == "psf" ? "PSF" : c.field == "layers" ? "Edges" : c.field.capitalized,
                            selection: Binding(get: { store.choice(step.key, c.field) }, set: { store.setChoice(step.key, c.field, $0) })) {
                         ForEach(c.options, id: \.value) { o in Text(o.label).tag(o.value) }
                     }

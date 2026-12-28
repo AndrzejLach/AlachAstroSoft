@@ -16,6 +16,7 @@ struct SessionStatus: Decodable, Sendable {
     let name: String
     let stacks: String?
     let capture: String?       // the SER/AVI file the session was opened with (Stack selects it)
+    let captures: [String]?    // every SER/AVI of the session's folder
     let kind: String           // captures | stacks | empty
     let steps: [String: SessionStep]
     let next: String?
@@ -50,6 +51,9 @@ final class SessionStore {
     /// Bumped when the user opens another night: each step reloads once (`take`).
     var rev = 0
     var notes: [AppTab: Handoff] = [:]
+    /// Captures left out by their tick (Stack's list, Session's list): Analyse, Stack and Process
+    /// night use the others. A session opened with one SER/AVI starts with only that one ticked.
+    private(set) var unticked: Set<String> = []
     var recent: [String] = UserDefaults.standard.stringArray(forKey: "recentSessions") ?? []
     @ObservationIgnored private var handled: [AppTab: Int] = [:]
 
@@ -64,6 +68,7 @@ final class SessionStore {
         root = status?.root ?? path
         rev += 1
         notes = [:]
+        unticked = status?.capture.map { one in Set(status?.captures ?? []).subtracting([one]) } ?? []
         remember(root ?? path)
     }
 
@@ -72,6 +77,12 @@ final class SessionStore {
         if let r = root, path.hasPrefix(r) { await refresh(); return }
         await open(path)
         handled[tab] = rev
+    }
+
+    func ticked(_ paths: [String]) -> [String] { paths.filter { !unticked.contains($0) } }
+
+    func tick(_ paths: [String], _ on: Bool) {
+        if on { unticked.subtract(paths) } else { unticked.formUnion(paths) }
     }
 
     func refresh() async {
@@ -220,6 +231,36 @@ struct HandoffBanner: View {
                 if app.session.notes[tab] == h { app.session.notes[tab] = nil }
             }
         }
+    }
+}
+
+/// The tick of one capture: what Analyse, Stack and Process night work on.
+struct CaptureTick: View {
+    let path: String
+    let name: String
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Toggle(name, isOn: Binding(get: { !app.session.unticked.contains(path) }, set: { app.session.tick([path], $0) }))
+            .toggleStyle(.checkbox)
+            .accessibilityLabel("Use \(name)")
+            .hint("Use this capture", "Analyse, Stack and Process night work on the ticked captures.")
+    }
+}
+
+/// "2 of 5 ticked · All · None" over a list of captures.
+struct CaptureTickBar: View {
+    let paths: [String]
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let n = app.session.ticked(paths).count
+        HStack(spacing: 8) {
+            Text("\(n) of \(paths.count) ticked").monospacedDigit().foregroundStyle(.secondary)
+            Button("All") { app.session.tick(paths, true) }.disabled(n == paths.count)
+            Button("None") { app.session.tick(paths, false) }.disabled(n == 0)
+        }
+        .font(.caption).buttonStyle(.borderless)
     }
 }
 
