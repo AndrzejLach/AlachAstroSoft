@@ -160,7 +160,7 @@ def test_process_service_opens_renders_and_saves_a_map(tmp_path: Path) -> None:
     tif = write_map(tmp_path / "maps", img * seen[..., None])
     assert process_api.files(str(tmp_path / "maps"))["files"] == [str(tif)]
     o = process_api.open_image(str(tif))
-    assert o["map"] and set(o["skip_steps"]) == {"background", "moons"}
+    assert o["map"] and set(o["skip_steps"]) == {"background", "moons", "frame"}
     assert o["planet"] == "jupiter" and o["planet_rect"] is None
     rec = sharpen().to_dict()
     assert process_api.render(str(tif), rec, 0.5)[:4] == b"\x89PNG"

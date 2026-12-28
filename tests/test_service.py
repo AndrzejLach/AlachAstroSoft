@@ -632,6 +632,7 @@ def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Pat
     import numpy as np
 
     from derot.core.postprocess.controls import CONTROLS
+    from derot.core.postprocess.finish import FINISH_STEPS
     from derot.core.postprocess.recipe import Recipe, apply
     from derot.service import process_api as pa
 
@@ -657,7 +658,9 @@ def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Pat
     out = json.load(_req(server, "/api/process/auto", "POST", {"path": str(f), "recipe": gentle}))
     assert out["status"].startswith("Auto: S/N") and out["recipe"]["deconv"]["enabled"] is False
     r = out["recipe"]
-    assert all(r[s]["auto"] for s in CONTROLS)  # Auto all switches every step to auto
+    # Auto all switches every step to auto, but never the finish (taste)
+    assert all(r[s]["auto"] is (s not in FINISH_STEPS) for s in CONTROLS)
+    assert not any(r[s]["enabled"] for s in FINISH_STEPS)
     # keep_manual: a manual step keeps its numbers
     r2 = json.loads(json.dumps(r))
     r2["levels"]["auto"], r2["levels"]["gamma"] = False, 1.7
@@ -722,6 +725,65 @@ def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Pat
         _code(lambda: _req(server, "/api/process/recipe/load", "POST", {"file": "/nope.json"}))
         == 404
     )
+
+
+def test_finish_live_render_frame_and_presets(session: Path, server: Any) -> None:
+    import cv2
+    import numpy as np
+
+    from derot.core.measure.model import load_sidecar, sidecar_path
+    from derot.core.postprocess.recipe import Recipe, apply
+    from derot.service import process_api as pa
+
+    f = session / CONV
+
+    def post(path: str, **body: Any) -> Any:
+        return _req(server, f"/api/process/{path}", "POST", {"path": str(f), **body})
+
+    def picture(**body: Any) -> Any:
+        buf = np.frombuffer(post("render", **body).read(), np.uint8)
+        return cv2.imdecode(buf, cv2.IMREAD_COLOR)[..., ::-1]
+
+    post("open")
+    meta = json.load(_req(server, "/api/process/meta"))
+    assert "Finish" in meta["groups"] and meta["finish_steps"][0] == "finish_tone"
+    assert [s["auto"] for s in meta["steps"]].count(False) == len(meta["finish_steps"])
+    r = Recipe.neutral()
+    plain = picture(recipe=r.to_dict())
+    base = pa.SESSIONS[str(f)].base
+    r.finish_tone.enabled, r.finish_tone.shadows = True, 1.0
+    r.frame.enabled, r.frame.crop, r.frame.scale = True, "4:3", 1.5
+    d = r.to_dict()
+    lit = picture(recipe=d)
+    assert pa.SESSIONS[str(f)].base is base  # only the finish ran again
+    s = pa.SESSIONS[str(f)]
+    want = (np.clip(apply(r, s.img, s.meas, s.planet), 0, 1) * 255).astype(np.uint8)
+    assert np.abs(lit.astype(int) - want).max() <= 1 and lit.mean() > plain.mean()
+    assert np.array_equal(picture(recipe=d, finish=False), plain)  # before / after
+    info = json.load(post("frame", recipe=d))
+    framed = picture(recipe=d, framed=True)
+    assert info["oriented"] and len(info["outline"]) == 4
+    assert framed.shape[:2] == (info["height"], info["width"])
+    assert info["width"] / info["height"] == pytest.approx(4 / 3, abs=0.02)
+    assert not json.load(post("frame", recipe=Recipe().to_dict()))["enabled"]
+    hist = "/api/process/histogram?" + urllib.parse.urlencode({"path": str(f), "which": "before"})
+    assert json.load(_req(server, hist))["l"]
+    # saved: framed, with the planet's place in the new picture; a plain save has none of its own
+    target = Path(json.load(post("save", recipe=d))["target"])
+    m = load_sidecar(sidecar_path(target))
+    assert m.image_size == (info["width"], info["height"])
+    assert m.center_x == pytest.approx((info["width"] - 1) / 2, abs=0.01)
+    plain_target = Path(json.load(post("save", recipe=Recipe.neutral().to_dict()))["target"])
+    assert not sidecar_path(plain_target).exists()
+    # presets: only the finish steps travel
+    assert json.load(post("finish/save", name="Soft light", recipe=d))["presets"] == ["Soft light"]
+    other = Recipe.neutral()
+    other.levels.gamma = 1.3
+    got = json.load(post("finish/load", name="Soft light", recipe=other.to_dict()))["recipe"]
+    assert got["finish_tone"]["shadows"] == 1.0 and got["levels"]["gamma"] == 1.3
+    assert _code(lambda: post("finish/load", name="nope", recipe=d)) == 400
+    assert _code(lambda: post("finish/save", name="../x", recipe=d)) == 400
+    assert json.load(post("finish/remove", name="Soft light"))["presets"] == []
 
 
 def test_process_folder_job(session: Path) -> None:

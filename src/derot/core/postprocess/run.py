@@ -13,8 +13,9 @@ import numpy as np
 from derot.core.ephem.bodies import Planet
 from derot.core.ephem.table import guess_planet
 from derot.core.io.images import IMAGE_SUFFIXES, read_image
-from derot.core.measure.model import Measurement, load_sidecar, sidecar_path
+from derot.core.measure.model import Measurement, load_sidecar, save_sidecar, sidecar_path
 from derot.core.postprocess import ops
+from derot.core.postprocess.finish import apply_frame, load_preset
 from derot.core.postprocess.recipe import BUILTINS, Recipe, apply, builtin, resolve
 
 PROC_SUFFIX = "_proc"
@@ -28,6 +29,11 @@ def load_recipe(choice: str) -> Recipe:
     if p.exists():
         return Recipe.load(p)
     raise ValueError(f"recipe {choice!r}: not built in ({', '.join(BUILTINS)}) and no such file")
+
+
+def with_finish(recipe: Recipe, preset: str) -> Recipe:
+    """``recipe`` with the Finish steps of a saved preset (or of a .json file)."""
+    return Recipe.from_dict(recipe.to_dict() | load_preset(preset))
 
 
 def measurement_for(path: Path) -> Measurement | None:
@@ -78,14 +84,16 @@ def output_path(path: Path, out_dir: Path | None = None, new_version: bool = Fal
 
 def _render_file(
     path: Path, recipe: Recipe, planet: Planet | None = None
-) -> tuple[ops.F32, Recipe, dict[str, Any]]:
-    """The image (or planet map, or ring map) with the recipe: picture, resolved recipe, facts."""
+) -> tuple[ops.F32, Recipe, dict[str, Any], Measurement | None]:
+    """The image (or planet map, or ring map) with the recipe: picture, resolved recipe, facts,
+    and the picture's own measurement when the finish's frame moved the planet."""
     from derot.core.postprocess import mapmode, ringmode
 
     data = read_image(path).data
     img, _scale = ops.to_float(data)
     is_rings = ringmode.is_ring_map(path)
     is_map = mapmode.is_map(path)
+    framed: Measurement | None = None
     m = None if is_map or is_rings else measurement_for(path)
     pl = planet or (m.target if m else _map_planet(path) if is_map else guess_planet(path))
     if is_rings:  # Saturn's ring map: processed like a map (core/postprocess/ringmode.py)
@@ -102,7 +110,13 @@ def _render_file(
     else:
         resolved, facts = resolve(recipe, img, m, pl, path)
         out = apply(resolved.manual(), img, m, pl, path)  # resolved once (auto is not redone)
-    return out, resolved, facts
+        if resolved.frame.enabled:
+            size = out.shape[:2]
+            out, om, g = apply_frame(resolved.frame, out, m, img)
+            if om is not m:
+                framed = om
+            facts["frame"] = {"size": [g.width, g.height], "from": [size[1], size[0]]}
+    return out, resolved, facts, framed
 
 
 EXPORT_FORMATS = (".tif", ".tiff", ".png", ".jpg", ".jpeg")
@@ -119,7 +133,7 @@ def export_file(path: Path, recipe: Recipe, target: Path, planet: Planet | None 
         raise ValueError(f"cannot export {target.suffix or 'without a suffix'}: use tif, png, jpg")
     if target.exists() and target.samefile(path):
         raise ValueError("that is the original image: choose another name")
-    out, _, _ = _render_file(path, recipe, planet)
+    out = _render_file(path, recipe, planet)[0]
     if target.suffix.lower() in (".jpg", ".jpeg"):
         arr = np.asarray(ops.from_float(out, 255.0)).astype(np.uint8)
         params = [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]
@@ -152,7 +166,7 @@ def process_file(
 
     is_rings = ringmode.is_ring_map(path)
     is_map = mapmode.is_map(path)
-    out, resolved, facts = _render_file(path, recipe, planet)
+    out, resolved, facts, framed = _render_file(path, recipe, planet)
     target = output_path(path, out_dir, new_version)
     target.parent.mkdir(parents=True, exist_ok=True)
     arr = ops.from_float(out, 65535.0)
@@ -163,11 +177,25 @@ def process_file(
         mapmode.write_products(path, target, out, resolved.to_dict())
     elif png:
         cv2.imwrite(str(target.with_suffix(".png")), arr[..., ::-1] if arr.ndim == 3 else arr)
+    _write_framed_measurement(target, path, framed)
     meta = {"source": path.name, "recipe": resolved.to_dict(), "facts": facts}
     target.with_name(target.name + ".process.json").write_text(
         json.dumps(meta, indent=1, default=str)
     )
     return target, resolved, facts
+
+
+def _write_framed_measurement(target: Path, source: Path, m: Measurement | None) -> None:
+    """A framed picture's planet is elsewhere than its source's: it gets its own measurement
+    (Simulation reads it). One left by an earlier framed version of ``target`` is removed."""
+    if m is not None:
+        m.image = target.name
+        m.fit["framed_from"] = source.name
+        save_sidecar(m, target)
+        return
+    sc = sidecar_path(target)
+    if sc.exists() and "framed_from" in load_sidecar(sc).fit:
+        sc.unlink()
 
 
 def _process_task(args: tuple[Path, dict[str, Any], Path | None, bool]) -> Path:

@@ -11,6 +11,7 @@ on release is full size and exact.
 from __future__ import annotations
 
 import copy
+import json
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +30,7 @@ PX_FIELDS = (
     ("dering", "width_px"),
     ("local_contrast", "radius_px"),
     ("moons", "protect_px"),
+    ("finish_detail", "texture_px"),
 )
 
 
@@ -43,6 +45,7 @@ class ProcSession:
     radius: float | None = None  # Saturn's ring map: one Saturn radius in rows (else the map's)
     lock: threading.Lock = field(default_factory=threading.Lock)
     last: Any = None  # the last rendered result (for its histogram)
+    base: Any = None  # (key, picture before the finish): finish sliders skip the rest
 
 
 SESSIONS: dict[str, ProcSession] = {}
@@ -61,6 +64,7 @@ def meta() -> dict[str, Any]:
         STEP_HINTS,
         TITLES,
     )
+    from derot.core.postprocess.finish import FINISH_STEPS, list_presets
     from derot.core.postprocess.palette import builtin_palettes
     from derot.core.postprocess.recipe import BUILTINS, Recipe
 
@@ -69,6 +73,7 @@ def meta() -> dict[str, Any]:
             "key": step,
             "title": TITLES[step],
             "hint": STEP_HINTS.get(step, ""),
+            "auto": step not in FINISH_STEPS,  # the finish is set by hand only
             "group": STEP_GROUP.get(step, "Other"),
             "choices": [
                 {
@@ -103,6 +108,8 @@ def meta() -> dict[str, Any]:
         "steps": steps,
         "groups": list(GROUPS),
         "builtins": list(BUILTINS),
+        "finish_steps": list(FINISH_STEPS),
+        "finish_presets": list_presets(),
         "palettes": palettes,
         "recipe": Recipe().to_dict(),
         "neutral": Recipe.neutral().to_dict(),
@@ -198,14 +205,17 @@ def auto(path: str | None, recipe: dict[str, Any], keep_manual: bool) -> dict[st
     """``auto_all``: fill every auto step from the image; manual steps keep their numbers.
     Without ``keep_manual`` every step is switched to auto first (the reset defaults)."""
     from derot.core.postprocess.controls import CONTROLS
+    from derot.core.postprocess.finish import FINISH_STEPS
     from derot.core.postprocess.recipe import resolve
+
+    steps = [k for k in CONTROLS if k not in FINISH_STEPS]
 
     r = _recipe(recipe)
     if not path:
         return {"recipe": r.to_dict(), "facts": None, "status": ""}
     s = _session(path)
     if not keep_manual:
-        for step in CONTROLS:
+        for step in steps:
             getattr(r, step).auto = True
     if s.seen is not None:
         from derot.core.postprocess.mapmode import resolve_map
@@ -213,7 +223,7 @@ def auto(path: str | None, recipe: dict[str, Any], keep_manual: bool) -> dict[st
         resolved, facts = resolve_map(r, s.img, s.planet, s.seen, s.radius)
     else:
         resolved, facts = resolve(r, s.img, s.meas, s.planet, s.path)
-    autos = {step: getattr(r, step).auto for step in CONTROLS}
+    autos = {step: getattr(r, step).auto for step in steps}
     for step, a in autos.items():
         getattr(resolved, step).auto = a
     status = (
@@ -258,11 +268,24 @@ def _png(a: Any) -> bytes:
     return bytes(buf)
 
 
-def render(path: str, recipe: dict[str, Any], scale: float = 1.0) -> bytes:
-    from derot.core.postprocess.recipe import apply
+def render(
+    path: str,
+    recipe: dict[str, Any],
+    scale: float = 1.0,
+    finish: bool = True,
+    framed: bool = False,
+) -> bytes:
+    """The picture as PNG. ``finish`` False: as it was before the Finish tab's tone, detail and
+    colours. ``framed``: with the finish's frame applied (else the stage draws its outline)."""
+    from derot.core.postprocess.finish import FINISH_STEPS, apply_finish, apply_frame
+    from derot.core.postprocess.recipe import render_base
 
     s = _session(path)
     manual = _recipe(recipe).manual()  # numbers are resolved; render exactly them
+    frame = manual.frame
+    if not finish:
+        manual = manual.without_finish()
+        manual.frame = frame
     img, m = s.img, s.meas
     if 0 < scale < 1:
         img, m = _scaled(s, round(scale, 3))
@@ -280,7 +303,17 @@ def render(path: str, recipe: dict[str, Any], scale: float = 1.0) -> bytes:
         rad = None if s.radius is None else s.radius * (scale if 0 < scale < 1 else 1.0)
         result = apply_map(manual, img, s.planet, s.seen if m is None else m, rad)
     else:
-        result = apply(manual, img, m, s.planet, s.path)
+        rest = {k: v for k, v in manual.to_dict().items() if k not in FINISH_STEPS}
+        key = json.dumps([scale, rest], sort_keys=True)
+        cached = s.base
+        if cached is not None and cached[0] == key:
+            before = cached[1]
+        else:
+            before = render_base(manual, img, m, s.planet, s.path)
+            s.base = (key, before)
+        result = apply_finish(manual, before, m)
+        if framed and frame.enabled:
+            result, _, _ = apply_frame(frame, result, m, img)
     s.last = result  # for the histogram of what is on screen
     return _png(result)
 
@@ -309,12 +342,55 @@ def psf_preview(path: str, recipe: dict[str, Any]) -> dict[str, Any]:
     return {"info": info.to_dict(), "png": base64.b64encode(kernel_png(k, 160)).decode()}
 
 
+def frame_info(path: str, recipe: dict[str, Any]) -> dict[str, Any]:
+    """The frame's outline on the source image (corners in its pixels) and the output size."""
+    from derot.core.postprocess.finish import frame_geometry
+
+    s = _session(path)
+    f = _recipe(recipe).frame
+    if not f.enabled or s.seen is not None:
+        return {"enabled": False, "outline": [], "width": 0, "height": 0, "oriented": False}
+    try:
+        g = frame_geometry(f, s.img, s.meas)
+    except ValueError as e:
+        raise ApiError(400, str(e)) from e
+    return {
+        "enabled": True,
+        "outline": g.outline(),
+        "width": g.width,
+        "height": g.height,
+        "oriented": s.meas is not None,
+    }
+
+
+def finish_presets(action: str, name: str, recipe: dict[str, Any]) -> dict[str, Any]:
+    """Finish presets (Application Support/AlachAstroSoft/FinishPresets): ``save`` the finish
+    steps of ``recipe``, ``load`` one into it, or ``remove`` one."""
+    from derot.core.postprocess import finish as F
+
+    try:
+        if action == "save":
+            F.save_preset(name, _recipe(recipe).to_dict())
+        elif action == "remove":
+            F.remove_preset(name)
+        elif action == "load":
+            recipe = _recipe({**recipe, **F.load_preset(name)}).to_dict()
+        else:
+            raise ApiError(404, f"no such action: {action}")
+    except (OSError, ValueError, TypeError) as e:
+        raise ApiError(400, str(e)) from e
+    return {"presets": F.list_presets(), "recipe": recipe}
+
+
 def histogram(path: str, which: str = "result", bins: int = 256) -> dict[str, Any]:
-    """R/G/B/luminance histogram of the last rendered result (or the original image)."""
+    """R/G/B/luminance histogram of the last rendered result, of the original image, or of the
+    picture ``before`` the finish (behind the tone curve)."""
     from derot.core.postprocess import ops
 
     s = _session(path)
     src = s.img if which == "original" or s.last is None else s.last
+    if which == "before" and s.base is not None:
+        src = s.base[1]
     return ops.histogram(src, max(16, min(int(bins), 1024)))
 
 
@@ -452,7 +528,18 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
 
         return {"recipe": apply_macros(body.get("recipe") or {}, body.get("macros") or {})}
     if method == "POST" and path == "/api/process/render":
-        return render(str(body["path"]), body.get("recipe") or {}, float(body.get("scale", 1)))
+        return render(
+            str(body["path"]),
+            body.get("recipe") or {},
+            float(body.get("scale", 1)),
+            bool(body.get("finish", True)),
+            bool(body.get("framed", False)),
+        )
+    if method == "POST" and path == "/api/process/frame":
+        return frame_info(str(body["path"]), body.get("recipe") or {})
+    if method == "POST" and path.startswith("/api/process/finish/"):
+        action = path.rsplit("/", 1)[1]
+        return finish_presets(action, str(body.get("name") or ""), body.get("recipe") or {})
     if method == "POST" and path == "/api/process/psf":
         return psf_preview(str(body["path"]), body.get("recipe") or {})
     if method == "GET" and path == "/api/process/histogram":

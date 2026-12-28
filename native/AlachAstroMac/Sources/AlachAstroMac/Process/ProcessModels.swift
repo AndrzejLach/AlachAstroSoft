@@ -19,6 +19,7 @@ struct ProcStep: Decodable, Identifiable, Sendable {
     let key: String; let title: String; let hint: String; let controls: [ProcControl]
     var group: String? = nil
     var choices: [ProcChoice]? = nil
+    var auto: Bool? = nil   // false: set by hand only (the Finish tab's steps)
     var id: String { key }
 }
 struct ProcPalette: Decodable, Hashable, Sendable { let value: String; let label: String }
@@ -26,6 +27,8 @@ struct ProcMeta: Decodable, Sendable {
     let steps: [ProcStep]; let builtins: [String]; let palettes: [ProcPalette]; let recipe: JSONValue
     var groups: [String]? = nil
     var neutral: JSONValue? = nil   // every step off, values that leave the image unchanged
+    var finish_steps: [String]? = nil   // the Finish tab's steps (this reply is decoded as it is)
+    var finish_presets: [String]? = nil
     var macros: [ProcMacro]? = nil   // Simple mode's sliders (controls.MACROS)
 }
 struct ProcMacro: Decodable, Sendable, Identifiable {

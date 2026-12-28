@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from derot.core.postprocess.recipe import BUILTINS
-from derot.core.postprocess.run import load_recipe, process_files
+from derot.core.postprocess.run import load_recipe, process_files, with_finish
 
 
 def process_cmd(
@@ -21,6 +21,10 @@ def process_cmd(
         Path | None, typer.Option(help="Output folder (default: next to images)")
     ] = None,
     overwrite: Annotated[bool, typer.Option(help="Redo images processed before")] = False,
+    finish: Annotated[
+        str | None,
+        typer.Option(help="Finish preset saved in the app (Process, Finish), or a .json file"),
+    ] = None,
 ) -> None:
     """Colour, levels, deconvolution, wavelets, deringing and local contrast - manual or auto.
     Writes <name>_proc.tif and <name>_proc.tif.process.json (the exact settings used).
@@ -29,6 +33,8 @@ def process_cmd(
     (`derot globe` then uses it)."""
     try:
         r = load_recipe(recipe)
+        if finish:
+            r = with_finish(r, finish)
     except ValueError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc

@@ -154,7 +154,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Refresh Horizons fixtures (rarely): `uv run python scripts/fetch_horizons.py`
 - Post-process (colour, levels, deconvolution, wavelets, deringing, local contrast; manual or auto):
   `uv run derot process <images|folders> [--recipe auto|punchy|gentle|saturn-belts|jupiter-detail|my.json] [--png]`
-  → `<name>_proc.tif` + `.process.json`
+  → `<name>_proc.tif` + `.process.json`; `--finish NAME|file.json` adds a saved finish preset (Process → Finish);
+  screenshot: `DEROT_SNAPSHOT_TAB=process DEROT_SNAPSHOT_FINISH=1|2|3` with the launch arguments `-recipeGroup Finish`
 - Frame selection on derotate: `--exclude 2003_4 --include ... --min-sharpness 0.5 --all` (stored in derot.toml `[derotate]`)
 - Rebuild the NASA reference palettes (rarely): `uv run python scripts/build_palettes.py`
 - Session analysis + recommendation: `uv run derot analyze <folders> [--out DIR] [--family F] [--night D]`,
@@ -385,7 +386,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   own reference map / Save as preset in the app
 - [x] Tester feedback (2026-12-28): Process night on video-only folders, capture ticks, Export…, stronger Sharpen + highlight
   protection (docs/validation/postprocess.md)
-- [ ] Finish tab (last touch without Lightroom): design docs/design/finish.md, waiting for the owner's OK
+- [x] Finish tab (2026-12-28, last touch without Lightroom): tone + curve, texture / clarity, colours, frame, presets in
+  Process → Finish (docs/design/finish.md, docs/validation/postprocess.md)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
 
 ## Decisions log
@@ -846,3 +848,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   reuses stacks newer than their capture (app only, the CLI always stacks). Export… (⇧⌘E, `/api/process/export`): TIFF/PNG 16 bit,
   JPEG q95, `_export` names are never taken for stacks. Sharpening: Auto gains follow S/N up to 2.6x on clean stacks,
   Sharpen to 300 %, highlight roll-off, contrast around the planet's median on brightness only, recipe `punchy`.
+- 2026-12-28: Finish tab (owner: "all three stages"): a sixth Process tab, steps `finish_tone`, `finish_detail`, `finish_colour`,
+  `frame` run last. Taste stays apart from measurement: Auto, recipes and the simple sliders never touch them
+  (`keepingFinish` in ProcessStore). `frame` changes the size, so it runs outside `apply()` (run.py, service `framed`),
+  is skipped on maps, and writes the framed `_proc` its own measurement; an unframed save removes that one again.

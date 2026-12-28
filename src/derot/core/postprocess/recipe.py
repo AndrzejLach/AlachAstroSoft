@@ -2,7 +2,9 @@
 
 Order: background & glow -> RGB balance (both off by default) -> RGB alignment -> denoise ->
 deconvolution -> wavelets -> deringing -> levels -> local contrast ("HDR") -> colour (white
-balance, saturation/hue, reference palette) -> moons (lift faint moons; off by default).
+balance, saturation/hue, reference palette) -> moons (lift faint moons; off by default) ->
+finish (tone and curve, texture and clarity, colours; core/postprocess/finish.py, never auto).
+The finish's frame (crop, turn, resize) is applied when a picture is written (finish.apply_frame).
 ``resolve()`` fills every step marked auto from the image (noise per wavelet layer, seeing blur
 from the limb profile, channel shifts, sky/planet levels, planet type) and returns a fully
 numeric recipe, which is what gets saved next to the output so a result can be reproduced.
@@ -21,6 +23,14 @@ import numpy as np
 from derot.core.ephem.bodies import Planet
 from derot.core.measure.model import Measurement
 from derot.core.postprocess import ops
+from derot.core.postprocess.finish import (
+    FINISH_STEPS,
+    FinishColour,
+    FinishDetail,
+    FinishTone,
+    Frame,
+    apply_finish,
+)
 from derot.core.postprocess.palette import builtin_palettes, match_palette
 
 
@@ -152,6 +162,10 @@ class Recipe:
     local_contrast: LocalContrast = field(default_factory=LocalContrast)
     color: Color = field(default_factory=Color)
     moons: Moons = field(default_factory=Moons)
+    finish_tone: FinishTone = field(default_factory=FinishTone)
+    finish_detail: FinishDetail = field(default_factory=FinishDetail)
+    finish_colour: FinishColour = field(default_factory=FinishColour)
+    frame: Frame = field(default_factory=Frame)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -195,6 +209,13 @@ class Recipe:
             st = getattr(r, f.name)
             if hasattr(st, "enabled"):
                 st.enabled, st.auto = False, False
+        return r
+
+    def without_finish(self) -> Recipe:
+        """Copy with the Finish tab's steps off."""
+        r = Recipe.from_dict(self.to_dict())
+        for k in FINISH_STEPS:
+            getattr(r, k).enabled = False
         return r
 
     def manual(self) -> Recipe:
@@ -418,7 +439,7 @@ def _keep_highlights(
     inside = mask > 0.5
     if not inside.any():
         return {}
-    trial = r.manual()
+    trial = r.manual().without_finish()  # the finish is taste: it never steers Auto
     clipped = top = 0.0
     for _ in range(8):
         out = _render(trial, img, m, pl, source)
@@ -488,7 +509,18 @@ def _render(
     planet: Planet | None = None,
     source: Path | None = None,
 ) -> ops.F32:
-    """Run the recipe's numbers as they are (no auto)."""
+    """Run the recipe's numbers as they are (no auto), without the finish's frame."""
+    return apply_finish(recipe, render_base(recipe, img, m, planet, source), m)
+
+
+def render_base(
+    recipe: Recipe,
+    img: ops.F32,
+    m: Measurement | None = None,
+    planet: Planet | None = None,
+    source: Path | None = None,
+) -> ops.F32:
+    """The recipe's numbers as they are, up to the finish."""
     if ops.active_fixed_mask() is not None:
         recipe = Recipe.from_dict(recipe.to_dict())
         disc_only(recipe)
@@ -557,12 +589,12 @@ def _render(
 
 
 # steps that need a planet disc with sky around it (off for planet maps)
-DISC_ONLY_STEPS = ("background", "moons")
+DISC_ONLY_STEPS = ("background", "moons", "frame")
 
 
 def disc_only(r: Recipe) -> None:
-    """Switch off what a planet map cannot use: background & glow and moons (no sky), and a
-    moon PSF (no moons): the Gaussian is used instead."""
+    """Switch off what a planet map cannot use: background & glow and moons (no sky), the frame
+    (a map is the whole planet), and a moon PSF (no moons): the Gaussian is used instead."""
     for step in DISC_ONLY_STEPS:
         getattr(r, step).enabled = False
     if r.deconv.psf in ("auto", "moon"):
@@ -572,7 +604,7 @@ def disc_only(r: Recipe) -> None:
 # the fixed processing order (as in _render)
 STEP_ORDER = (
     "background", "rgb_balance", "align", "denoise", "deconv", "wavelets", "dering", "levels",
-    "local_contrast", "color", "moons",
+    "local_contrast", "color", "moons", *FINISH_STEPS,
 )  # fmt: skip
 
 

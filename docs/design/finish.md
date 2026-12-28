@@ -1,4 +1,4 @@
-# Finish tab: the last touch without Lightroom (design, waiting for the owner's OK)
+# Finish tab: the last touch without Lightroom (approved and built 2026-12-28, all three stages)
 
 A tester does the final touch in Lightroom and asked to do it here, so the whole path from video to
 finished picture is in one program (feedback, 2026-12-28).
@@ -54,7 +54,12 @@ Left out: masks and brushes, spot removal, lens corrections, catalogues, presets
 2. **F2** Frame: crop, rotate, north up, resize; the corrected measurement.
 3. **F3** Texture, clarity, colours, finish presets.
 
-## Questions for the owner
-1. Finish as a tab inside Process (proposed), or its own step in the step bar?
-2. Which sliders does the tester use in Lightroom? If it is mostly texture and clarity, F3 goes before F2.
-3. Should Export… offer a size limit for the web (for example 2048 px) and a signature text? Not planned.
+## As built
+- A tab inside Process; no web size limit and no signature text in Export….
+- **Show framed** shows the cropped picture on the stage; off, the crop is an outline on the whole picture.
+- Frame also has "Planet's axis up", offsets, and works on unmeasured images (planet found on the source picture; only
+  north / axis up need a measurement).
+- The service keeps the picture before Finish, so a finish slider only repeats the finish (~45 ms at 480 px).
+- Service: `POST /api/process/frame` (outline, size), `POST /api/process/finish/save|load|remove`, `render` with
+  `finish: false` (before) and `framed: true`, histogram `which=before`. CLI: `derot process --finish NAME|file.json`.
+- Presets: Application Support/AlachAstroSoft/FinishPresets/. Results on real stacks: docs/validation/postprocess.md.
