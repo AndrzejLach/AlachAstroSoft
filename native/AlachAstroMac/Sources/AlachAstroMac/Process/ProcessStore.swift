@@ -477,13 +477,28 @@ final class ProcessStore {
 
     // MARK: output
 
+    /// What Save and Apply to folder write, and where (nil: beside the image). Remembered;
+    /// automated runs neither read nor change the user's choice.
+    static let saveFormats = [("tif,png", "TIFF + PNG"), ("tif", "TIFF"), ("png", "PNG"), ("jpg", "JPEG")]
+    var saveFormat = AppModel.automated ? "tif,png" : UserDefaults.standard.string(forKey: "process.saveFormat") ?? "tif,png" {
+        didSet { if !AppModel.automated { UserDefaults.standard.set(saveFormat, forKey: "process.saveFormat") } }
+    }
+    var saveFolder: String? = AppModel.automated ? nil : UserDefaults.standard.string(forKey: "process.saveFolder") {
+        didSet { if !AppModel.automated { UserDefaults.standard.set(saveFolder, forKey: "process.saveFolder") } }
+    }
+    func pickSaveFolder() { if let d = chooseFolder(prompt: "Save here") { saveFolder = d } }
+    private var destination: [String: JSONValue] {
+        ["formats": .string(saveFormat)].merging(saveFolder.map { ["save_to": .string($0)] } ?? [:]) { a, _ in a }
+    }
+
     func saveImage() async {
-        struct S: Decodable { let target: String; let status: String }
+        struct S: Decodable { let target: String; let status: String; let beside: Bool }
         guard let p = path else { return }
         do {
-            let s: S = try await service.postJSON("api/process/save", ["path": .string(p), "recipe": recipe], snake: false)
+            let s: S = try await service.postJSON("api/process/save", ["path": .string(p), "recipe": recipe].merging(destination) { a, _ in a }, snake: false)
             status = s.status
-            lastSaved = s.target
+            // the Simulation tab reads TIFF and PNG, and finds the measurement beside the image
+            if s.beside, !s.target.hasSuffix(".jpg") { lastSaved = s.target }
             revealable = s.target
             savedGen += 1
         } catch { self.error = error.localizedDescription }
@@ -524,7 +539,7 @@ final class ProcessStore {
         let j = JobState(title: "Apply to folder")
         job = j
         do {
-            try await service.runJob("process-folder", params: ["folder": .string(f), "recipe": recipe], into: j)
+            try await service.runJob("process-folder", params: ["folder": .string(f), "recipe": recipe].merging(destination) { a, _ in a }, into: j)
             status = j.raw?["status"]?.string ?? j.text
             if j.finished == "done" { savedGen += 1 }
             await refreshAnimation()

@@ -402,12 +402,46 @@ def original(path: str) -> bytes:
     return _png(a)
 
 
-def save(path: str, recipe: dict[str, Any]) -> dict[str, Any]:
-    from derot.core.postprocess.run import process_file
+def _destination(source: Path, params: dict[str, Any]) -> tuple[tuple[str, ...], Path | None]:
+    """``formats`` ("tif,png" by default) and ``folder`` of a save; None = beside the image."""
+    from derot.core.postprocess.run import parse_formats
+
+    try:
+        fmts = parse_formats(str(params.get("formats") or "tif,png"))
+    except ValueError as e:
+        raise ApiError(400, str(e)) from e
+    if not params.get("save_to"):
+        return fmts, None
+    d = Path(str(params["save_to"])).expanduser()
+    if not d.is_absolute() or not d.is_dir():
+        raise ApiError(400, f"the folder to save in is not there: {d}")
+    return fmts, None if d.samefile(source) else d
+
+
+def save(path: str, recipe: dict[str, Any], params: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A new _proc version in ``params``' formats, beside the image (with its settings) or in
+    the folder ``save_to`` (pictures only). Maps stay TIFFs in their maps folder."""
+    from derot.core.postprocess.run import SAVE_FORMATS, process_file
 
     s = _session(path)
-    target, _, _ = process_file(s.path, _recipe(recipe).manual(), png=True, new_version=True)
-    return {"target": str(target), "status": f"Saved {target.name} (+ PNG and settings)"}
+    fmts, out = _destination(s.path.parent, params or {})
+    if s.seen is not None:
+        out = None
+    try:
+        target, _, _ = process_file(
+            s.path,
+            _recipe(recipe).manual(),
+            out,
+            new_version=True,
+            formats=fmts,
+            pictures_only=out is not None,
+        )
+    except OSError as e:
+        raise ApiError(400, f"could not save: {e}") from e
+    more = [f.upper() for f in SAVE_FORMATS if f in fmts and f != target.suffix[1:]]
+    where = f" in {out.name}" if out else ""
+    status = f"Saved {target.name}{' + ' + ' + '.join(more) if more and s.seen is None else ''}"
+    return {"target": str(target), "status": status + where, "beside": out is None}
 
 
 def export(path: str, recipe: dict[str, Any], target: str) -> dict[str, Any]:
@@ -449,22 +483,28 @@ def load_recipe(file: str) -> dict[str, Any]:
 
 def folder_job(job: Any) -> dict[str, Any]:
     """Apply to folder: auto steps re-measure every image; manual ones use these numbers."""
-    from derot.core.postprocess.run import process_files
+    from derot.core.postprocess import mapmode, ringmode
+    from derot.core.postprocess.run import list_images, process_files
 
     folder = Path(str(job.params.get("folder", ""))).expanduser()
     if not folder.is_absolute() or not folder.is_dir():
         raise ApiError(404, f"not a folder: {folder}")
+    fmts, out = _destination(folder, job.params)
+    if out and any(mapmode.is_map(f) or ringmode.is_ring_map(f) for f in list_images(folder)):
+        out = None  # processed maps belong beside their maps (globe, simulation)
     done = process_files(
         [folder],
         _recipe(job.params.get("recipe")),
-        png=True,
+        out,
+        formats=fmts,
+        pictures_only=out is not None,
         overwrite=True,
         progress=job.progress,
         cancel=job.cancel,
     )
     return {
         "done": [str(p) for p in done],
-        "status": f"Processed {len(done)} images in {folder.name}",
+        "status": f"Processed {len(done)} images in {(out or folder).name}",
     }
 
 
@@ -547,7 +587,7 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
     if method == "GET" and path == "/api/process/original":
         return original(q["path"])
     if method == "POST" and path == "/api/process/save":
-        return save(str(body["path"]), body.get("recipe") or {})
+        return save(str(body["path"]), body.get("recipe") or {}, body)
     if method == "POST" and path == "/api/process/export":
         return export(str(body["path"]), body.get("recipe") or {}, str(body.get("target") or ""))
     if method == "POST" and path == "/api/process/recipe/save":

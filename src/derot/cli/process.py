@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from derot.core.postprocess.recipe import BUILTINS
-from derot.core.postprocess.run import load_recipe, process_files, with_finish
+from derot.core.postprocess.run import load_recipe, parse_formats, process_files, with_finish
 
 
 def process_cmd(
@@ -17,6 +17,10 @@ def process_cmd(
         str, typer.Option(help=f"{', '.join(BUILTINS)} or a recipe .json file")
     ] = "auto",
     png: Annotated[bool, typer.Option(help="Also write a PNG next to the 16-bit TIFF")] = False,
+    formats: Annotated[
+        str | None,
+        typer.Option("--format", help="tif, png, jpg or several: tif,jpg (default: tif)"),
+    ] = None,
     out: Annotated[
         Path | None, typer.Option(help="Output folder (default: next to images)")
     ] = None,
@@ -35,11 +39,18 @@ def process_cmd(
         r = load_recipe(recipe)
         if finish:
             r = with_finish(r, finish)
+        fmts = parse_formats(formats + (",png" if png else "")) if formats else None
     except ValueError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
     done = process_files(
-        paths, r, out, png, progress=lambda s: typer.echo(s, err=True), overwrite=overwrite
+        paths,
+        r,
+        out,
+        png,
+        progress=lambda s: typer.echo(s, err=True),
+        overwrite=overwrite,
+        formats=fmts,
     )
     for p in done:
         typer.echo(str(p))

@@ -154,7 +154,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - Refresh Horizons fixtures (rarely): `uv run python scripts/fetch_horizons.py`
 - Post-process (colour, levels, deconvolution, wavelets, deringing, local contrast; manual or auto):
   `uv run derot process <images|folders> [--recipe auto|punchy|gentle|saturn-belts|jupiter-detail|my.json] [--png]`
-  → `<name>_proc.tif` + `.process.json`; `--finish NAME|file.json` adds a saved finish preset (Process → Finish);
+  → `<name>_proc.tif` + `.process.json`; `--format tif|png|jpg` (or several: `tif,jpg`), `--out DIR`;
+  `--finish NAME|file.json` adds a saved finish preset (Process → Finish);
   screenshot: `DEROT_SNAPSHOT_TAB=process DEROT_SNAPSHOT_FINISH=1|2|3` with the launch arguments `-recipeGroup Finish`
 - Frame selection on derotate: `--exclude 2003_4 --include ... --min-sharpness 0.5 --all` (stored in derot.toml `[derotate]`)
 - Rebuild the NASA reference palettes (rarely): `uv run python scripts/build_palettes.py`
@@ -852,3 +853,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   `frame` run last. Taste stays apart from measurement: Auto, recipes and the simple sliders never touch them
   (`keepingFinish` in ProcessStore). `frame` changes the size, so it runs outside `apply()` (run.py, service `framed`),
   is skipped on maps, and writes the framed `_proc` its own measurement; an unframed save removes that one again.
+- 2026-12-28: Save and Apply to folder take a format (TIFF + PNG as before, TIFF, PNG, JPEG) and a folder (owner), set above the
+  Save button and remembered. Beside the image: with settings file and framed measurement; a chosen folder gets pictures
+  only. Maps always stay TIFFs in maps/. Save never reuses a name taken in any format; a repeated Apply also refreshes the
+  same picture's other formats, so no twin goes stale. Export… stays for one file under a name of its own.

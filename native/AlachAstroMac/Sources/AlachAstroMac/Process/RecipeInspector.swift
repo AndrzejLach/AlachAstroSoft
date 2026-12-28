@@ -41,16 +41,44 @@ struct RecipeInspector: View {
         .formStyle(.grouped)
         // in words, on every tab: a tester could not tell what the toolbar's save icon did
         .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 10) {
+            SaveDestination()
             HStack(spacing: 10) {
                 Button { Task { await store.saveImage() } } label: { Text("Save").frame(maxWidth: .infinity) }
-                    .hint("Save  ⌘S", "A new _proc version (16-bit TIFF + PNG) beside the image.")
+                    .hint("Save  ⌘S", "A new _proc version, in the format and folder set above.")
                 Button { Task { await store.exportImage() } } label: { Text("Export…").frame(maxWidth: .infinity) }
                     .hint("Export…  ⇧⌘E", "TIFF, PNG or JPEG, with the name and in the folder you choose.")
             }
             .controlSize(.large)
             .disabled(store.path == nil)
+            }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(.bar)
+        }
+    }
+}
+
+/// Format and folder of Save and Apply to folder, above the Save button.
+struct SaveDestination: View {
+    @Environment(ProcessStore.self) private var store
+    var body: some View {
+        @Bindable var store = store
+        HStack(spacing: 8) {
+            Picker("Format", selection: $store.saveFormat) {
+                ForEach(ProcessStore.saveFormats, id: \.0) { f in Text(f.1).tag(f.0) }
+            }
+            .labelsHidden().fixedSize()
+            .hint("Format", "For Save and Apply to folder. TIFF and PNG keep 16 bits; JPEG is 8-bit (quality 95), small, for sharing. Maps are always saved as TIFF.")
+            Menu {
+                Button("Beside the image") { store.saveFolder = nil }
+                Button("Choose folder…") { store.pickSaveFolder() }
+            } label: {
+                Label(store.saveFolder.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Beside the image", systemImage: "folder")
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity)
+            .hint("Folder", (store.saveFolder ?? "Beside the image, with the settings used.")
+                  + " A folder of your own gets the pictures only; the Simulation tab and animations use the ones saved beside the image.")
         }
     }
 }
@@ -96,7 +124,7 @@ struct SimpleRecipe: View {
                     .disabled(store.macros.isEmpty)
             }
             Section {
-                Text("Auto first, then the sliders. Every tool and value: the other tabs. Save (⌘S) writes a new _proc version; Export… (⇧⌘E) asks for the folder and format.")
+                Text("Auto first, then the sliders. Every tool and value: the other tabs. Save (⌘S) writes a new _proc version in the format and folder set below; Export… (⇧⌘E) asks for a name each time.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

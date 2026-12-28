@@ -70,14 +70,33 @@ def list_images(folder: Path) -> list[Path]:
     return [f for f in imgs if f.suffix.lower() != ".png" or f.stem not in tiffs]
 
 
-def output_path(path: Path, out_dir: Path | None = None, new_version: bool = False) -> Path:
-    """<name>_proc.tif; with ``new_version`` the first free of <name>_proc.tif,
-    <name>_proc_v2.tif, <name>_proc_v3.tif, ... so an earlier result is never overwritten."""
+SAVE_FORMATS = ("tif", "png", "jpg")  # 16-bit TIFF, 16-bit PNG, 8-bit JPEG
+
+
+def parse_formats(text: str) -> tuple[str, ...]:
+    """ "tif", "png,jpg", "TIFF+PNG" ... -> formats in SAVE_FORMATS' order."""
+    names = {"tiff": "tif", "jpeg": "jpg"}
+    got = {names.get(x, x) for x in text.lower().replace("+", ",").replace(" ", "").split(",") if x}
+    if not got or not got <= set(SAVE_FORMATS):
+        raise ValueError(f"unknown picture format {text!r}: use {', '.join(SAVE_FORMATS)}")
+    return tuple(f for f in SAVE_FORMATS if f in got)
+
+
+def _twins(target: Path) -> tuple[str, ...]:
+    """Formats ``target``'s picture already exists in."""
+    return tuple(f for f in SAVE_FORMATS if target.with_suffix(f".{f}").exists())
+
+
+def output_path(
+    path: Path, out_dir: Path | None = None, new_version: bool = False, fmt: str = "tif"
+) -> Path:
+    """<name>_proc.<fmt>; with ``new_version`` the first of <name>_proc, <name>_proc_v2,
+    <name>_proc_v3, ... free in every format, so an earlier result is never overwritten."""
     folder = out_dir or path.parent
-    target = folder / f"{path.stem}{PROC_SUFFIX}.tif"
+    target = folder / f"{path.stem}{PROC_SUFFIX}.{fmt}"
     k = 2
-    while new_version and target.exists():
-        target = folder / f"{path.stem}{PROC_SUFFIX}_v{k}.tif"
+    while new_version and _twins(target):
+        target = folder / f"{path.stem}{PROC_SUFFIX}_v{k}.{fmt}"
         k += 1
     return target
 
@@ -123,17 +142,12 @@ EXPORT_FORMATS = (".tif", ".tiff", ".png", ".jpg", ".jpeg")
 JPEG_QUALITY = 95
 
 
-def export_file(path: Path, recipe: Recipe, target: Path, planet: Planet | None = None) -> Path:
-    """The processed picture alone at ``target``, in the format its suffix names: 16-bit TIFF or
-    PNG, or 8-bit JPEG (quality 95, full colour resolution). Never writes over the source."""
+def _write_picture(target: Path, out: ops.F32) -> None:
+    """In the format the suffix names: 16-bit TIFF or PNG, or 8-bit JPEG (quality 95, full
+    colour resolution)."""
     import cv2
     import tifffile
 
-    if target.suffix.lower() not in EXPORT_FORMATS:
-        raise ValueError(f"cannot export {target.suffix or 'without a suffix'}: use tif, png, jpg")
-    if target.exists() and target.samefile(path):
-        raise ValueError("that is the original image: choose another name")
-    out = _render_file(path, recipe, planet)[0]
     if target.suffix.lower() in (".jpg", ".jpeg"):
         arr = np.asarray(ops.from_float(out, 255.0)).astype(np.uint8)
         params = [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]
@@ -142,12 +156,22 @@ def export_file(path: Path, recipe: Recipe, target: Path, planet: Planet | None 
         arr, params = ops.from_float(out, 65535.0), []
     if target.suffix.lower() in (".tif", ".tiff"):
         tifffile.imwrite(target, arr, photometric="rgb" if arr.ndim == 3 else "minisblack")
-        return target
+        return
     bgr = np.ascontiguousarray(arr[..., ::-1]) if arr.ndim == 3 else arr
     ok, buf = cv2.imencode(target.suffix.lower(), bgr, params)
     if not ok:
         raise OSError(f"could not encode {target.name}")
     target.write_bytes(bytes(buf))
+
+
+def export_file(path: Path, recipe: Recipe, target: Path, planet: Planet | None = None) -> Path:
+    """The processed picture alone at ``target``, in the format its suffix names (see
+    ``_write_picture``). Never writes over the source."""
+    if target.suffix.lower() not in EXPORT_FORMATS:
+        raise ValueError(f"cannot export {target.suffix or 'without a suffix'}: use tif, png, jpg")
+    if target.exists() and target.samefile(path):
+        raise ValueError("that is the original image: choose another name")
+    _write_picture(target, _render_file(path, recipe, planet)[0])
     return target
 
 
@@ -158,25 +182,35 @@ def process_file(
     png: bool = False,
     planet: Planet | None = None,
     new_version: bool = False,
+    formats: tuple[str, ...] | None = None,
+    pictures_only: bool = False,
 ) -> tuple[Path, Recipe, dict[str, Any]]:
-    import cv2
-    import tifffile
-
+    """Write <name>_proc in ``formats`` (default: TIFF, and PNG with ``png``) and the settings
+    used; returns the first file. Planet maps are always TIFF with their own products.
+    ``pictures_only``: no settings file and no measurement (a folder for finished pictures)."""
     from derot.core.postprocess import mapmode, ringmode
 
     is_rings = ringmode.is_ring_map(path)
     is_map = mapmode.is_map(path)
+    if is_rings or is_map:
+        fmts: tuple[str, ...] = ("tif",)
+    else:
+        fmts = formats or (("tif", "png") if png else ("tif",))
     out, resolved, facts, framed = _render_file(path, recipe, planet)
-    target = output_path(path, out_dir, new_version)
+    target = output_path(path, out_dir, new_version, fmts[0])
     target.parent.mkdir(parents=True, exist_ok=True)
-    arr = ops.from_float(out, 65535.0)
-    tifffile.imwrite(target, arr, photometric="rgb" if arr.ndim == 3 else "minisblack")
+    if not (is_rings or is_map):
+        # done again: the same picture in another format would otherwise stay out of date
+        fmts = tuple(f for f in SAVE_FORMATS if f in fmts + _twins(target))
+        target = target.with_suffix(f".{fmts[0]}")
+    for f in fmts:
+        _write_picture(target.with_suffix(f".{f}"), out)
     if is_rings:  # flat ring map + rings from above at the processed colour
         ringmode.write_products(path, target, out)
     elif is_map:  # .map.json, PNG with unseen grey, polar views from the processed map
         mapmode.write_products(path, target, out, resolved.to_dict())
-    elif png:
-        cv2.imwrite(str(target.with_suffix(".png")), arr[..., ::-1] if arr.ndim == 3 else arr)
+    if pictures_only:
+        return target, resolved, facts
     _write_framed_measurement(target, path, framed)
     meta = {"source": path.name, "recipe": resolved.to_dict(), "facts": facts}
     target.with_name(target.name + ".process.json").write_text(
@@ -198,12 +232,16 @@ def _write_framed_measurement(target: Path, source: Path, m: Measurement | None)
         sc.unlink()
 
 
-def _process_task(args: tuple[Path, dict[str, Any], Path | None, bool]) -> Path:
-    path, recipe, out_dir, png = args
+def _process_task(
+    args: tuple[Path, dict[str, Any], Path | None, tuple[str, ...], bool],
+) -> Path:
+    path, recipe, out_dir, formats, pictures_only = args
     import cv2
 
     cv2.setNumThreads(1)  # one image per process: the processes share the cores
-    return process_file(path, Recipe.from_dict(recipe), out_dir, png)[0]
+    return process_file(
+        path, Recipe.from_dict(recipe), out_dir, formats=formats, pictures_only=pictures_only
+    )[0]
 
 
 def process_files(
@@ -215,12 +253,15 @@ def process_files(
     overwrite: bool = False,
     workers: int | None = None,
     cancel: Any = None,
+    formats: tuple[str, ...] | None = None,
+    pictures_only: bool = False,
 ) -> list[Path]:
     """Process images (folders expanded), several at a time in separate processes; each output
     is the same as processing that image alone. Returns the outputs in input order."""
     import os
     from concurrent.futures import ProcessPoolExecutor, as_completed
 
+    fmts = formats or (("tif", "png") if png else ("tif",))
     files: list[Path] = []
     for p in paths:
         if p.is_dir():
@@ -230,7 +271,7 @@ def process_files(
     out: dict[Path, Path] = {}
     todo = []
     for f in files:
-        target = output_path(f, out_dir)
+        target = output_path(f, out_dir, fmt=fmts[0])
         if target.exists() and not overwrite:
             out[f] = target
         else:
@@ -243,11 +284,13 @@ def process_files(
                 break
             if progress:
                 progress(f"[{len(out) + 1}/{n}] {f.name}")
-            out[f] = process_file(f, recipe, out_dir, png)[0]
+            out[f] = process_file(f, recipe, out_dir, formats=fmts, pictures_only=pictures_only)[0]
     else:
         rd = recipe.to_dict()
         with ProcessPoolExecutor(max_workers=min(w, len(todo))) as ex:
-            futures = {ex.submit(_process_task, (f, rd, out_dir, png)): f for f in todo}
+            futures = {
+                ex.submit(_process_task, (f, rd, out_dir, fmts, pictures_only)): f for f in todo
+            }
             for fut in as_completed(futures):
                 f = futures[fut]
                 out[f] = fut.result()

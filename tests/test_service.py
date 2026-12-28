@@ -727,6 +727,43 @@ def test_process_meta_auto_render_save(session: Path, server: Any, tmp_path: Pat
     )
 
 
+def test_save_formats_and_folder(session: Path, server: Any, tmp_path: Path) -> None:
+    import cv2
+
+    from derot.core.postprocess.recipe import Recipe
+
+    f, r = session / CONV, Recipe.neutral()
+    r.frame.enabled, r.frame.crop = True, "1:1"  # framed: beside the image it gets a measurement
+    dest = tmp_path / "pictures"
+    dest.mkdir()
+
+    def save(**kw: Any) -> Any:
+        body = {"path": str(f), "recipe": r.to_dict(), **kw}
+        return json.load(_req(server, "/api/process/save", "POST", body))
+
+    _req(server, "/api/process/open", "POST", {"path": str(f)})
+    a = save(formats="jpg", save_to=str(dest))
+    assert Path(a["target"]) == dest / f"{f.stem}_proc.jpg" and not a["beside"]
+    assert [p.name for p in dest.iterdir()] == [f"{f.stem}_proc.jpg"]  # the picture alone
+    assert cv2.imread(a["target"]).ndim == 3
+    b = save(formats="png", save_to=str(dest))  # never over an earlier one, whatever its format
+    assert Path(b["target"]).name == f"{f.stem}_proc_v2.png"
+    c = save(formats="png")
+    assert c["beside"] and Path(c["target"]).suffix == ".png"
+    assert not Path(c["target"]).with_suffix(".tif").exists()
+    d = save(save_to=str(session))  # the image's own folder is "beside"; TIFF + PNG by default
+    assert d["beside"] and Path(d["target"]).suffix == ".tif" and "+ PNG" in d["status"]
+    for bad in ({"formats": "bmp"}, {"save_to": str(tmp_path / "gone")}, {"save_to": "x"}):
+        assert _code(lambda kw=bad: save(**kw)) == 400
+    params = {"folder": str(session), "recipe": r.to_dict(), "formats": "jpg"}
+    before = {p.name for p in session.iterdir()}
+    last = _wait(server.jobs.start("process-folder", params | {"save_to": str(dest)}), 300)
+    assert last["kind"] == "done", last
+    done = last["result"]["done"]
+    assert done and all(Path(p).parent == dest and p.endswith(".jpg") for p in done)
+    assert {p.name for p in session.iterdir()} == before
+
+
 def test_finish_live_render_frame_and_presets(session: Path, server: Any) -> None:
     import cv2
     import numpy as np

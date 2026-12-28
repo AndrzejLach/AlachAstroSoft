@@ -815,6 +815,15 @@ extension TabTests {
         p.recipe.setStep("deconv", "psf", .string("auto"))
         await p.saveImage()
         check(p.status.hasPrefix("Saved ") && p.revealable != nil, "process: save image (\(p.status))")
+        let pics = FileManager.default.temporaryDirectory.appendingPathComponent("derot-selftest-pictures-\(UUID().uuidString)").path
+        try? FileManager.default.createDirectory(atPath: pics, withIntermediateDirectories: true)
+        let kept = p.lastSaved
+        p.saveFormat = "jpg"; p.saveFolder = pics
+        await p.saveImage()
+        check((try? FileManager.default.contentsOfDirectory(atPath: pics))?.map { ($0 as NSString).pathExtension } == ["jpg"]
+              && p.lastSaved == kept, "process: save as JPEG in a chosen folder (\(p.status))")
+        p.saveFormat = "tif,png"; p.saveFolder = nil
+        try? FileManager.default.removeItem(atPath: pics)
         let jpg = FileManager.default.temporaryDirectory.appendingPathComponent("derot-selftest-export.jpg").path
         await p.export(to: jpg)
         check(p.revealable == jpg && NSImage(contentsOfFile: jpg) != nil, "process: export as JPEG (\(p.status))")

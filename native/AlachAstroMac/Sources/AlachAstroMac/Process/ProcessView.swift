@@ -52,10 +52,10 @@ struct ProcessView: View {
                 Button { Task { await store.saveImage() } } label: { Label("Save image", systemImage: "square.and.arrow.down") }
                     .disabled(store.path == nil)
                     .keyboardShortcut("s")
-                    .hint("Save image  ⌘S", "Writes a new _proc version (16-bit TIFF + PNG) beside the image. The original never changes. Export… asks where and in which format.")
+                    .hint("Save image  ⌘S", "Writes a new _proc version in the format and folder set at the bottom of the tools panel. The original never changes.")
                 Button { Task { await store.applyToFolder() } } label: { Label("Apply to folder", systemImage: "square.stack.3d.down.right") }
                     .disabled(store.path == nil || store.job?.running == true)
-                    .hint("Apply to folder", "Process every image in this folder with the current recipe.")
+                    .hint("Apply to folder", "Process every image in this folder with the current recipe, saved in the same format and folder as Save.")
                 Button { showAnimation.toggle(); Task { await store.refreshAnimation() } } label: { Label("Animation", systemImage: "film.stack") }
                     .disabled(store.animFolder == nil)
                     .hint("Animation", "Make an animation from this folder's processed images (after Apply to folder).")

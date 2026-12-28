@@ -322,6 +322,28 @@ def test_a_framed_file_gets_its_measurement_and_a_plain_one_loses_it(tmp_path: P
     assert measurement_for_image(target).center_x == m.center_x
 
 
+def test_formats_and_no_stale_twin(tmp_path: Path) -> None:
+    from derot.core.postprocess.run import parse_formats
+
+    assert parse_formats("TIFF+PNG") == ("tif", "png") and parse_formats("jpeg, tif") == (
+        "tif",
+        "jpg",
+    )
+    for bad in ("", "gif", "tif,bmp"):
+        with pytest.raises(ValueError):
+            parse_formats(bad)
+    src = tmp_path / "2026-01-18-2047_0-Jupiter.tif"
+    tifffile.imwrite(src, (picture(meas()) * 65535).astype(np.uint16), photometric="rgb")
+    t, _, _ = process_file(src, Recipe.neutral())
+    r = Recipe.neutral()
+    r.finish_tone.enabled, r.finish_tone.shadows = True, 1.0
+    old = tifffile.imread(t)
+    again, _, _ = process_file(src, r, formats=("png",))  # its TIFF follows
+    assert again == t and not np.array_equal(tifffile.imread(t), old)
+    png = cv2.imread(str(t.with_suffix(".png")), cv2.IMREAD_UNCHANGED)[..., ::-1]
+    assert np.array_equal(png, tifffile.imread(t))
+
+
 def test_presets_hold_the_finish_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEROT_SUPPORT_DIR", str(tmp_path))
     r = Recipe.neutral()
