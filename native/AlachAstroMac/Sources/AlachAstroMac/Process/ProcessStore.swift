@@ -384,15 +384,19 @@ final class ProcessStore {
 
     /// Dragging: render at the stage's size right away (one request at a time, the latest wins).
     /// Otherwise: full size 250 ms after the last change (the Qt tab's timer).
+    /// A full render is scheduled but has not started (the self-test waits for it).
+    @ObservationIgnored private(set) var renderDue = false
+
     func scheduleRender(dragging: Bool) {
         guard path != nil else { return }
         renderTask?.cancel()
         if dragging {
             Task { await render(scale: dragScale) }
         } else {
+            renderDue = true
             renderTask = Task {
                 try? await Task.sleep(for: .milliseconds(250))
-                if !Task.isCancelled { await render(scale: 1) }
+                if !Task.isCancelled { renderDue = false; await render(scale: 1) }
             }
         }
     }

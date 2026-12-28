@@ -681,8 +681,8 @@ extension TabTests {
     /// Process → Finish: tone, curve, colours, before/after, frame outline and framed view, presets.
     static func finish(_ p: ProcessStore) async {
         func settle() async {
-            try? await Task.sleep(for: .milliseconds(400))
-            await SelfTest.waitFor(30) { !p.rendering && !p.autoing }
+            try? await Task.sleep(for: .milliseconds(100))
+            await SelfTest.waitFor(30) { !p.renderDue && !p.rendering && !p.autoing }
         }
         let gamma = p.recipe["levels"]
         p.setEnabled("finish_tone", true)
