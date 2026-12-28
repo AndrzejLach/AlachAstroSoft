@@ -50,6 +50,7 @@ struct RecipeInspector: View {
                     .hint("Export…  ⇧⌘E", "TIFF, PNG or JPEG, with the name and in the folder you choose.")
             }
             .controlSize(.large)
+            .tint(Theme.ink)   // the graphite control tint made both look switched off
             .disabled(store.path == nil)
             }
             .padding(.horizontal, 16).padding(.vertical, 10)

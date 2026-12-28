@@ -1463,7 +1463,7 @@ extension TabTests {
                 p.setEnabled("finish_tone", env["DEROT_SNAPSHOT_FINISH"] == "1")
                 p.setEnabled("frame", true)
                 p.setChoice("frame", "crop", "4:3")
-                p.edit(ProcKey(step: "frame", field: "rotate_deg", index: nil, part: 0), 12, dragging: false)
+                p.edit(ProcKey(step: "frame", field: "rotate_deg", index: nil, part: 0), env["DEROT_SNAPSHOT_FINISH"] == "2" ? 12 : 0, dragging: false)
                 p.showFramed = env["DEROT_SNAPSHOT_FINISH"] == "2"
             }
             if env["DEROT_SNAPSHOT_STEPS"] == "1" {
