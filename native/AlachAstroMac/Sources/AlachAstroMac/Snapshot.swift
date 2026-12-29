@@ -1,17 +1,18 @@
 import AppKit
 import ScreenCaptureKit
+import SwiftUI
 
 /// Dev aid for docs screenshots:
 ///   DEROT_SNAPSHOT=out.png [DEROT_SNAPSHOT_SIZE=1320x820] [DEROT_SNAPSHOT_DARK=1|0] [DEROT_SNAPSHOT_DELAY=8]
 ///   [DEROT_SNAPSHOT_SESSION=<folder>] [DEROT_SNAPSHOT_TAB=night|measure|derotate|process|simulation|ephemeris] [DEROT_SNAPSHOT_SIM_OUTLINES=1] [DEROT_SNAPSHOT_SIM_MODE=side|blink|swipe|overlay] [DEROT_SNAPSHOT_SIM_BLEND=0-1] [DEROT_SNAPSHOT_SIM_ON=image|simulation|both] [DEROT_SNAPSHOT_SIM_ZOOM=3] [DEROT_SNAPSHOT_ROW=n] (select frame n) [DEROT_SNAPSHOT_EDIT=1] (nudge the outline: unsaved state)
-///   ephemeris: [DEROT_SNAPSHOT_EPHEM=planner|table] [DEROT_SNAPSHOT_PLANET=jupiter] [DEROT_SNAPSHOT_SITE=lat,lon] [DEROT_SNAPSHOT_NIGHT=2027-01-18] [DEROT_SNAPSHOT_MOMENT=2027-01-18T22:00:00] [DEROT_SNAPSHOT_ORIENT=axis|sky|camera] [DEROT_SNAPSHOT_DISC_ZOOM=0.35] [DEROT_SNAPSHOT_LIVE_MIN=40] (live globe)
+///   ephemeris: [DEROT_SNAPSHOT_EPHEM=planner|nights|planets|table] [DEROT_SNAPSHOT_DISC_LINES=axis,grid,orbits,stars] [DEROT_SNAPSHOT_TIMELINE=altitude|moons] [DEROT_SNAPSHOT_PLANET=jupiter] [DEROT_SNAPSHOT_SITE=lat,lon] [DEROT_SNAPSHOT_NIGHT=2027-01-18] [DEROT_SNAPSHOT_MOMENT=2027-01-18T22:00:00] [DEROT_SNAPSHOT_ORIENT=axis|sky|camera] [DEROT_SNAPSHOT_DISC_ZOOM=0.35] [DEROT_SNAPSHOT_LIVE_MIN=40] (live globe)
 ///   simulation of a moment (no image): DEROT_SNAPSHOT_SIM_MOMENT=jupiter,2026-01-18T20:47:00[,axis|sky|camera]
 ///   [DEROT_SNAPSHOT_JOB=1] (start Auto-measure all: progress HUD; writes sidecars)
 ///   [DEROT_SNAPSHOT_SETTINGS=1] (Settings -> Equipment window) [DEROT_SNAPSHOT_WELCOME=1] (Getting Started sheet)
 ///   Collimate: [DEROT_SNAPSHOT_RUN=1] (probes) [DEROT_SNAPSHOT_NV=1] [DEROT_SNAPSHOT_LIVE=<app>] (capture that app's window)
 /// Captures this app's own window with ScreenCaptureKit (`SCShareableContent.currentProcess`,
 /// which needs no Screen Recording permission), so Liquid Glass renders exactly as on screen,
-/// then quits. `cacheDisplay` cannot be used: it does not render glass/backdrop layers.
+/// then quits. `cacheDisplay` is only the fallback on a locked screen: it does not render glass/backdrop layers.
 @MainActor enum Snapshot {
     static func schedule(to path: String, app: AppModel) {
         let store = app.measure
@@ -65,9 +66,37 @@ import ScreenCaptureKit
                     try await capture(to: path)
                 } catch {
                     FileHandle.standardError.write(Data("snapshot failed: \(error)\n".utf8))
+                    drawn(to: path)
+                    if env["DEROT_SNAPSHOT_TAB"] == "ephemeris" { await panels(app, to: path) }
                 }
                 NSApp.terminate(nil)
             }
+        }
+    }
+
+    /// When the screen cannot be captured (locked): the window draws itself, without glass.
+    private static func drawn(to path: String) {
+        guard let w = NSApp.windows.first(where: { $0.isVisible && $0.toolbar != nil }), let v = w.contentView?.superview ?? w.contentView,
+              let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        v.cacheDisplay(in: v.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        FileHandle.standardError.write(Data("snapshot: drawn by the window itself (no glass)\n".utf8))
+    }
+
+    /// The Ephemeris side panels on plain ground: they are glass, which the window cannot draw itself.
+    private static func panels(_ app: AppModel, to path: String) async {
+        for (name, view) in [("inspector", AnyView(MomentInspector())), ("sidebar", AnyView(PlannerSidebar()))] {
+            let host = NSHostingView(rootView: view.environment(app.ephemeris).environment(app).background(Theme.bg))
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 1500), styleMask: .borderless, backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            w.contentView = host
+            w.orderFrontRegardless()
+            try? await Task.sleep(for: .seconds(1))
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: "-\(name).png")))
+            }
+            w.close()
         }
     }
 

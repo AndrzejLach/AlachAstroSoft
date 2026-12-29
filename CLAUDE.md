@@ -144,6 +144,10 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     twilight, rise/transit/set, observable hours (`[observing]` limits in config.toml), timeline
   - `uv run derot ephem saturn --season 2026-09-01|tonight [--days 180] [--site lat,lon] [-f csv|json]` — season strip:
     transit altitude, observable hours, diameter, phase, B, elongation night by night (service `GET /api/ephem/season`)
+  - coming nights of a planet / all planets on one night / star catalogue: service `GET /api/ephem/ahead?planet=&from=&nights=45`,
+    `GET /api/ephem/tonight?date=`, `GET /api/ephem/stars`; app: Ephemeris → Nights / Planets; snapshots
+    `DEROT_SNAPSHOT_EPHEM=planner|nights|planets|table DEROT_SNAPSHOT_DISC_LINES=axis,grid,orbits,stars DEROT_SNAPSHOT_TIMELINE=altitude|moons`
+    (on a locked screen the window draws itself: glass comes out blank, side panels go to `-inspector.png`, `-sidebar.png`)
   - `uv run derot measure <folder> [--mirrored] [--review] [--out DIR]` — auto-measure a night,
     writes `measurements/<image>.derot.json` sidecars (use `--out` for testdata/, which is read-only)
   - `uv run derot import-winjupos <folder>` — WinJUPOS .ims → sidecars
@@ -381,6 +385,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   - [x] E6 (2026-12-12): season strip (`core/ephem/season.py`: transit altitude, observable hours, diameter,
     phase, B, elongation by night), `derot ephem --season`, `/api/ephem/season`, planner sidebar "Season";
     equal to the night planner and the table at the transit
+- [x] AlachPlanets features in the Ephemeris (2026-12-29, docs/design/ephemeris-from-web.md): natural Saturn/Uranus/Neptune
+  with the Encke gap, facts for imagers, Nights and Planets views, axis/grid/orbits/stars on the disc, Play the night,
+  Save Picture, Moons timeline, whole-sky map (docs/validation/ephemeris-visual.md)
 - [x] UX simplification (2026-12-12, docs/design/ux-audit.md): areas Observe / Night / Explore, one session
   with a step bar and hand-offs, guided Night Overview ("Process night"), Maps view, Simple/Advanced inspectors
   (Process macro sliders), job centre + notifications, undo in Measure/Process, Help menu, WinJUPOS import /
@@ -857,3 +864,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   Save button and remembered. Beside the image: with settings file and framed measurement; a chosen folder gets pictures
   only. Maps always stay TIFFs in maps/. Save never reuses a name taken in any format; a repeated Apply also refreshes the
   same picture's other formats, so no twin goes stale. Export… stays for one file under a name of its own.
+- 2026-12-29: AlachPlanets (alach.pl/planets) features moved into the app natively (owner: all five steps; Mars' moons and
+  .ics left out), no web view. The Python core gives every number (facts.py, ahead.py, overlays.py), Swift only draws; stars
+  and the sky map are the exception (a catalogue plus mean sidereal time, for looks, not measurement). Below zoom 0.25 the
+  same picture is shown smaller. The verdict's best time is `plan.best`, the one the Nights rows show. UT stays first with
+  local under it: the page's UT/Local switch was not taken over.

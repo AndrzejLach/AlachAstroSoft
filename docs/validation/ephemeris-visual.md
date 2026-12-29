@@ -320,3 +320,27 @@ Checks (`tests/test_ephem_night.py`):
 | Speed | 120 nights in ~1 s; a year about 2.5 s, once per month of browsing (cached) |
 
 Picture: `out/compare/e6-season.png`.
+
+## From the AlachPlanets page (2026-12-29)
+
+Design: docs/design/ephemeris-from-web.md. What was built:
+- **Facts at a moment** (`core/ephem/facts.py`): magnitude, constellation, elongation, refraction, red–blue
+  dispersion, the Moon (lit, altitude, distance), Mars' Ls and season, the next half phase of Venus and Mercury.
+- **Coming nights and All planets** (`core/ephem/ahead.py`): 45 nights of one planet, or every planet on one night.
+- **Over the disc** (`core/simulate/overlays.py`): axis, degree grid, moon orbits; about 5,000 real stars
+  (d3-celestial, BSD-3) when zoomed far out; Play the night; Save Picture.
+- **Timeline and sky:** how long the GRS faces us, full moon names, a "now" line, window times, Altitude | Moons,
+  start / middle / end of an event, a whole-sky map.
+
+Checks (`tests/test_ephem_facts.py`, `test_ephem_ahead.py`, `test_overlays.py`):
+
+| Check | Result |
+|---|---|
+| Magnitude vs Horizons (105 rows) | within 0.02 for the outer planets, 0.1 Mars, 0.12 Mercury |
+| Elongation, its side, constellation, Mars' Ls vs Horizons | all agree within the test limits |
+| Coming nights vs the night planner | same window and best time, row by row |
+| Moons on their drawn orbits | within 1.5 px or 1 %, also 0.3 days later |
+| Speed | 45 nights 0.36 s, all planets 0.36 s, overlays 6 ms |
+
+The app's self-test covers each new view: a row opens its night with the same numbers, Play moves the moment and
+stops when it is moved by hand, zooming out to the stars asks for no new picture.

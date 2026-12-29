@@ -1,6 +1,7 @@
 # AlachPlanets features in the app's Ephemeris
 
-Status: **proposed 2026-12-29, waiting for the owner's OK.** Nothing is built yet.
+Status: **approved and built 2026-12-29** (owner: all five steps, Saturn first). Left out by the owner's choice: Mars'
+moons, moon events of Mars/Uranus/Neptune, and calendar (.ics) files. Checks: docs/validation/ephemeris-visual.md.
 
 Owner's request: move what alach.pl/planets does into the app's Ephemeris, including the improved Saturn.
 Page source: branch `claude/fervent-bohr-b3e5d9` (`web/`, `src/derot/web/`), not merged into the app's line.

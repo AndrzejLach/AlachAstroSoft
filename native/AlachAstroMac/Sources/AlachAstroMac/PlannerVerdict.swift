@@ -31,17 +31,11 @@ extension EphemerisStore {
     var sunLimit: Double { plan?.sunLimitDeg ?? -12 }
     var minAlt: Double { plan?.minAltDeg ?? 20 }
 
-    private var observableSpans: [(Date, Date)] {
+    var observableSpans: [(Date, Date)] {
         (plan?.observable ?? []).compactMap { iv in
             guard let a = PlannerTime.date(iv.start), let b = PlannerTime.date(iv.end) else { return nil }
             return (a, b)
         }
-    }
-
-    /// The highest sample inside the observable stretches.
-    var bestObservable: NightPoint? {
-        let spans = observableSpans
-        return plannerPoints.filter { p in spans.contains { p.t >= $0.0 && p.t <= $0.1 } }.max { $0.alt < $1.alt }
     }
 
     /// The highest sample while the Sun is below the night's limit (planet above the horizon).
@@ -68,9 +62,9 @@ extension EphemerisStore {
             let loc = spans.map { "\(PlannerTime.hm($0.0, local: true)) – \(PlannerTime.hm($0.1, local: true))" }.joined(separator: ", ")
             let title = hours < 1 ? "\(Int((hours * 60).rounded())) min observable" : String(format: "%.1f h observable", hours)
             var detail = ""
-            if let b = bestObservable {
-                detail = "Best \(PlannerTime.hm(b.t)) UT · \(Int(b.alt.rounded()))°"
-                if let x = Self.airmass(b.alt) { detail += String(format: " · airmass %.2f", x) }
+            if let b = p.best, let t = PlannerTime.date(b.time) {
+                detail = "Best \(PlannerTime.hm(t)) UT · \(Int(b.altDeg.rounded()))°"
+                if let x = Self.airmass(b.altDeg) { detail += String(format: " · airmass %.2f", x) }
             }
             return PlannerVerdict(observable: true, title: title, line: "\(ut) UT · \(loc) local", detail: detail)
         }
@@ -153,6 +147,9 @@ struct VerdictHeader: View {
                     .foregroundStyle(v.observable ? Theme.ink : Theme.run)
                 Text(v.line).font(Theme.brand(14)).monospacedDigit().foregroundStyle(Theme.ink)
                 Text(v.detail).font(.callout).monospacedDigit().foregroundStyle(.secondary)
+            }
+            if let f = store.factsLine {
+                Text(f).font(.callout).monospacedDigit().foregroundStyle(.secondary)
             }
             ViewThatFits(in: .horizontal) {
                 facts(p, local: true)

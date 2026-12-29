@@ -32,7 +32,8 @@ GM = {
     Planet.NEPTUNE: 6.836527e6,
 }
 AXIS_OUT = 1.28  # the axis sticks out to this many polar radii
-LABEL_LATS = (-60, -30, 0, 30, 60)
+LABEL_LATS = (-60, -30, 30, 60)
+LABEL_OFF_CM = 20.0  # latitude labels stand this far beside the CM, where the belt names are
 LABEL_LONS = range(0, 360, 30)
 Line = list[list[float]]
 
@@ -65,9 +66,9 @@ def grid_labels(fg: FrameGeometry, planet: Planet, k: float, cm: float) -> list[
             out.append({"text": text, "x": round(float(px[0]), 2), "y": round(float(py[0]), 2)})
 
     for lat in LABEL_LATS:
-        put(cm, float(lat), f"{lat:+d}°" if lat else "0°")
+        put(cm + LABEL_OFF_CM, float(lat), f"{lat:+d}°")
     for lon in LABEL_LONS:
-        if abs((lon - cm + 180.0) % 360.0 - 180.0) > 8.0:  # not on top of the latitude 0 label
+        if abs((lon - cm + 180.0) % 360.0 - 180.0) > 12.0:  # not on the equatorial zone's name
             put(float(lon), 0.0, f"{lon}°")
     return out
 

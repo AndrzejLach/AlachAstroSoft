@@ -10,6 +10,7 @@ struct NightSamples: Decodable, Sendable {
     let time: [String]; let alt: [Double]; let az: [Double]; let sunAlt: [Double]; let diameter: [Double]
     let cm: [String: [Double]]
 }
+struct NightBest: Decodable, Sendable { let time: String; let altDeg: Double }
 struct NightPlanDTO: Decodable, Sendable {
     let needsSite: Bool
     let planet: String
@@ -31,6 +32,9 @@ struct NightPlanDTO: Decodable, Sendable {
     let observable: [NightInterval]?
     let observableMinutes: Double?
     let samples: NightSamples?
+    let best: NightBest?               // the highest observable point
+    let dispersion45Arcsec: Double?    // red-blue spread at 45°; at another altitude / tan(altitude)
+    let site: PlanSite?
 }
 struct MomentSky: Decodable, Sendable {
     let altDeg: Double; let azDeg: Double; let airmass: Double?; let parallacticDeg: Double; let sunAltDeg: Double
@@ -42,6 +46,8 @@ struct MomentDTO: Decodable, Sendable {
     let geometry: [String: JSONValue]
     let moons: [[String: JSONValue]]
     let sky: MomentSky?
+    let facts: MomentFacts?
+    let skyMap: [SkyBody]?
 }
 struct ObservingDTO: Decodable, Sendable { let settings: [String: Double] }
 
@@ -120,6 +126,7 @@ extension EphemerisStore {
     func loadNight(force: Bool = false, tonight: Bool = false) async {
         let key = "\(planet)|\(tonight ? "tonight" : nightString)|\(plannerSite)"
         guard force || key != loadedNightKey else { return }
+        haltPlay()
         loadedNightKey = key  // a second call while this one runs is not sent again
         plannerBusy = true
         defer { plannerBusy = false }
@@ -164,7 +171,7 @@ extension EphemerisStore {
     static func discPicture(_ zoom: Double) -> Int { min(Int((Double(discBase) * max(zoom, 1)).rounded()), 2000) }
 
     func stepDiscZoom(_ dir: Int) {
-        let z = Self.discZooms
+        let z = discZoomSteps
         let i = z.firstIndex { $0 >= discZoom - 1e-9 } ?? z.count - 1
         let cur = abs(z[i] - discZoom) < 1e-9 ? i : (dir > 0 ? i - 1 : i)
         discZoom = z[min(max(cur + dir, 0), z.count - 1)]
@@ -173,7 +180,7 @@ extension EphemerisStore {
     /// Pinch: to the nearest zoom step of the new size.
     func zoomDisc(by m: CGFloat) {
         let want = discZoom * Double(m)
-        discZoom = Self.discZooms.min { abs(log($0 / want)) < abs(log($1 / want)) } ?? 1
+        discZoom = discZoomSteps.min { abs(log($0 / want)) < abs(log($1 / want)) } ?? 1
     }
 
     /// Tonight's night, the moment at the current time when that lies in it.
@@ -189,7 +196,15 @@ extension EphemerisStore {
         scheduleMoment()
     }
 
+    /// Ends Play where it is (nothing is drawn: the caller moves the moment next).
+    func haltPlay() {
+        playTask?.cancel()
+        playTask = nil
+        if playing { playing = false }
+    }
+
     func scheduleMoment() {
+        haltPlay()
         momentTask?.cancel()
         momentTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
@@ -207,7 +222,7 @@ extension EphemerisStore {
     func loadDisc() async {
         guard plan?.needsSite == false else { disc = nil; discImage = nil; return }
         let m = simMoment
-        let zoom = discZoom
+        let zoom = drawnZoom
         let at = cursor
         let key = "\(m.planet)|\(m.time)|\(m.orientation)|\(zoom)|\(sessionRoot() ?? "")"
         guard key != discKey else { return }
@@ -262,6 +277,7 @@ extension EphemerisStore {
         let q = ["planet": planet, "time": PlannerTime.string(cursor), "site": plannerSite]
         do {
             moment = try await service.getJSON("api/ephem/moment", q)
+            if let z = discZoomSteps.first, discZoom < z { discZoom = z }   // a larger planet: its widest view
         } catch {
             plannerError = error.localizedDescription
         }
@@ -327,14 +343,24 @@ struct NightTimeline: View {
         return a.alt + (b.alt - a.alt) * f
     }
 
-    /// The name beside an event's mark in the lanes: the moon (two letters), GRS, or the moons of a double shadow.
+    /// No second name where it would lie on the event before it in the same lane (one moon's
+    /// eclipse running into its occultation).
+    static func named(_ e: EventDTO, among all: [EventDTO], lane: (EventDTO) -> Double) -> Bool {
+        guard let a = e.startDate else { return false }
+        return !all.contains { o in
+            guard o.id != e.id, lane(o) == lane(e), let s = o.startDate, let t = o.endDate else { return false }
+            return s < a && t > a.addingTimeInterval(-3600)
+        }
+    }
+
+    /// The name beside an event's mark in the lanes: the moon, GRS, or the moons of a double shadow.
     static func laneLabel(_ e: EventDTO) -> some View {
         let t: String
         switch e.kind {
         case "grs": t = "GRS"
-        case "double-shadow": t = e.moons.map { String($0.prefix(2)) }.joined(separator: "+")
-        case "mutual-occultation", "mutual-eclipse": t = e.moons.map { String($0.prefix(2)) }.joined(separator: "→")
-        default: t = String((e.moons.first ?? "").prefix(2))
+        case "double-shadow": t = e.moons.joined(separator: " + ")
+        case "mutual-occultation", "mutual-eclipse": t = e.moons.joined(separator: " → ")
+        default: t = e.moons.first ?? ""
         }
         return Text(t).font(.system(size: 9, weight: .medium)).foregroundStyle(EventTint.color(e)).fixedSize()
     }
@@ -352,7 +378,14 @@ struct NightTimeline: View {
         return out
     }
 
+    /// The GRS faces us for a quarter turn (System II, 870.27°/day) either side of its transit.
+    static let grsFacing = 90 / 870.27 * 86400
+
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { tl in chart(now: tl.date) }   // the "now" line moves
+    }
+
+    private func chart(now: Date) -> some View {
         let pts = store.plannerPoints
         let minAlt = store.plan?.minAltDeg ?? 20
         let observable = (store.plan?.observable ?? []).compactMap { iv -> (Date, Date)? in
@@ -368,7 +401,7 @@ struct NightTimeline: View {
         let cursorAlt = Self.altitude(pts, at: store.cursor)
         let highest = PlannerTime.date(store.plan?.maxAltTime)
         let cmAtCursor = store.sampleIndex(store.cursor).flatMap { $0 < cmSeries.count ? cmSeries[$0] : nil }
-        Chart {
+        return Chart {
             // the sky: day, then the twilights fading into night
             ForEach(pts.indices.dropLast(), id: \.self) { i in
                 RectangleMark(xStart: .value("From", pts[i].t), xEnd: .value("To", pts[i + 1].t),
@@ -419,24 +452,46 @@ struct NightTimeline: View {
             ForEach(events) { e in
                 if let a = e.startDate, let b = e.endDate {
                     let h = 22 / Double(EventTint.lanes(store.planet))
-                    let row = 115 - EventTint.lane(e, planet: store.planet) * h
+                    let lane = { (x: EventDTO) in EventTint.lane(x, planet: store.planet) }
+                    let row = 115 - lane(e) * h
                     if e.kind == "grs" {
+                        RectangleMark(xStart: .value("From", max(a.addingTimeInterval(-Self.grsFacing), range.lowerBound)),
+                                      xEnd: .value("To", min(a.addingTimeInterval(Self.grsFacing), range.upperBound)),
+                                      yStart: .value("Low", row - h * 0.75), yEnd: .value("High", row))
+                            .foregroundStyle(EventTint.color(e).opacity(0.3)).cornerRadius(1.5)
                         PointMark(x: .value("GRS", a), y: .value("Lane", row - h * 0.375))
                             .foregroundStyle(EventTint.color(e)).symbolSize(20)
-                            .annotation(position: .leading, spacing: 3) { Self.laneLabel(e) }
+                            .annotation(position: .leading, spacing: 3) { if Self.named(e, among: events, lane: lane) { Self.laneLabel(e) } }
                     } else if e.kind.hasPrefix("mutual"), let p = e.mid {
                         // minutes long: a diamond at the greatest phase, in the dimmed moon's lane
                         PointMark(x: .value("Mutual", p), y: .value("Lane", row - h * 0.375))
                             .symbol(.diamond).foregroundStyle(EventTint.color(e)).symbolSize(26)
-                            .annotation(position: .leading, spacing: 3) { Self.laneLabel(e) }
+                            .annotation(position: .leading, spacing: 3) { if Self.named(e, among: events, lane: lane) { Self.laneLabel(e) } }
                     } else {
                         RectangleMark(xStart: .value("From", a), xEnd: .value("To", b),
                                       yStart: .value("Low", row - h * 0.75), yEnd: .value("High", row))
                             .foregroundStyle(EventTint.color(e).opacity(e.kind == "shadow" || e.kind == "double-shadow" ? 1 : 0.5))
                             .cornerRadius(1.5)
-                            .annotation(position: .leading, spacing: 3) { Self.laneLabel(e) }
+                            .annotation(position: .leading, spacing: 3) { if Self.named(e, among: events, lane: lane) { Self.laneLabel(e) } }
                     }
                 }
+            }
+            // when the window opens and closes
+            ForEach(Array(observable.enumerated()), id: \.offset) { _, iv in
+                ForEach([iv.0, iv.1], id: \.self) { t in
+                    PointMark(x: .value("Window", t), y: .value("Altitude", 0))
+                        .foregroundStyle(Theme.ink).symbolSize(10)
+                        .annotation(position: t == iv.0 ? .topTrailing : .topLeading, spacing: 2) {
+                            Text(PlannerTime.hm(t)).font(.caption2.monospacedDigit()).foregroundStyle(Theme.ink)
+                        }
+                }
+            }
+            if range.contains(now) {
+                RuleMark(x: .value("Now", now), yStart: .value("Low", 0), yEnd: .value("High", 90))
+                    .foregroundStyle(Theme.ink.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                    .annotation(position: .bottom, alignment: .leading, spacing: -14) {
+                        Text("now").font(.caption2).foregroundStyle(Theme.ink).padding(.leading, 3)
+                    }
             }
             RuleMark(x: .value("Moment", store.cursor), yStart: .value("Low", 0), yEnd: .value("High", 90))
                 .foregroundStyle(Theme.astro.opacity(0.9))
@@ -547,6 +602,9 @@ struct MomentInspector: View {
                     .textCase(nil)
                     .padding(.bottom, 4)
                 }
+                if let f = m.facts {
+                    FactsSection(facts: f, planet: m.planet, parallactic: m.sky?.parallacticDeg)
+                }
                 if store.hasEvents {
                     let next = store.nextEvents(2)
                     Section("Next") {
@@ -577,6 +635,9 @@ struct MomentInspector: View {
                     }
                 } else if !m.moons.isEmpty {
                     Section("Moons") { moonRows(m) }
+                }
+                if let b = m.skyMap, !b.isEmpty {
+                    Section("Whole sky") { WholeSkyMap(bodies: b, time: t, planet: m.planet) }
                 }
                 Section("Disc") {
                     DisclosureGroup(isExpanded: $discOpen) {
@@ -743,10 +804,23 @@ struct PlannerStage: View {
                 MomentDisc()
                     .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
                 Divider()
-                NightTimeline()
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .frame(height: 250)
-                HStack(spacing: 14) {
+                timelineBar
+                Group {
+                    if store.timeline == "moons", let s = store.strip, s.planet == store.planet { MoonsTimeline(data: s) } else { NightTimeline() }
+                }
+                .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 12)
+                .frame(height: 244)
+                if store.timeline == "moons" && store.hasStrip {
+                    HStack(spacing: 14) {
+                        legend(Theme.ink.opacity(0.35), store.planet == "saturn" ? "planet, rings around it" : "planet")
+                        legend(Theme.astro, "moment (drag)")
+                        Text("Dotted: behind the planet or in its shadow").foregroundStyle(.secondary)
+                        Spacer()
+                        Text("Times: UT, local under it").foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+                    .padding(.horizontal, 16).padding(.bottom, 10)
+                } else { HStack(spacing: 14) {
                     legend(LinearGradient(colors: [Theme.ink.opacity(0.5), Theme.ink.opacity(0.1)], startPoint: .top, endPoint: .bottom), "observable")
                     legend(Theme.run, "altitude limit")
                     legend(Theme.astro, "moment (drag)")
@@ -760,6 +834,7 @@ struct PlannerStage: View {
                 }
                 .font(.caption)
                 .padding(.horizontal, 16).padding(.bottom, 10)
+                }
             } else if store.plan?.needsSite == true {
                 // one message and one action, in the middle (the sidebar and inspector stay quiet)
                 ContentUnavailableView {
@@ -790,6 +865,29 @@ struct PlannerStage: View {
         }
     }
 
+    /// Altitude | Moons, and Play the night.
+    private var timelineBar: some View {
+        @Bindable var store = store
+        return HStack(spacing: 10) {
+            if store.hasStrip {
+                Picker("Timeline", selection: $store.timeline) {
+                    Text("Altitude").tag("altitude")
+                    Text("Moons").tag("moons")
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .hint("The planet's altitude over the night, or where its moons are")
+            }
+            Spacer()
+            Button { store.togglePlay() } label: {
+                Label(store.playing ? "Pause" : "Play the night", systemImage: store.playing ? "pause.fill" : "play.fill")
+            }
+            .buttonStyle(.glass).tint(nil)
+            .hint("Run the moment through the observable hours in 15 seconds. Any drag stops it")
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 16).padding(.top, 8)
+    }
+
     private func legend(_ c: some ShapeStyle, _ t: String, width: CGFloat = 12) -> some View {
         HStack(spacing: 4) {
             RoundedRectangle(cornerRadius: 2).fill(c).frame(width: width, height: 8)
@@ -817,14 +915,23 @@ struct DiscControls: View {
             .pickerStyle(.segmented).labelsHidden().fixedSize()
             .hint("Disc orientation. Axis up: the planet's north up, as maps. Sky: north up, east left. Camera: as the open session's measured images")
             HStack(spacing: 6) {
+                Menu {
+                    ForEach(DiscLine.allCases, id: \.self) { l in
+                        Toggle(l.title, isOn: Binding(get: { store.discLines.contains(l.rawValue) }, set: { store.setLine(l, $0) }))
+                    }
+                    Divider()
+                    Button("Save Picture…", systemImage: "square.and.arrow.down") { Task { await store.savePicture() } }
+                } label: { Label("Lines", systemImage: "circle.grid.cross") }
+                .menuStyle(.button).buttonStyle(.glass).tint(nil).fixedSize()
+                .hint("The axis, a grid with degrees, the moons' orbits and the real stars (zoom far out); save the disc as a picture")
                 Toggle(isOn: $store.discNames) { Label("Names", systemImage: "textformat") }
                     .toggleStyle(.button).buttonStyle(.glass).tint(Theme.control)
                     .hint("Names of belts and zones, the Great Red Spot, Mars' and Mercury's landmarks, the poles (⇧⌘N)")
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                 GlassEffectContainer {
                     HStack(spacing: 0) {
-                        ZoomButton(symbol: "minus.magnifyingglass", help: "Zoom out: the moons' orbits (⌘−)",
-                                   enabled: store.discZoom > EphemerisStore.discZooms.first!) { store.stepDiscZoom(-1) }
+                        ZoomButton(symbol: "minus.magnifyingglass", help: "Zoom out: the moons' orbits, then the stars around (⌘−)",
+                                   enabled: store.discZoom > store.discZoomSteps.first!) { store.stepDiscZoom(-1) }
                             .keyboardShortcut("-", modifiers: .command)
                         Button { store.discZoom = 1 } label: {
                             Text(store.discZoom == 1 ? "1×" : String(format: "%g×", store.discZoom))
@@ -980,7 +1087,30 @@ struct MomentDisc: View {
                         Image(nsImage: img).resizable().interpolation(.high)
                             .frame(width: side, height: side).position(x: geo.size.width / 2, y: geo.size.height / 2)
                     }
-                    if store.discNames && !live {
+                    let radius = CGFloat(discCentre(d).2) * k
+                    let mid = CGPoint(x: ox + CGFloat(discCentre(d).0 + 0.5) * k, y: oy + CGFloat(discCentre(d).1 + 0.5) * k)
+                    if store.discLines.contains("stars"), let m = store.moment, m.planet == d.planet, let f = m.facts,
+                       let eq = m.geometry["diam eq\""]?.double, case .object(let o)? = d.measurement, case .number(let rot)? = o["rotation_deg"] {
+                        DiscStars(stars: store.stars, ra: f.raDeg, dec: f.decDeg, rotationDeg: rot, mirrored: o["mirrored"] == .bool(true),
+                                  pxPerRadian: radius / CGFloat(eq / 2 / 206264.806), centre: mid,
+                                  clear: max(radius * (d.planet == "saturn" ? 2.35 : 1.03), 5))
+                    }
+                    if store.discZoom >= EphemerisStore.discZoomDrawn || store.discLines.contains("orbits") {
+                        DiscLinesView(d: d, lines: store.discZoom >= EphemerisStore.discZoomDrawn ? store.discLines : store.discLines.intersection(["orbits"]),
+                                      live: live, names: store.discNames, radius: radius, origin: CGPoint(x: ox, y: oy), k: k)
+                    }
+                    if radius < 5 {   // far out the disc is under a point: a dot with its name
+                        Circle().fill(WholeSkyMap.tint(d.planet)).frame(width: 7, height: 7).position(mid)
+                        Text(d.planet.capitalized).font(.caption.weight(.medium)).foregroundStyle(Theme.skyInk)
+                            .position(x: mid.x, y: mid.y + 14)
+                    }
+                    if store.discZoom < EphemerisStore.discZoomDrawn, let m = store.moment, let eq = m.geometry["diam eq\""]?.double, radius > 0 {
+                        let deg = Double(geo.size.width / radius) * eq / 2 / 3600
+                        Text(deg >= 1 ? String(format: "%.0f° across", deg) : String(format: "%.0f′ across", deg * 60))
+                            .font(.caption.monospacedDigit()).foregroundStyle(Theme.skyInk.opacity(0.8))
+                            .position(x: geo.size.width / 2, y: geo.size.height - 16)
+                    }
+                    if store.discNames && !live && store.discZoom >= EphemerisStore.discZoomDrawn {
                         let r = CGFloat(discCentre(d).2) * k
                         ForEach(d.features ?? [], id: \.self) { f in
                             let x = ox + CGFloat(f.x + 0.5) * k, y = oy + CGFloat(f.y + 0.5) * k
@@ -992,9 +1122,9 @@ struct MomentDisc: View {
                     }
                     // moons from the track: outside the square picture they would be cut off, and
                     // while the globe stands in (time dragged) they and their shadows move with it
-                    MoonMarks(moons: d.moonTrack?.at(store.cursor) ?? [], live: live, disc: discCentre(d),
+                    if radius >= 5 { MoonMarks(moons: d.moonTrack?.at(store.cursor) ?? [], live: live, disc: discCentre(d),
                               picture: CGSize(width: d.width, height: d.height), origin: CGPoint(x: ox, y: oy), k: k,
-                              view: geo.size)
+                              view: geo.size) }
                 }
             } else if let e = store.discError {
                 Text(e).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
@@ -1004,6 +1134,7 @@ struct MomentDisc: View {
         .overlay(alignment: .topLeading) {
             if let w = store.momentWarning, store.disc != nil { MomentBadge(text: w).padding(10) }
         }
+        .task(id: store.discLines.contains("stars")) { if store.discLines.contains("stars") { await store.loadStars() } }
         .clipped()
         .background(WheelZoom { store.zoomDisc(by: $0) })
         .overlay(alignment: .topTrailing) { DiscControls().padding(10) }

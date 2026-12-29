@@ -63,7 +63,7 @@ def test_axis_points_up_and_labels_are_on_the_disc() -> None:
     assert n["text"] == "N" and n["y"] < m.center_y - m.eq_radius_px * 0.9 < s["y"]
     assert abs(n["x"] - m.center_x) < 0.5 and abs(s["x"] - m.center_x) < 0.5
     texts = {x["text"] for x in o["grid_labels"]}
-    assert "0°" in texts and len(texts) >= 5
+    assert "+30°" in texts and len(texts) >= 5
     for x in o["grid_labels"]:
         assert math.hypot(x["x"] - m.center_x, x["y"] - m.center_y) < m.eq_radius_px
     assert overlays(moment_measurement(MomentSpec(Planet.VENUS, T, 600)))["orbits"] == []

@@ -57,6 +57,24 @@ final class EphemerisStore {
         didSet { if let t = discAt { liveGlobe.show(offsetDays: cursor.timeIntervalSince(t) / 86400) } }
     }
     var plannerBusy = false
+    // Coming nights / All planets (EphemerisAhead.swift)
+    var ahead: AheadDTO?
+    var aheadEvents: [String: [EventDTO]] = [:]
+    var aheadBusy = false
+    var aheadError: String?
+    @ObservationIgnored var aheadKey = ""
+    // stars, lines over the disc, Play (EphemerisDiscLines.swift)
+    var stars: [Star] = []
+    @ObservationIgnored var starsAsked = false
+    var discLines = Set((UserDefaults.standard.string(forKey: "ephemeris.discLines") ?? "stars").split(separator: ",").map(String.init)) {
+        didSet { UserDefaults.standard.set(discLines.sorted().joined(separator: ","), forKey: "ephemeris.discLines") }
+    }
+    var playing = false
+    @ObservationIgnored var playTask: Task<Void, Never>?
+    /// Under the disc: the planet's altitude, or the moons across the night.
+    var timeline = UserDefaults.standard.string(forKey: "ephemeris.timeline") ?? "altitude" {
+        didSet { UserDefaults.standard.set(timeline, forKey: "ephemeris.timeline") }
+    }
     var plannerError: String?
     var loadedNightKey = ""
     var momentTask: Task<Void, Never>?
@@ -85,7 +103,11 @@ final class EphemerisStore {
     var discNames = UserDefaults.standard.object(forKey: "ephemeris.discNames") as? Bool ?? true {
         didSet { UserDefaults.standard.set(discNames, forKey: "ephemeris.discNames") }
     }
-    static let discZooms: [Double] = [0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 2.8, 4]
+    /// Below 0.25 the same picture is shown smaller: from the moons' orbits out to the constellation.
+    static let discZooms: [Double] = [0.00006, 0.00012, 0.00025, 0.0005, 0.001, 0.002, 0.004, 0.008, 0.015, 0.03, 0.06, 0.12, 0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 2.8, 4]
+    static let discZoomDrawn = 0.25
+    /// The zoom the picture is drawn at for the zoom asked for.
+    var drawnZoom: Double { max(discZoom, Self.discZoomDrawn) }
     var discImage: NSImage?
     /// The moment the shown picture is of (the live globe turns from it).
     var discAt: Date?
@@ -95,7 +117,7 @@ final class EphemerisStore {
     var liveShown: Bool {
         guard liveGlobe.ready, let d = disc, d.globe != nil, d.planet == planet, d.orientation == orientation,
               let t = discAt else { return false }
-        return abs(discPictureZoom - discZoom) > 1e-9 || abs(cursor.timeIntervalSince(t)) > 0.5
+        return abs(discPictureZoom - drawnZoom) > 1e-9 || abs(cursor.timeIntervalSince(t)) > 0.5
     }
     var discError: String?
     var discBusy = false
@@ -210,6 +232,7 @@ final class EphemerisStore {
 
 struct EphemerisView: View {
     @Environment(EphemerisStore.self) private var store
+    @Environment(AppModel.self) private var app
     @State private var selection = Set<Int>()
 
     /// Readable headers with units for the service's column keys (ux-audit-2 I11); unknown keys as they come.
@@ -231,7 +254,11 @@ struct EphemerisView: View {
     var body: some View {
         @Bindable var store = store
         Group {
-            if store.mode == "planner" { planner } else { table }
+            switch store.mode {
+            case "table": table
+            case "nights", "planets": aheadList
+            default: planner
+            }
         }
         .navigationTitle("Ephemeris")
         .toolbar {
@@ -242,22 +269,31 @@ struct EphemerisView: View {
                         .disabled(store.current.rows.isEmpty)
                         .hint("Export the shown table as CSV")
                 }
+            } else {
+                ToolbarItem(placement: .primaryAction) {
+                    Toggle(isOn: Binding(get: { app.nightVision }, set: { app.nightVision = $0 })) {
+                        Label("Night vision", systemImage: "moon.stars")
+                    }
+                    .hint("Red-on-black display that keeps your dark adaptation")
+                }
             }
         }
         .task { await store.loadDefaults() }
-        .task(id: store.mode) { if store.mode == "planner" { await store.loadNight(tonight: store.loadedNightKey.isEmpty) } }
+        .task(id: store.mode) { if store.mode != "table" { await store.loadNight(tonight: store.loadedNightKey.isEmpty) } }
     }
 
-    /// Planner | Table at the top of the left panel (owner, 2026-12-13: view switches live there).
+    /// Planner | Nights | Planets | Table at the top of the left panel (owner, 2026-12-13: view switches live there).
     private var modeSwitch: some View {
         @Bindable var store = store
         return Picker("View", selection: $store.mode) {
             Text("Planner").tag("planner")
+            Text("Nights").tag("nights")
+            Text("Planets").tag("planets")
             Text("Table").tag("table")
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .hint("Planner: one night at your site. Table: geometry and moons over any time range.")
+        .hint("Planner: one night at your site. Nights: this planet's coming nights. Planets: every planet on this night. Table: geometry and moons over any time range.")
     }
 
     private var planner: some View {
@@ -269,6 +305,16 @@ struct EphemerisView: View {
                 .inspector(isPresented: .constant(true)) { MomentInspector().inspectorColumn() }
         }
         .navigationSubtitle(store.plan?.night.map { "\(store.planet.capitalized) · night of \($0)" } ?? store.planet.capitalized)
+    }
+
+    /// Coming nights and All planets: the planner's sidebar beside a list.
+    private var aheadList: some View {
+        NavigationSplitView {
+            PlannerSidebar().sidebarTop { modeSwitch }.sidebarColumn()
+        } detail: {
+            AheadStage().viewBar(.ephemeris)
+        }
+        .navigationSubtitle(store.mode == "nights" ? "\(store.planet.capitalized) · coming nights" : "All planets · night of \(store.nightString)")
     }
 
     private var table: some View {

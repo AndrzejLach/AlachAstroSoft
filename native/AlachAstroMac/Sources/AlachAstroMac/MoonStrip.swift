@@ -46,6 +46,79 @@ extension EphemerisStore {
     }
 }
 
+/// The moons across the night on the timeline's axis: time to the right, east (as on the disc, left)
+/// at the top. Under the disc instead of the altitude (Altitude | Moons).
+struct MoonsTimeline: View {
+    @Environment(EphemerisStore.self) private var store
+    let data: StripDTO
+
+    var body: some View {
+        let times = data.times.compactMap(PlannerTime.date)
+        GeometryReader { geo in
+            Canvas { ctx, size in draw(ctx, size, times) }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                    guard let r = store.nightRange else { return }
+                    let f = min(max(g.location.x / geo.size.width, 0), 1)
+                    store.cursor = r.lowerBound.addingTimeInterval(r.upperBound.timeIntervalSince(r.lowerBound) * f)
+                    store.scheduleMoment()
+                })
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Moons across the night, east at the top")
+        .accessibilityAdjustableAction { dir in store.moveCursor(minutes: dir == .increment ? 15 : -15) }
+    }
+
+    private func draw(_ ctx: GraphicsContext, _ size: CGSize, _ times: [Date]) {
+        guard let r = store.nightRange, times.count > 1 else { return }
+        let sky = store.orientation == "sky"
+        func off(_ m: StripMoonDTO) -> [Double] { sky ? m.east : m.x }
+        let half = max(6, (data.moons.filter { !["Hyperion", "Iapetus"].contains($0.name) }.flatMap(off).map(abs).max() ?? 10) * 1.06)
+        let w = size.width, h = size.height - 28, mid = h / 2
+        func px(_ t: Date) -> CGFloat { CGFloat(t.timeIntervalSince(r.lowerBound) / r.upperBound.timeIntervalSince(r.lowerBound)) * w }
+        func py(_ x: Double) -> CGFloat { mid - CGFloat(max(-half, min(half, x)) / half) * mid }   // east (+x) up
+        let pts = store.plannerPoints
+        for i in pts.indices.dropLast() {
+            let c = NightTimeline.sky.opacity(NightTimeline.skyOpacity((pts[i].sunAlt + pts[i + 1].sunAlt) / 2))
+            ctx.fill(Path(CGRect(x: px(pts[i].t), y: 0, width: px(pts[i + 1].t) - px(pts[i].t), height: h)), with: .color(c))
+        }
+        if let ring = data.ringOuterRadii {
+            ctx.fill(Path(CGRect(x: 0, y: py(ring), width: w, height: py(-ring) - py(ring))), with: .color(Theme.ink.opacity(0.07)))
+        }
+        ctx.fill(Path(CGRect(x: 0, y: py(1), width: w, height: py(-1) - py(1))), with: .color(Theme.ink.opacity(0.2)))
+        for t in NightTimeline.ticks(r) {
+            ctx.stroke(Path { $0.move(to: .init(x: px(t), y: 0)); $0.addLine(to: .init(x: px(t), y: h + 4)) }, with: .color(Theme.line.opacity(0.6)), lineWidth: 0.5)
+            ctx.draw(Text(PlannerTime.utHM.string(from: t)).font(.caption2.monospacedDigit()).foregroundStyle(Theme.ink), at: .init(x: px(t), y: h + 10))
+            ctx.draw(Text(PlannerTime.localHM.string(from: t)).font(.caption2.monospacedDigit()).foregroundStyle(Theme.muted), at: .init(x: px(t), y: h + 22))
+        }
+        var named: [CGPoint] = []
+        for m in data.moons {
+            let xs = off(m), col = EventTint.moon(m.name)
+            var seen = Path(), hidden = Path(), last: Bool?
+            for i in times.indices where i < xs.count {
+                let p = CGPoint(x: px(times[i]), y: py(xs[i])), hid = i < m.hidden.count && m.hidden[i] > 0.5
+                if last == nil { if hid { hidden.move(to: p) } else { seen.move(to: p) } }
+                else if last == hid { if hid { hidden.addLine(to: p) } else { seen.addLine(to: p) } }
+                else if hid { seen.addLine(to: p); hidden.move(to: p) } else { hidden.addLine(to: p); seen.move(to: p) }
+                last = hid
+            }
+            ctx.stroke(seen, with: .color(col), lineWidth: 1.6)
+            ctx.stroke(hidden, with: .color(col.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [1.5, 3]))
+            // its name where the night starts, unless it hides behind the planet there
+            if let x0 = xs.first, abs(x0) > 1.6 {
+                var at = CGPoint(x: 6, y: min(max(py(x0) - 7, 6), h - 6))
+                while named.contains(where: { abs($0.y - at.y) < 11 && $0.x == at.x }) { at.x += 52 }   // beside a neighbour's name
+                named.append(at)
+                ctx.draw(Text(m.name).font(.system(size: 9, weight: .medium)).foregroundStyle(col), at: at, anchor: .leading)
+            }
+        }
+        ctx.draw(Text("E").font(.caption2.weight(.semibold)).foregroundStyle(Theme.muted), at: .init(x: w - 6, y: 8))
+        ctx.draw(Text("W").font(.caption2.weight(.semibold)).foregroundStyle(Theme.muted), at: .init(x: w - 6, y: h - 8))
+        let c = px(store.cursor)
+        ctx.stroke(Path { $0.move(to: .init(x: c, y: 0)); $0.addLine(to: .init(x: c, y: h)) }, with: .color(Theme.astro), lineWidth: 1.5)
+    }
+}
+
 struct MoonStrip: View {
     @Environment(EphemerisStore.self) private var store
     let data: StripDTO
