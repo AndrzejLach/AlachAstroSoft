@@ -125,7 +125,8 @@ def simulate_moment(
     """Render the planet at a moment (no image: no level, blur or limb-darkening matching)."""
     from dataclasses import replace
 
-    from derot.core.maps.globe import load_map, rings_for
+    from derot.core.maps.globe import rings_for
+    from derot.core.simulate.mapcolour import natural_map
     from derot.core.simulate.run import simulate
 
     opts = opts or SimOptions()
@@ -139,7 +140,7 @@ def simulate_moment(
     )
     meas = moment_measurement(spec)
     choice = moment_texture(meas, opts, near)
-    tex = load_map(choice.path) if choice.path is not None else None
+    tex = natural_map(choice.path) if choice.path is not None else None
     rt = None
     if tex is not None and choice.path is not None and opts.rings in ("auto", "map"):
         try:

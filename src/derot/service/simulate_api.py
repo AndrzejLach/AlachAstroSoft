@@ -33,7 +33,7 @@ from derot.service.api import ApiError
 
 # 2: lon0 outline, colour, scale; 3: reference maps follow the catalogue; 4: features;
 # 5: Jupiter maps from another date drift with the GRS; 6: zoomed renders supersampled
-CACHE_VERSION = 6
+CACHE_VERSION = 7
 CACHE_LIMIT_BYTES = 500 * 1024 * 1024
 # body keys that are not SimOptions
 _NOT_OPTIONS = {
@@ -317,7 +317,10 @@ def _live(meas: Any, tif: Path | None, opts: Any, folder: Path, tex: list[Any]) 
     (None without a map) and the moons' track (None for a planet without moons)."""
     from derot.core.simulate.live import live_globe, moon_track
 
-    key = "h" + hashlib.sha256(json.dumps(tex, default=str).encode()).hexdigest()[:23]
+    key = (
+        "h"
+        + hashlib.sha256(json.dumps([CACHE_VERSION, tex], default=str).encode()).hexdigest()[:23]
+    )
     try:
         globe = live_globe(meas, tif, opts, folder, key)
     except (ValueError, OSError, KeyError):

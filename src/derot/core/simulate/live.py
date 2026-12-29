@@ -62,8 +62,9 @@ def _textures(
     tif: Path, folder: Path, key: str, planet: Planet, de: float, b_sun: float | None
 ) -> dict[str, Any]:
     """The map texture (and Saturn's ring texture) in the cache, made once per map version."""
-    from derot.core.maps.globe import levels, load_map, rings_for, texture
+    from derot.core.maps.globe import levels, rings_for, texture
     from derot.core.maps.ringmap import ring_texture_png
+    from derot.core.simulate.mapcolour import natural_map, ring_level
 
     meta = folder / f"{key}_globe.json"
     if meta.exists():
@@ -77,8 +78,8 @@ def _textures(
             pass
     folder.mkdir(parents=True, exist_ok=True)
     # the map's own colour, like the picture (the Maps globe shows the display-balanced one)
-    m = load_map(tif, False)
-    tex = texture(tif, out=folder / f"{key}_texture.png", balance=False)
+    m = natural_map(tif)
+    tex = texture(tif, out=folder / f"{key}_texture.png", balance=False, m=m)
     rings = None
     if planet is Planet.SATURN:
         try:
@@ -90,7 +91,7 @@ def _textures(
             from derot.core.simulate.renderer import _map_level
             from derot.core.simulate.rings import nominal_rings
 
-            rt, kind = nominal_rings(de, _map_level(m), b_sun or de), "nominal"
+            rt, kind = nominal_rings(de, ring_level(m, _map_level(m)), b_sun or de), "nominal"
         lo, hi = levels(m)
         png = ring_texture_png(rt, folder / f"{key}_rings.png", lo, hi)
         rings = {

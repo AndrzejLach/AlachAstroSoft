@@ -25,6 +25,7 @@ from derot.core.simulate.look import (
     match_score,
     matched_blur,
 )
+from derot.core.simulate.mapcolour import natural_look
 from derot.core.simulate.options import SimOptions, SimResult, TextureChoice
 from derot.core.simulate.outline import outlines
 from derot.core.simulate.renderer import _system, render
@@ -66,6 +67,8 @@ def simulate(
     colour = resolve_colour(opts, texture, texture_choice)
     if colour == "image" and texture is not None:
         texture = grey_map(texture)
+    elif texture is not None:  # a reference map in the planet's natural colour
+        texture = natural_look(texture)
     sc = max(1, int(opts.scale))
     sim, layers, geo = render(meas, opts, texture, rings, ld_k, w, h, sc)
     sim_hi, layers_hi = sim, layers

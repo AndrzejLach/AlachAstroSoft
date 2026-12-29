@@ -217,7 +217,7 @@ def test_ring_edges_where_the_ephemeris_puts_them() -> None:
     outer = rg.edges[-1].semi_major_radii * m.eq_radius_px
     # along the ring's major axis (PA = P + 90): where the A ring's opacity falls to half
     p = math.radians(rg.major_axis_pa_deg)
-    rs = np.arange(outer - 6, outer + 6, 0.05)
+    rs = np.arange(outer - 4.5, outer + 6, 0.05)  # outside the Encke gap
     x, y = m.sky_to_image(rs * math.sin(p), rs * math.cos(p), 1.0)
     from scipy import ndimage
 
@@ -662,7 +662,8 @@ def test_finer_render_is_antialiased() -> None:
     d = lay["disc"]  # coverage: 0 or 1 everywhere with one ray per pixel
     assert np.count_nonzero((d > 0.05) & (d < 0.95)) > 100
     small = two.reshape(120, 2, 120, 2, -1).mean(axis=(1, 3))
-    assert np.abs(small - one).mean() < 0.002 * float(one.max())
+    # the Encke gap is far below a pixel here: sampled a little differently at each scale
+    assert np.abs(small - one).mean() < 0.0025 * float(one.max())
 
 
 def test_image_colour_takes_the_brightness_from_the_map() -> None:
