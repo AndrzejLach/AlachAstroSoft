@@ -302,6 +302,8 @@ struct EphemerisView: View {
         } detail: {
             PlannerStage()
                 .viewBar(.ephemeris)
+                // may be narrower than its rows ask for, so the side panels keep more of a 1320 pt window
+                .frame(minWidth: 480, maxWidth: .infinity)
                 .inspector(isPresented: .constant(true)) { MomentInspector().inspectorColumn() }
         }
         .navigationSubtitle(store.plan?.night.map { "\(store.planet.capitalized) · night of \($0)" } ?? store.planet.capitalized)

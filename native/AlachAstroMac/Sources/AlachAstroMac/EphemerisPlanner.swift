@@ -626,15 +626,8 @@ struct MomentInspector: View {
                         row(k == "CM" ? "IAU" : String(k.dropFirst(3)), (m.geometry[k]?.double).map { String(format: "%.1f°", $0) } ?? "—")
                     }
                 }
-                if let st = store.strip, st.planet == store.planet, !st.moons.isEmpty {
-                    Section("Moons tonight") {
-                        MoonStrip(data: st, height: 260)
-                        if !m.moons.isEmpty {
-                            DisclosureGroup("At this moment", isExpanded: $moonsOpen) { moonRows(m) }
-                        }
-                    }
-                } else if !m.moons.isEmpty {
-                    Section("Moons") { moonRows(m) }
+                if !m.moons.isEmpty {   // their paths over the night: Altitude | Moons under the disc
+                    Section { DisclosureGroup("Moons at this moment", isExpanded: $moonsOpen) { moonRows(m) } }
                 }
                 if let b = m.skyMap, !b.isEmpty {
                     Section("Whole sky") { WholeSkyMap(bodies: b, time: t, planet: m.planet) }

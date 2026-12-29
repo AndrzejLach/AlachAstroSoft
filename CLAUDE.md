@@ -377,7 +377,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
     hidden contacts), `derot events`, `/api/ephem/events`, Planner event list + timeline bars + notifications;
     all 28 IMCCE contacts of 4 days found and nothing else, eclipses within 8 s, 90 days in ~1.6 s
   - [x] E4 (2026-12-12): Saturn events (Mimas–Iapetus) + moons behind the rings / shadows on the rings,
-    moon strip (`moon_offsets`, `/api/ephem/strip`, Planner "Moons tonight"); 250/250 IMCCE Saturn contacts
+    moon strip (`moon_offsets`, `/api/ephem/strip`, Planner timeline "Moons"); 250/250 IMCCE Saturn contacts
     within 39 s, nothing extra; a year of Saturn in ~9 s
   - [x] E5 (2026-12-12): Jupiter mutual events (`core/ephem/mutual.py`: moon occults / eclipses moon, PHEMU
     convention, type + peak), kinds `mutual-occultation`, `mutual-eclipse`; 59/59 IMCCE events, peaks within 15 s

@@ -344,3 +344,6 @@ Checks (`tests/test_ephem_facts.py`, `test_ephem_ahead.py`, `test_overlays.py`):
 
 The app's self-test covers each new view: a row opens its night with the same numbers, Play moves the moment and
 stops when it is moved by hand, zooming out to the stars asks for no new picture.
+
+"Moons tonight" in the side panel was removed the same day (owner: the moons were shown twice): the Moons timeline
+under the disc replaces it and names every moon on its line. The panel keeps the positions at the moment, folded.
