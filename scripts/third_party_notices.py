@@ -25,6 +25,7 @@ def native() -> str:
         "Native components (their licence texts are in this folder):",
         *notice_lines(),
         "- Geist and Geist Mono fonts (Vercel), SIL Open Font License 1.1 - fonts/OFL.txt",
+        "- Star catalogue: d3-celestial by Olaf Frohn (Yale Bright Star Catalogue), BSD-3-Clause",
         "- JPL ephemerides (DE440s, jup365, sat441, ura111, nep097): public domain (NASA/JPL)",
     ]
     return "\n".join(lines) + "\n"
@@ -85,6 +86,8 @@ def main(out: Path) -> None:
         if py_lic.exists()
         else "https://docs.python.org/3/license.html"
     )
+    stars = Path(__file__).parent.parent / "packaging/licenses/d3-celestial-BSD-3-Clause.txt"
+    parts += ["", "-" * 78, "d3-celestial star data (BSD-3-Clause)", "-" * 78, stars.read_text()]
     for key in sorted(dists):
         d = dists[key]
         parts += ["", "-" * 78, f"{d.metadata['Name']} {d.version} ({licence_of(d)})", "-" * 78]

@@ -304,6 +304,89 @@ import AppKit
         let io = e.strip?.moons.first { $0.name == "Io" }
         check(e.strip?.moons.count == 4 && e.strip?.night == e.nightString && (io?.hidden.contains(1) ?? false),
               "planner: moon strip — 4 moons over the night, Io hidden for a while (\(e.strip?.moons.count ?? -1))")
+        await fromWeb(e)
+    }
+
+    /// What came over from the AlachPlanets page (docs/design/ephemeris-from-web.md): facts, lines over
+    /// the disc, stars, Play, Save picture, Coming nights and All planets.
+    static func fromWeb(_ e: EphemerisStore) async {
+        let zoom = e.discZoom, lines = e.discLines, kind = e.timeline, orient = e.orientation
+        defer { e.discZoom = zoom; e.discLines = lines; e.timeline = kind; e.orientation = orient; e.discZoomTask?.cancel(); e.momentTask?.cancel() }
+        e.planet = "saturn"
+        e.night = utc("2026-12-28T00:00:00")
+        await e.loadNight(force: true)
+        e.cursor = utc("2026-12-28T17:30:00")   // high in the south: a dispersion to give
+        e.momentTask?.cancel()
+        await e.loadMoment()
+        let f = e.moment?.facts
+        check(f?.constellation == "Cetus" && abs((f?.magnitude ?? 9) - 0.8) < 0.3 && f?.dispersionArcsec != nil && e.moment?.skyMap?.count == 9,
+              "ephemeris: facts at the moment (\(e.factsLine ?? "none"); red–blue \(f?.dispersionArcsec ?? -1)″, \(e.moment?.skyMap?.count ?? 0) bodies)")
+        check(e.factsLine?.contains("red–blue") == true && e.plan?.best != nil, "ephemeris: facts under the verdict")
+        // the view must not ask for more than the default window: it would be centred with both side panels cut off
+        e.mode = "planner"
+        try? await Task.sleep(for: .milliseconds(300))
+        let need = NSApp.windows.first { $0.isVisible && $0.toolbar != nil }?.contentView?.fittingSize ?? .zero
+        check(need.width > 0 && need.width <= 1320 && need.height <= 820, "ephemeris: planner fits a 1320 x 820 window (needs \(Int(need.width)) x \(Int(need.height)))")
+        // lines over the disc
+        e.orientation = "axis"; e.discZoom = 1
+        e.momentTask?.cancel(); e.discZoomTask?.cancel()
+        await e.loadDisc()
+        let o = e.disc?.overlays
+        check(o?.axis.ends.count == 2 && (o?.orbits.count ?? 0) == 8 && (o?.gridLabels.count ?? 0) > 4,
+              "ephemeris: axis, grid labels and orbits (\(o?.orbits.count ?? 0) orbits, \(o?.gridLabels.count ?? 0) labels)")
+        await e.loadStars()
+        check(e.stars.count > 4500 && e.stars.contains { $0.name == "Sirius" && $0.mag < -1 }, "ephemeris: \(e.stars.count) stars")
+        // Sirius culminates in the south at 90 - 50 - 16.7 deg from 50 N
+        let s = WholeSkyMap.altaz(ra: 101.29 * .pi / 180, dec: -16.72 * .pi / 180, lst: 101.29 * .pi / 180, lat: 50 * .pi / 180)
+        check(abs(s.0 * 180 / .pi - 23.28) < 0.01 && abs(abs(s.1) * 180 / .pi - 180) < 0.01, "ephemeris: stars on the sky map")
+        // far out the same picture serves: nothing is drawn again
+        let key = e.discKey
+        e.discZoom = 0.25; e.discZoomTask?.cancel(); await e.loadDisc()
+        let small = e.discKey
+        e.discZoom = 0.002; e.discZoomTask?.cancel(); await e.loadDisc()
+        check(key != small && e.discKey == small && !e.liveShown, "ephemeris: zoomed out to the stars without a new picture")
+        e.discZoom = 1; e.discZoomTask?.cancel(); await e.loadDisc()
+        // Play
+        let range = e.playRange
+        e.cursor = range?.0 ?? e.cursor
+        let a = e.cursor
+        e.togglePlay()
+        try? await Task.sleep(for: .milliseconds(600))
+        check(e.playing && e.cursor > a, "ephemeris: Play moves the moment (\(Int(e.cursor.timeIntervalSince(a) / 60)) min in 0.6 s)")
+        e.moveCursor(minutes: 5)
+        let b = e.cursor
+        try? await Task.sleep(for: .milliseconds(200))
+        check(!e.playing && e.cursor == b, "ephemeris: moving the moment stops Play")
+        // Save picture
+        let png = try? await e.pictureData(size: 400)
+        let rep = png.flatMap { NSBitmapImageRep(data: $0) }
+        check(rep?.pixelsWide == 400 && rep?.pixelsHigh == 428 && e.pictureCaption.hasPrefix("Saturn · 2026-12-2"),
+              "ephemeris: picture to save (\(rep?.pixelsWide ?? 0) x \(rep?.pixelsHigh ?? 0), \(e.pictureCaption))")
+        // Coming nights: 45 rows, a click opens the night with the same numbers
+        e.night = utc("2026-03-01T00:00:00")
+        e.planet = "jupiter"
+        await e.loadNight(force: true)
+        e.mode = "nights"
+        await e.loadAhead(force: true)
+        let rows = e.ahead?.rows ?? []
+        check(rows.count == 45 && rows.first?.night == "2026-03-01" && (1...3).contains(rows.filter(\.star).count) && !e.aheadEvents.isEmpty,
+              "ephemeris: 45 coming nights, \(rows.filter(\.star).count) starred, events on \(e.aheadEvents.count) (\(e.aheadError ?? "ok"))")
+        let had = e.aheadKey
+        await e.loadAhead()
+        check(e.aheadKey == had, "ephemeris: the list is not made again")
+        if rows.count == 45 {
+            await e.open(rows[10])
+            check(e.mode == "planner" && e.nightString == rows[10].night && e.plan?.best?.time == rows[10].bestTime
+                  && e.plan?.observableMinutes == rows[10].observableMinutes, "ephemeris: a row opens its night (\(e.nightString))")
+        }
+        e.mode = "planets"
+        await e.loadAhead(force: true)
+        check(e.ahead?.rows.map(\.planet) == e.planets, "ephemeris: every planet on one night (\(e.ahead?.rows.count ?? 0))")
+        if let mars = e.ahead?.rows.first(where: { $0.planet == "mars" }) {
+            await e.open(mars)
+            check(e.planet == "mars" && e.plan?.planet == "mars" && e.moment?.facts?.mars != nil && e.nightString == mars.night,
+                  "ephemeris: a planet opens on the same night (Ls \(e.moment?.facts?.mars?.lsDeg ?? -1)°)")
+        }
     }
 }
 
@@ -1386,8 +1469,10 @@ extension TabTests {
         case .ephemeris:
             let e = app.ephemeris
             await e.loadDefaults()
-            if let m = env["DEROT_SNAPSHOT_EPHEM"] { e.mode = m }  // planner | table
-            if e.mode == "planner" {
+            if let m = env["DEROT_SNAPSHOT_EPHEM"] { e.mode = m }  // planner | nights | planets | table
+            if let l = env["DEROT_SNAPSHOT_DISC_LINES"] { e.discLines = Set(l.split(separator: ",").map(String.init)) }
+            if let t = env["DEROT_SNAPSHOT_TIMELINE"] { e.timeline = t }  // altitude | moons
+            if e.mode != "table" {
                 e.planet = env["DEROT_SNAPSHOT_PLANET"] ?? "jupiter"
                 if let s = env["DEROT_SNAPSHOT_SITE"] { e.plannerSite = s }
                 if let n = env["DEROT_SNAPSHOT_NIGHT"] { e.night = TabTests.utc(n + "T00:00:00") }

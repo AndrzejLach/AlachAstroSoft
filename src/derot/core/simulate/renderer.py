@@ -27,6 +27,7 @@ from derot.core.maps.render3d import (
 from derot.core.maps.render3d import shade as surface_shade
 from derot.core.maps.ringmap import RingTexture
 from derot.core.measure.model import Measurement
+from derot.core.simulate.mapcolour import ring_level
 from derot.core.simulate.moons import _Moon, _moons, _shadow_reaches, moon_shadow_factor
 from derot.core.simulate.options import F32, RING_MODES, SHADINGS, Arr, SimOptions
 from derot.core.simulate.rings import nominal_rings
@@ -161,7 +162,10 @@ def render(
             from derot.core.ephem.rings import saturn_rings
 
             b_sun = saturn_rings(g).b_sun_deg
-            rt, ring_kind = nominal_rings(g.de_centric_deg, level, b_sun), "nominal"
+            rt, ring_kind = (
+                nominal_rings(g.de_centric_deg, ring_level(texture, level), b_sun),
+                "nominal",
+            )
 
     moons = _moons(meas, fg) if opts.moons or opts.moon_shadows else []
     shadow_moons = (

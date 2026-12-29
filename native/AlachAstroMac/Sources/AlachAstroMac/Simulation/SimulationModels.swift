@@ -155,9 +155,10 @@ struct SimMomentReply: Decodable {
     let features: [DiscFeature]?   // named features on the visible face (picture px)
     let globe: LiveGlobe?          // the app's live stand-in while zooming / moving the moment
     let moonTrack: MoonTrack?      // moons and shadows every 15 min, 12 h either side (picture px)
+    let overlays: DiscOverlays?    // axis, grid labels, orbits (picture px)
     enum CodingKeys: String, CodingKey {
         case planet, time, orientation, width, height, outlines, facts, warnings, measurement, maps, auto, refmaps, cached
-        case features, globe, moonTrack = "moon_track"
+        case features, globe, overlays, moonTrack = "moon_track"
         case cacheKey = "cache_key", simPng = "sim_png", ringMap = "ring_map"
     }
 

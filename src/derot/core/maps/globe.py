@@ -447,10 +447,17 @@ def ring_texture(tif: Path, balance: bool = True, processed: bool = True) -> Pat
     return ring_texture_png(rt, out, lo, hi)
 
 
-def texture(tif: Path, out: Path | None = None, width: int = 2048, balance: bool = True) -> Path:
+def texture(
+    tif: Path,
+    out: Path | None = None,
+    width: int = 2048,
+    balance: bool = True,
+    m: PlanetMap | None = None,
+) -> Path:
     """The map as an 8-bit texture for the app's 3D view (no grid, unseen grey), with the same
-    levels as the rendered globe (black = no light), so both look alike."""
-    m = load_map(tif, balance)
+    levels as the rendered globe (black = no light), so both look alike. ``m``: the map, if it is
+    loaded already."""
+    m = load_map(tif, balance) if m is None else m
     lo, hi = levels(m)
     seen = m.seen.astype(np.float32)
     img = to_bgr8(m.image, seen, seen, 1.0 - seen, lo, hi)

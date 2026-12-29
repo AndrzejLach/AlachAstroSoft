@@ -69,9 +69,10 @@ struct GrsDTO: Decodable, Sendable, Hashable {
     let grsEpoch: String
     let grsDriftDegPerMonth: Double
     let grsSource: String
+    let grsChecked: String?
     let isDefault: Bool
     enum CodingKeys: String, CodingKey {
-        case grsLonIi, grsEpoch, grsDriftDegPerMonth, grsSource
+        case grsLonIi, grsEpoch, grsDriftDegPerMonth, grsSource, grsChecked
         case isDefault = "default"
     }
 }
@@ -265,6 +266,11 @@ struct EventsSection: View {
                 Text(String(format: "GRS at L2 %.0f° on %@, %+.2f°/month", g.grsLonIi, g.grsEpoch, g.grsDriftDegPerMonth))
                     .font(.caption).foregroundStyle(.secondary)
                     .hint(g.grsSource + (g.isDefault ? " (default; set your own in config.toml [jupiter])" : ""))
+                if let c = g.grsChecked, let d = PlannerTime.day.date(from: c) {
+                    let old = Date().timeIntervalSince(d) > 90 * 86400
+                    Text("Last checked \(c)" + (old ? ": the GRS may have drifted, check it again" : ""))
+                        .font(.caption).foregroundStyle(old ? Theme.run : Theme.muted)
+                }
             }
         } header: {
             Text("Events")
@@ -325,6 +331,15 @@ struct EventRow: View {
                     let b = e.end.planetAltDeg ?? a
                     Text(e.kind == "grs" ? String(format: "altitude %.0f°", a) : String(format: "altitude %.0f° → %.0f°", a, b))
                         .font(.caption2).foregroundStyle(.secondary)
+                }
+                if selected, e.kind != "grs", e.minutes >= 5, let a = e.startDate, let m = e.mid, let b = e.endDate {
+                    HStack(spacing: 4) {
+                        ForEach([("Start", a), ("Middle", m), ("End", b)], id: \.0) { name, t in
+                            Button(name) { store.cursor = t; store.scheduleMoment() }
+                                .hint("\(PlannerTime.hm(t)) UT · \(PlannerTime.hm(t, local: true))")
+                        }
+                    }
+                    .buttonStyle(.glass).tint(nil).controlSize(.mini).padding(.top, 2)
                 }
             }
             Spacer(minLength: 0)

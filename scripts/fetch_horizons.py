@@ -2,7 +2,7 @@
 
 Only body ids, epochs and public observer locations (geocentre, MPC observatory 568 Mauna Kea,
 and the made-up sea-level sites in SKY_SITES) are sent.
-Usage: uv run python scripts/fetch_horizons.py [--sky]
+Usage: uv run python scripts/fetch_horizons.py [--sky | --facts]
 (``--sky`` fetches only the night-planner fixtures: alt/az, twilight, rise/transit/set).
 """
 
@@ -192,6 +192,17 @@ def main_sky() -> None:
         save(f"sky_{key}_rts", rts)
 
 
+def main_facts() -> None:
+    """Facts for imagers (core/ephem/facts.py): magnitude, elongation, constellation, Mars' Ls."""
+    out: list[dict[str, str]] = []
+    for i, (planet, pid) in enumerate(PLANETS.items()):
+        for r in query(pid, "500@399", "9,23,29,44", epochs(seed=700 + i, n=15)[:-1]):
+            out.append({"planet": planet, **r})
+        time.sleep(1)
+    save("facts", out)
+    save("moon", query("301", "500@399", "2,10", epochs(seed=800, n=15)[:-1]))
+
+
 def main() -> None:
     for i, (planet, pid) in enumerate(PLANETS.items()):
         jds = epochs(seed=100 + i)
@@ -207,4 +218,9 @@ def main() -> None:
 if __name__ == "__main__":
     import sys
 
-    main_sky() if "--sky" in sys.argv else main()
+    if "--sky" in sys.argv:
+        main_sky()
+    elif "--facts" in sys.argv:
+        main_facts()
+    else:
+        main()

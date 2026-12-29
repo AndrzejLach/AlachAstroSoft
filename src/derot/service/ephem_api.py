@@ -295,6 +295,54 @@ def strip(q: dict[str, str]) -> dict[str, Any]:
     return {**out, "night": d.isoformat()}
 
 
+@lru_cache(maxsize=32)
+def _ahead_cached(
+    planet: str | None, first: date, nights: int, site: tuple[float, float, float], limits: str
+) -> list[dict[str, Any]]:
+    from derot.core.ephem.ahead import all_planets, coming_nights
+    from derot.core.ephem.bodies import Planet
+    from derot.core.ephem.geometry import Site
+
+    _ = limits  # part of the key: Settings changes make new rows
+    if planet is None:
+        return all_planets(first, Site(*site))
+    return coming_nights(Planet.parse(planet), first, nights, Site(*site))
+
+
+def ahead(q: dict[str, str], planets: bool = False) -> dict[str, Any]:
+    """Coming nights of one planet (``planet``, ``from``, ``nights``), or every planet on the
+    night of ``date`` (``planets``)."""
+    from astropy.time import Time
+
+    from derot.core.config import observing_settings
+    from derot.core.ephem.bodies import Planet
+    from derot.core.ephem.night import night_of
+
+    try:
+        pl = None if planets else Planet.parse(q.get("planet", "saturn")).value
+        nights = 1 if planets else int(q.get("nights", "45"))
+    except ValueError as e:
+        raise ApiError(400, str(e)) from e
+    site = _site(q.get("site"))
+    if site is None:
+        return {"needs_site": True, "planet": pl, "from": None, "tonight": None, "rows": []}
+    text = q.get("date" if planets else "from", "").strip()
+    try:
+        tonight = night_of(Time.now(), site)
+        d = date.fromisoformat(text) if text else tonight
+        key = repr(sorted(observing_settings().items()))
+        rows = _ahead_cached(pl, d, nights, (site.lat_deg, site.lon_deg, site.elevation_m), key)
+    except ValueError as e:  # a bad date, too many nights, or outside the kernels' 1990-2040
+        raise ApiError(400, str(e)) from e
+    return {
+        "needs_site": False,
+        "planet": pl,
+        "from": d.isoformat(),
+        "tonight": tonight.isoformat(),
+        "rows": rows,
+    }
+
+
 def moment(q: dict[str, str]) -> dict[str, Any]:
     from derot.core.ephem.bodies import Planet
     from derot.core.ephem.night import moment as facts
@@ -349,6 +397,14 @@ def routes(method: str, path: str, q: dict[str, str], body: dict[str, Any]) -> A
         return season(q)
     if method == "GET" and path == "/api/ephem/strip":
         return strip(q)
+    if method == "GET" and path == "/api/ephem/ahead":
+        return ahead(q)
+    if method == "GET" and path == "/api/ephem/stars":
+        from derot.core.ephem.facts import stars
+
+        return stars()
+    if method == "GET" and path == "/api/ephem/tonight":
+        return ahead(q, planets=True)
     if method == "GET" and path == "/api/ephem/moment":
         return moment(q)
     if method == "GET" and path == "/api/observing":

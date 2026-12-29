@@ -68,6 +68,27 @@ class NightPlan:
     def observable_minutes(self) -> float:
         return sum(i.minutes for i in self.observable)
 
+    def best(self) -> tuple[float, float] | None:
+        """(UTC JD, altitude) of the highest observable point, None with nothing observable."""
+        nights = [(self.observable, self.planet_transit_jd)]
+        return best_points(self.planet, self.site, nights)[0]
+
+
+def best_points(
+    planet: Planet, site: Site, nights: list[tuple[list[Interval], float | None]]
+) -> list[tuple[float, float] | None]:
+    """Per night (observable stretches, transit) its highest observable point: the transit when
+    it can be observed, else the higher end of a stretch; (UTC JD, altitude)."""
+    cand: list[list[float]] = []
+    for observable, t in nights:
+        if t is not None and any(i.start_jd <= t <= i.end_jd for i in observable):
+            cand.append([t])
+        else:
+            cand.append([j for i in observable for j in (i.start_jd, i.end_jd)])
+    flat = [j for c in cand for j in c]
+    alt = iter(altaz(planet, np.array(flat), site)[0].tolist() if flat else [])
+    return [max(((j, next(alt)) for j in c), key=lambda x: x[1]) if c else None for c in cand]
+
 
 def night_bounds(night: date, site: Site) -> tuple[float, float]:
     """UTC JDs of local mean noon on ``night`` and on the next day."""
@@ -197,13 +218,16 @@ def iso(jd: float | None) -> str | None:
 
 
 def plan_dict(p: NightPlan) -> dict[str, Any]:
-    """JSON-ready night plan (times as UTC ISO strings)."""
+    """JSON-ready night plan (times as UTC ISO strings). The red-blue dispersion at an altitude
+    is ``dispersion_45_arcsec`` / tan(altitude)."""
+    from derot.core.capture.equipment import dispersion_arcsec
 
     def iv(i: Interval | None) -> dict[str, Any] | None:
         return None if i is None else {"start": iso(i.start_jd), "end": iso(i.end_jd),
                                        "minutes": round(i.minutes, 1)}  # fmt: skip
 
     s = p.samples
+    best = p.best()
     return {
         "planet": p.planet.value,
         "night": p.night.isoformat(),
@@ -221,6 +245,8 @@ def plan_dict(p: NightPlan) -> dict[str, Any]:
         "planet_set": iso(p.planet_set_jd),
         "max_alt_deg": round(p.max_alt_deg, 2),
         "max_alt_time": iso(p.max_alt_jd),
+        "best": None if best is None else {"time": iso(best[0]), "alt_deg": round(best[1], 2)},
+        "dispersion_45_arcsec": round(dispersion_arcsec(45.0, elevation_m=p.site.elevation_m), 4),
         "observable": [iv(i) for i in p.observable],
         "observable_minutes": round(p.observable_minutes, 1),
         "samples": {
@@ -236,6 +262,7 @@ def plan_dict(p: NightPlan) -> dict[str, Any]:
 
 def moment(planet: Planet, t: Time, site: Site | None) -> dict[str, Any]:
     """Facts for one moment: geometry, sky position (with a site), the Sun, and moon states."""
+    from derot.core.ephem.facts import facts, sky_map
     from derot.core.ephem.moons import moon_positions
     from derot.core.ephem.sky import hour_angle
     from derot.core.ephem.table import geometry_row, moon_row
@@ -251,6 +278,7 @@ def moment(planet: Planet, t: Time, site: Site | None) -> dict[str, Any]:
         "moons": [moon_row(g, m) for m in moons],
         "sky": None,
     }
+    alt: float | None = None
     if site is not None:
         jd = float(t.utc.jd)
         alt, az = (float(x[0]) for x in altaz(planet, jd, site))
@@ -269,6 +297,8 @@ def moment(planet: Planet, t: Time, site: Site | None) -> dict[str, Any]:
             "sun_alt_deg": round(sun_alt, 2),
             "night": night_of(t, site).isoformat(),
         }
+    out["facts"] = facts(planet, t, site, alt)
+    out["sky_map"] = [] if site is None else sky_map(t, site)
     return out
 
 

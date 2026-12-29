@@ -17,6 +17,7 @@ from derot.core.simulate.options import Arr
 # 2026-11-27 (B -9.0 to -6.1 deg, B' -6.9 to -8.5 deg; docs/validation/simulation.md). They
 # place the rings and their shadow and give their brightness to ~15 %, not their detail.
 RING_TAU = {"C": 0.1, "B": 2.0, "Cassini Division": 0.1, "A": 0.5}
+ENCKE_GAP_KM = (133_423.0, 133_745.0)  # nearly empty (tau 0.01), in the A ring
 RING_REFLECTIVITY = {"C": 0.67, "B": 1.13, "Cassini Division": 0.67, "A": 0.75}
 
 
@@ -45,6 +46,8 @@ def nominal_rings(b_deg: float, level: Arr, b_sun_deg: float | None = None) -> R
         # texture value = I/F per unit of opacity (the renderer multiplies by alpha)
         i_f = ring_brightness(tau, RING_REFLECTIVITY[ring.name], b_deg, b_sun)
         bright[sel] = i_f / max(alpha[sel][0], 1e-6)
+    gap = (r >= ENCKE_GAP_KM[0] / a_eq) & (r < ENCKE_GAP_KM[1] / a_eq)
+    alpha[gap] = 1.0 - math.exp(-0.01 / slant)
     filled = (bright[:, None] * np.asarray(level, np.float64)[None, :]).astype(np.float32)
     filled = np.repeat(filled[:, None, :], 2, axis=1)  # azimuth-independent
     return RingTexture(filled, alpha.astype(np.float32), r, np.array([-90.0, 90.0]), {})
