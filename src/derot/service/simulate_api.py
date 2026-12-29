@@ -273,7 +273,7 @@ def simulate_moment_api(body: dict[str, Any]) -> dict[str, Any]:
                 now = time.time()
                 for f in (meta_path, Path(out["sim_png"])):
                     os.utime(f, (now, now))
-                live = _live(meas, choice.path, opts, folder, tex)
+                live = _live(meas, choice.path, opts, folder, tex, out["facts"].get("system"))
                 return {**out, **_json_safe(extra), **live, "cached": True}
         except (OSError, ValueError, KeyError):
             pass
@@ -308,14 +308,18 @@ def simulate_moment_api(body: dict[str, Any]) -> dict[str, Any]:
     )
     _write_atomic(meta_path, json.dumps(out).encode())
     _prune(folder, key)
-    live = _live(meas, choice.path, opts, folder, tex)
+    live = _live(meas, choice.path, opts, folder, tex, res.facts.get("system"))
     return {**out, **_json_safe(extra), **live, "cached": False}
 
 
-def _live(meas: Any, tif: Path | None, opts: Any, folder: Path, tex: list[Any]) -> dict[str, Any]:
+def _live(
+    meas: Any, tif: Path | None, opts: Any, folder: Path, tex: list[Any], system: str | None = None
+) -> dict[str, Any]:
     """The app's live stand-in for the picture while zooming or dragging the time: the 3D globe
-    (None without a map) and the moons' track (None for a planet without moons)."""
+    (None without a map) and the moons' track (None for a planet without moons); with the lines
+    drawn over it (axis, grid labels, orbits)."""
     from derot.core.simulate.live import live_globe, moon_track
+    from derot.core.simulate.overlays import overlays
 
     key = (
         "h"
@@ -329,7 +333,11 @@ def _live(meas: Any, tif: Path | None, opts: Any, folder: Path, tex: list[Any]) 
         track = moon_track(meas)
     except (ValueError, KeyError):
         track = None
-    return {"globe": globe, "moon_track": track}
+    try:
+        lines: dict[str, Any] | None = overlays(meas, system)
+    except (ValueError, KeyError):
+        lines = None
+    return {"globe": globe, "moon_track": track, "overlays": lines}
 
 
 def sources(q: dict[str, str]) -> dict[str, Any]:
