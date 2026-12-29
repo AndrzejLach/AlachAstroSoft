@@ -100,7 +100,26 @@ import SwiftUI
         }
     }
 
+    /// DEROT_SNAPSHOT_FRAMES=1: the widths of the window, its content and every split pane.
+    private static func frames() {
+        guard ProcessInfo.processInfo.environment["DEROT_SNAPSHOT_FRAMES"] == "1",
+              let w = NSApp.windows.first(where: { $0.isVisible && $0.toolbar != nil }), let v = w.contentView else { return }
+        var out = "frames: window \(Int(w.frame.width)), content \(v.frame), fitting \(v.fittingSize)\n"
+        func walk(_ n: NSView, _ depth: Int) {
+            if let s = n as? NSSplitView {
+                let items = (s.delegate as? NSSplitViewController)?.splitViewItems ?? []
+                out += "frames: split at \(s.convert(s.bounds, to: nil)): " + s.arrangedSubviews.map { "\(Int($0.frame.minX))+\(Int($0.frame.width))" }.joined(separator: " ")
+                    + " min " + items.map { "\(Int($0.minimumThickness))" }.joined(separator: " ")
+                    + " fitting " + s.arrangedSubviews.map { "\(Int($0.fittingSize.width))" }.joined(separator: " ") + "\n"
+            }
+            n.subviews.forEach { walk($0, depth + 1) }
+        }
+        walk(v, 0)
+        FileHandle.standardError.write(Data(out.utf8))
+    }
+
     private static func capture(to path: String) async throws {
+        frames()
         let content = try await SCShareableContent.currentProcess
         FileHandle.standardError.write(Data("snapshot: sc windows \(content.windows.map { ($0.windowID, $0.frame) }), app \(NSApp.windows.map { ($0.windowNumber, $0.isVisible) })\n".utf8))
         let settings = ProcessInfo.processInfo.environment["DEROT_SNAPSHOT_SETTINGS"] == "1"

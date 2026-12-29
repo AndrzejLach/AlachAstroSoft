@@ -322,6 +322,11 @@ import AppKit
         check(f?.constellation == "Cetus" && abs((f?.magnitude ?? 9) - 0.8) < 0.3 && f?.dispersionArcsec != nil && e.moment?.skyMap?.count == 9,
               "ephemeris: facts at the moment (\(e.factsLine ?? "none"); red–blue \(f?.dispersionArcsec ?? -1)″, \(e.moment?.skyMap?.count ?? 0) bodies)")
         check(e.factsLine?.contains("red–blue") == true && e.plan?.best != nil, "ephemeris: facts under the verdict")
+        // the view must not ask for more than the default window: it would be centred with both side panels cut off
+        e.mode = "planner"
+        try? await Task.sleep(for: .milliseconds(300))
+        let need = NSApp.windows.first { $0.isVisible && $0.toolbar != nil }?.contentView?.fittingSize ?? .zero
+        check(need.width > 0 && need.width <= 1320 && need.height <= 820, "ephemeris: planner fits a 1320 x 820 window (needs \(Int(need.width)) x \(Int(need.height)))")
         // lines over the disc
         e.orientation = "axis"; e.discZoom = 1
         e.momentTask?.cancel(); e.discZoomTask?.cancel()

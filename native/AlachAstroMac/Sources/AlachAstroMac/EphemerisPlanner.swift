@@ -795,39 +795,21 @@ struct PlannerStage: View {
                 VerdictHeader()
                 Divider()
                 MomentDisc()
-                    .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity)
                 Divider()
                 timelineBar
                 Group {
                     if store.timeline == "moons", let s = store.strip, s.planet == store.planet { MoonsTimeline(data: s) } else { NightTimeline() }
                 }
                 .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 12)
-                .frame(height: 244)
-                if store.timeline == "moons" && store.hasStrip {
-                    HStack(spacing: 14) {
-                        legend(Theme.ink.opacity(0.35), store.planet == "saturn" ? "planet, rings around it" : "planet")
-                        legend(Theme.astro, "moment (drag)")
-                        Text("Dotted: behind the planet or in its shadow").foregroundStyle(.secondary)
-                        Spacer()
-                        Text("Times: UT, local under it").foregroundStyle(.secondary)
-                    }
-                    .font(.caption)
-                    .padding(.horizontal, 16).padding(.bottom, 10)
-                } else { HStack(spacing: 14) {
-                    legend(LinearGradient(colors: [Theme.ink.opacity(0.5), Theme.ink.opacity(0.1)], startPoint: .top, endPoint: .bottom), "observable")
-                    legend(Theme.run, "altitude limit")
-                    legend(Theme.astro, "moment (drag)")
-                    legend(LinearGradient(colors: (0...4).map { NightTimeline.sky.opacity(NightTimeline.skyOpacity([5, -3, -9, -15, -20][$0])) },
-                                          startPoint: .leading, endPoint: .trailing), "day → twilights → night", width: 30)
-                    if store.hasEvents && !store.nightEvents.isEmpty {
-                        legend(EventTint.moon("Io"), "events (top): GRS, moons")
-                    }
-                    Spacer()
-                    Text("Times: UT, local under it").foregroundStyle(.secondary)
+                .frame(minHeight: 170, maxHeight: 244)
+                .layoutPriority(0.5)   // full height first, the disc takes the rest
+                ViewThatFits(in: .horizontal) {
+                    legendRow(times: true)
+                    legendRow(times: false)
                 }
                 .font(.caption)
                 .padding(.horizontal, 16).padding(.bottom, 10)
-                }
             } else if store.plan?.needsSite == true {
                 // one message and one action, in the middle (the sidebar and inspector stay quiet)
                 ContentUnavailableView {
@@ -856,6 +838,28 @@ struct PlannerStage: View {
                 ErrorBanner(text: e) { store.plannerError = nil }
             }
         }
+    }
+
+    private func legendRow(times: Bool) -> some View {
+        HStack(spacing: 14) {
+            if store.timeline == "moons" && store.hasStrip {
+                legend(Theme.ink.opacity(0.35), store.planet == "saturn" ? "planet, rings around it" : "planet")
+                legend(Theme.astro, "moment (drag)")
+                Text("Dotted: behind the planet or in its shadow").foregroundStyle(.secondary)
+            } else {
+                legend(LinearGradient(colors: [Theme.ink.opacity(0.5), Theme.ink.opacity(0.1)], startPoint: .top, endPoint: .bottom), "observable")
+                legend(Theme.run, "altitude limit")
+                legend(Theme.astro, "moment (drag)")
+                legend(LinearGradient(colors: (0...4).map { NightTimeline.sky.opacity(NightTimeline.skyOpacity([5, -3, -9, -15, -20][$0])) },
+                                      startPoint: .leading, endPoint: .trailing), "day → night", width: 30)
+                if store.hasEvents && !store.nightEvents.isEmpty {
+                    legend(EventTint.moon("Io"), store.planet == "jupiter" ? "events: GRS, moons" : "events: moons")
+                }
+            }
+            Spacer(minLength: 0)
+            if times { Text("Times: UT, local under it").foregroundStyle(.secondary) }
+        }
+        .lineLimit(1)
     }
 
     /// Altitude | Moons, and Play the night.

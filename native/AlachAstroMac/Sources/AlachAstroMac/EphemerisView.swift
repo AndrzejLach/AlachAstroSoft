@@ -234,6 +234,10 @@ struct EphemerisView: View {
     @Environment(EphemerisStore.self) private var store
     @Environment(AppModel.self) private var app
     @State private var selection = Set<Int>()
+    /// The facts panel. A narrow window has no room for it beside the sidebar: it closes there and
+    /// comes back with the width (the toolbar button opens it anyway).
+    @State private var showInspector = true
+    static let inspectorWidth: CGFloat = 1200
 
     /// Readable headers with units for the service's column keys (ux-audit-2 I11); unknown keys as they come.
     static func label(_ key: String) -> String {
@@ -276,8 +280,16 @@ struct EphemerisView: View {
                     }
                     .hint("Red-on-black display that keeps your dark adaptation")
                 }
+                if store.mode == "planner" {
+                    ToolbarSpacer(.fixed)
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { showInspector.toggle() } label: { Label("Facts", systemImage: "sidebar.trailing") }
+                            .hint("Facts", "Show or hide the panel on the right.")
+                    }
+                }
             }
         }
+        .onChange(of: app.windowWidth >= Self.inspectorWidth, initial: true) { _, wide in showInspector = wide }
         .task { await store.loadDefaults() }
         .task(id: store.mode) { if store.mode != "table" { await store.loadNight(tonight: store.loadedNightKey.isEmpty) } }
     }
@@ -302,9 +314,10 @@ struct EphemerisView: View {
         } detail: {
             PlannerStage()
                 .viewBar(.ephemeris)
-                // may be narrower than its rows ask for, so the side panels keep more of a 1320 pt window
-                .frame(minWidth: 480, maxWidth: .infinity)
-                .inspector(isPresented: .constant(true)) { MomentInspector().inspectorColumn() }
+                // no minimum of its own: the split view adds the sidebar's width to it a second time, and a
+                // view wider than the window is centred in it, both side panels cut off (1416 pt in 1320)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                .inspector(isPresented: $showInspector) { MomentInspector().inspectorColumn() }
         }
         .navigationSubtitle(store.plan?.night.map { "\(store.planet.capitalized) · night of \($0)" } ?? store.planet.capitalized)
     }

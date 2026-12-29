@@ -869,3 +869,6 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   and the sky map are the exception (a catalogue plus mean sidereal time, for looks, not measurement). Below zoom 0.25 the
   same picture is shown smaller. The verdict's best time is `plan.best`, the one the Nights rows show. UT stays first with
   local under it: the page's UT/Local switch was not taken over.
+- 2026-12-29: Ephemeris planner cut off at 1320 pt (owner): a split view adds the sidebar's width to the middle column's minimum a second
+  time, so the view asked for 1416 pt and was centred in the window. The middle column gives no minimum (`minWidth: 0`), the
+  facts panel closes below 1200 pt (toolbar button). Measure with `DEROT_SNAPSHOT_FRAMES=1` (prints what each view asks for).
