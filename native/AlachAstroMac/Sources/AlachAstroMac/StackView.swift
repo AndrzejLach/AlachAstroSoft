@@ -40,6 +40,12 @@ final class StackStore {
     var image: NSImage?
     var imageSize: CGSize = .zero
     var showStack = true
+    /// The stage shows the capture's frames, one at a time, with the slider under it.
+    private(set) var browsing = false
+    let video: VideoPreview
+    /// What the stage shows.
+    enum Show: String { case stack, best, frames }
+    var show: Show { browsing ? .frames : showStack && selected?.stack != nil ? .stack : .best }
     var showAPs = true
     /// Frames to stack: the rules, any percentage or any frame count (service "keep": "12.5%" / "800").
     enum KeepMode: String, CaseIterable, Identifiable {
@@ -76,7 +82,13 @@ final class StackStore {
     var outcomeFolder: String?
     var outcomeGen = 0
 
-    init(service: DerotService) { self.service = service }
+    init(service: DerotService) { self.service = service; video = VideoPreview(service: service) }
+
+    func setShow(_ s: Show) async {
+        browsing = s == .frames
+        if !browsing { showStack = s == .stack; video.pause() }
+        await loadImage()
+    }
 
     var selected: StackCapture? { captures.first { $0.path == selection } }
 
@@ -103,7 +115,8 @@ final class StackStore {
 
     /// The stack when there is one (and it is asked for), else the best frame.
     func loadImage() async {
-        guard let c = selected else { image = nil; return }
+        guard let c = selected else { image = nil; await video.open(nil); return }
+        if browsing { await video.open(c.path); return }
         do {
             let data: Data
             if showStack, c.stack != nil {
@@ -207,17 +220,29 @@ struct StackView: View {
             .sidebarColumn()
         } detail: {
             VStack(spacing: 0) {
-                ImageStage(image: store.image, pixelSize: store.imageSize, camera: store.camera, fitRect: nil) { cam in
-                    if store.showAPs, store.showStack, let g = store.selected?.stack?.apGrid {
-                        APOverlay(grid: g, camera: cam, scale: store.selected?.stack?.drizzle ?? 1)
+                Group {
+                    if store.browsing {
+                        VideoStage(video: store.video)
+                    } else {
+                        ImageStage(image: store.image, pixelSize: store.imageSize, camera: store.camera, fitRect: nil) { cam in
+                            if store.showAPs, store.showStack, let g = store.selected?.stack?.apGrid {
+                                APOverlay(grid: g, camera: cam, scale: store.selected?.stack?.drizzle ?? 1)
+                            }
+                        }
+                        .overlay(alignment: .topTrailing) { ZoomControls(camera: store.camera, fitRect: nil).padding(14) }
                     }
                 }
-                .overlay(alignment: .topTrailing) { ZoomControls(camera: store.camera, fitRect: nil).padding(14) }
                 .overlay(alignment: .topLeading) {
-                    Text(store.showStack && store.selected?.stack != nil ? "Stack" : "Best frame")
-                        .font(Theme.brand(12, .medium))
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .glassEffect(.regular, in: .capsule).padding(14)
+                    if store.selected != nil {
+                        Picker("Show", selection: Binding(get: { store.show }, set: { v in Task { await store.setShow(v) } })) {
+                            if store.selected?.stack != nil { Text("Stack").tag(StackStore.Show.stack) }
+                            Text("Best frame").tag(StackStore.Show.best)
+                            Text("All frames").tag(StackStore.Show.frames)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        .hint("Show", "The finished stack, the best frame, or every frame of the capture with a slider.")
+                        .padding(14)
+                    }
                 }
                 .overlay(alignment: .bottom) {
                     if let j = store.job { JobProgressView(job: j) { store.cancel() }.padding(.bottom, 18) }
@@ -228,6 +253,7 @@ struct StackView: View {
                     }
                 }
                 .overlay(alignment: .top) { if let e = store.error { ErrorBanner(text: e) { store.error = nil } } }
+                if store.browsing { FrameBar(video: store.video) }
                 if let c = store.selected, let curve = c.curve, !curve.isEmpty {
                     QualityCurve(curve: curve, keepPct: c.keepPct ?? 0, reason: c.keepReason ?? "")
                         .accessibilityElement(children: .ignore)
@@ -251,12 +277,9 @@ struct StackView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { TabPicker() }
             ToolbarItemGroup(placement: .primaryAction) {
-                Toggle(isOn: Binding(get: { store.showStack }, set: { store.showStack = $0; Task { await store.loadImage() } })) {
-                    Label("Show stack", systemImage: "square.stack.3d.up")
-                }
-                .hint("Stack (when there is one) or the best graded frame")
                 Toggle(isOn: $store.showAPs) { Label("AP grid", systemImage: "square.grid.3x3") }
                     .hint("Alignment points of the stack")
+                    .disabled(store.show != .stack)
                 Button { Task { await store.run(ticked, analyseOnly: true) } } label: {
                     Label("Analyse", systemImage: "waveform.path.ecg")
                 }
@@ -284,6 +307,24 @@ struct StackView: View {
                     .hint("Settings", "Show or hide the panel on the right.")
             }
         }
+    }
+}
+
+/// The capture's frames on their own stage (own camera: a frame and the stack differ in size).
+private struct VideoStage: View {
+    let video: VideoPreview
+
+    var body: some View {
+        ImageStage(image: video.image, pixelSize: video.imageSize, camera: video.camera, fitRect: nil,
+                   handlers: video.handlers) { _ in }
+            .overlay(alignment: .topTrailing) { ZoomControls(camera: video.camera, fitRect: nil).padding(14) }
+            .overlay {
+                if video.loading { ProgressView("Opening the capture…").foregroundStyle(.white) }
+            }
+            .overlay(alignment: .top) {
+                if let e = video.error { ErrorBanner(text: e) { Task { await video.open(video.path) } } }
+            }
+            .onDisappear { video.pause() }
     }
 }
 

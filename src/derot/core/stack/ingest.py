@@ -321,6 +321,13 @@ def auto_crop(recs: list[FrameRecord], width: int, height: int) -> int:
     return int(min(limit, math.ceil((1.5 * ext + 32) / 16.0) * 16))
 
 
+def debayer(data: NDArray[Any], layout: ColorLayout) -> NDArray[Any]:
+    """A whole frame in colour when it is raw Bayer data, else as it is."""
+    if layout in _DEBAYER:
+        return np.asarray(cv2.cvtColor(data, _DEBAYER[layout]))
+    return data
+
+
 def crop_frame(
     data: NDArray[Any], layout: ColorLayout, x: float, y: float, size: int
 ) -> NDArray[Any]:

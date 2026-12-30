@@ -994,6 +994,7 @@ extension TabTests {
         check(s.captures.count == 2 && s.image != nil, "stack: two captures listed, best frame shown (\(s.captures.count))")
         await s.run(s.captures.map(\.path), analyseOnly: true)
         check(s.captures.allSatisfy { $0.graded && ($0.curve?.first ?? 0) == 100 }, "stack: analyse grades every capture (\(s.status))")
+        await stackFrames(s)
         s.keepMode = .frames; s.keepFrames = 7
         check(s.keepParam == "7", "stack: keep a frame count (\(s.keepParam ?? "rules"))")
         if let p = s.selection { await s.run([p], analyseOnly: false) }
@@ -1011,6 +1012,40 @@ extension TabTests {
 }
 
 extension TabTests {
+    /// Stack tab, "All frames": the slider shows the frame asked for, the newest position wins, play and centring.
+    static func stackFrames(_ s: StackStore) async {
+        let v = s.video
+        await s.setShow(.frames)
+        await SelfTest.waitFor(10) { v.shown == 0 }
+        check(s.show == .frames && v.count == 40 && v.image != nil, "frames: the capture opens at its first frame (\(v.count) frames)")
+        check(v.canCentre && v.imageSize.width == CGFloat(v.info?.crop ?? 0), "frames: centred on the planet after Analyse")
+        check(v.verdict != nil && v.info?.quality?.count == 40, "frames: quality of the frame shown (\(v.verdict ?? "none"))")
+        let first = v.image
+        for i in 1...30 { v.show(i) }   // a quick drag
+        await SelfTest.waitFor(10) { v.shown == 30 }
+        check(v.shown == 30 && v.image !== first, "frames: a drag ends on the frame under the slider (\(v.shown ?? -1))")
+        v.step(-1); v.show(999)
+        await SelfTest.waitFor(10) { v.shown == 39 }
+        check(v.shown == 39, "frames: the slider stops at the last frame")
+        let crop = v.imageSize
+        v.setCentred(false)
+        await SelfTest.waitFor(10) { v.shown == 39 }
+        check(v.imageSize == CGSize(width: v.info?.width ?? 0, height: v.info?.height ?? 0), "frames: whole frame when not centred (\(crop) -> \(v.imageSize))")
+        v.setCentred(true)
+        v.togglePlay()                  // at the end: plays from the start
+        await SelfTest.waitFor(10) { !v.playing }
+        check(!v.playing && v.index == 39, "frames: plays to the end and stops (\(v.index))")
+        if s.captures.count > 1, let other = s.captures.first(where: { $0.path != s.selection })?.path, let was = s.selection {
+            await s.select(other)
+            await SelfTest.waitFor(10) { v.shown == 0 }
+            check(v.path == other && v.shown == 0, "frames: another capture starts at its first frame")
+            await s.select(was)
+        }
+        await s.setShow(.best)
+        check(s.show == .best && s.image != nil, "frames: back to the best frame")
+        s.showStack = true
+    }
+
     /// Collimate tab on the simulator (hidden random rig): probes -> calibration -> advice -> collimated.
     static func collimate(_ app: AppModel, _ folder: String) async {
         let c = app.collimate
@@ -1462,6 +1497,11 @@ extension TabTests {
             let st = app.stack
             await SelfTest.waitFor(20) { st.image != nil }
             if env["DEROT_SNAPSHOT_APS"] == "0" { st.showAPs = false }
+            if let n = env["DEROT_SNAPSHOT_FRAME"].flatMap(Int.init) {   // all frames, at frame n (1 = first)
+                await st.setShow(.frames)
+                st.video.show(n - 1)
+                await SelfTest.waitFor(20) { st.video.shown == st.video.index }
+            }
             if let z = env["DEROT_SNAPSHOT_STACK_ZOOM"].flatMap(Double.init), z > 0 {
                 let w = st.imageSize.width / z, h = st.imageSize.height / z
                 st.camera.show(CGRect(x: (st.imageSize.width - w) / 2, y: (st.imageSize.height - h) / 2, width: w, height: h))

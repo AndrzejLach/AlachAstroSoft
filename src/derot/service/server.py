@@ -73,13 +73,14 @@ def extension_routes() -> list[Callable[[str, str, dict[str, str], dict[str, Any
         simulate_api,
         stack_api,
         uvir_api,
+        video_api,
     )  # fmt: skip
 
     return [
         ephem_api.routes, night_api.routes, derotate_api.routes, process_api.routes,
         stack_api.routes, collimate_api.routes, equipment_api.routes, adc_api.routes,
         map_api.routes, combine_api.routes, uvir_api.routes, simulate_api.routes,
-        session_api.routes, extras_api.routes,
+        session_api.routes, extras_api.routes, video_api.routes,
     ]  # fmt: skip
 
 

@@ -243,6 +243,9 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   whole night: `uv run derot night <folder> --preset venus-uvir` (stops with the suggestion table until filters are confirmed);
   in the app: Filters (Measure toolbar / Derotate → Colour), Derotate → Colour (UV + IR), Map → Map of Colour/UV/IR;
   screenshots: `DEROT_SNAPSHOT_TAB=derotate DEROT_SNAPSHOT_FILTERS=1` or `DEROT_SNAPSHOT_COLOUR=<png>`
+- Frame preview of a capture (Stack → "All frames": slider, ← → / ⇧ ten, Space plays; quality or rejection per frame after
+  Analyse): service `GET /api/video/info?path=`, `GET /api/video/frame?path=&index=[&centre=1]` (one white level per capture;
+  the file stays open 20 s after the last request); screenshot `DEROT_SNAPSHOT_TAB=stack DEROT_SNAPSHOT_FRAME=1234`
 - Tab-switch timing: `DEROT_TABBENCH=3 [DEROT_TABBENCH_TOOLBAR=1] [DEROT_TABBENCH_REBUILD=1] [DEROT_TABBENCH_BUDGET=250]
   [DEROT_TABBENCH_FIRST_BUDGET=2000]` (budgets: exit 3 when a tab's best revisit / first visit is slower; the release build
   runs it after the self-test, once more on failure) on the app binary with a
@@ -394,6 +397,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
   own reference map / Save as preset in the app
 - [x] Tester feedback (2026-12-28): Process night on video-only folders, capture ticks, Export…, stronger Sharpen + highlight
   protection (docs/validation/postprocess.md)
+- [x] Frame preview (2026-12-30): Stack → "All frames", slide through any SER/AVI capture (`service/video_api.py`, `VideoPreview.swift`)
 - [x] Finish tab (2026-12-28, last touch without Lightroom): tone + curve, texture / clarity, colours, frame, presets in
   Process → Finish (docs/design/finish.md, docs/validation/postprocess.md)
 - [x] Retire the Qt UI (2026-11-30): SwiftUI only; `src/derot/ui`, `derot-ui`, PySide6 and the Qt build removed
