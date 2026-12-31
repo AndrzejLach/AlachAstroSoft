@@ -12,9 +12,9 @@ UI and no batch operations.
 2. **Image measurement**: fit the outline frame (limb ellipse) to a planet image.
 3. **Image derotation**: combine images taken at different times into one, with
    position, moon and Saturn ring correction.
-4. **Video measurement**: measure SER/AVI captures.
+4. **Video measurement**: measure SER/AVI captures. *(not needed, see Phase 4)*
 5. **Video derotation**: write derotated SER output for stacking in AutoStakkert!3,
-   with position, moon and ring correction.
+   with position, moon and ring correction. *(not needed, see Phase 4)*
 6. **Bulk**: every operation works on a whole folder or night session, via both the UI and the CLI.
 
 ### Out of scope for now (keep the architecture open for them)
@@ -62,7 +62,7 @@ src/derot/
     venus/        # UV + IR: filter tags, ghost removal, colour, maps
     collimate/    # collimation helper
     capture/      # equipment setups, camera catalog, ADC setup
-    video/        # frame tracking, per-frame measurement, derotated SER writer (Phase 4, empty)
+    video/        # empty: Phase 4 (video derotation) closed as not needed
     batch/        # job queue, folder scanning, presets
     config.py, appdirs.py  # site/user config, Application Support folders
   cli/            # typer app: `derot ephem|measure|derotate|video ...`
@@ -108,7 +108,7 @@ out/              # generated output (git-ignored)
 | 1 | Ephemerides + `derot ephem` CLI + ephemeris table in the UI | CM longitudes within 0.1° and P, De, Ds within 0.01° of JPL Horizons over 1990–2040 for all planets; moon offsets within 0.1″ |
 | 2 | Image measurement (auto + manual) + batch auto-measure | Centre within 0.3 px on synthetic images and limb residuals centred (< 0.1 px) on real ones, within 3.5 px of WinJUPOS (hand-placed frames); radius within 0.5% of WinJUPOS where it follows the limb, session scale consistent to ±1%; ≥90% of good-seeing images need no manual correction (amended 2026-11-28) |
 | 3 | Image derotation + moons + rings | Visual parity or better against WinJUPOS outputs; no limb seams or ghost moons; documented side-by-side comparisons in `docs/validation/` |
-| 4 | Video measurement + derotation | AS!3 stacks the output; stack sharpness ≥ the WinJUPOS-derotated equivalent on the test captures |
+| 4 | Video measurement + derotation (closed 2026-12-31, not needed) | AS!3 stacks the output; stack sharpness ≥ the WinJUPOS-derotated equivalent on the test captures |
 | 5 | Bulk queue, presets, progress UI, packaging | One command or click processes a full night's folder; `.app` launches on a clean Mac |
 
 Work one phase at a time. At the end of each phase: update this file's "Status" section,
@@ -282,7 +282,8 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - [x] Phase 1 — Ephemerides (2026-11-28; all planets match Horizons far inside tolerance, see docs/validation/phase-1.md)
 - [x] Phase 2 — Image measurement (2026-11-28; 302 frames / 9 nights, see docs/validation/phase-2.md)
 - [x] Phase 3 — Image derotation (2026-11-28; parity or better vs WinJUPOS, no seams/ghosts, see docs/validation/phase-3.md)
-- [ ] Phase 4 — Video measurement & derotation — DEFERRED (owner, 2026-11-29): replaced in priority by Phase 6 (PIPP + AS!3 replacement); may return later
+- [x] Phase 4 — Video measurement & derotation — CLOSED, not needed (owner, 2026-12-31): the stacker's alignment points already
+  remove the rotation within a capture; tested on a 180 s Jupiter SER, no gain (docs/validation/phase-4.md)
 - [x] Phase 5 — Bulk & packaging (2026-11-28; `derot night`, Night tab, presets, AlachAstroSoft.app with clean-env self-test, see docs/validation/phase-5.md)
 - [x] Raw + _conv pairs (2026-11-28): measure on the sharpened twin, derotate both (main + preview), see README "Recommended workflow"
 - [x] Session analysis + rule-based recommendations, layers 1–2 (2026-11-28): see docs/validation/recommend.md; layer 3 (learning) only logged
@@ -876,3 +877,6 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-12-29: Ephemeris planner cut off at 1320 pt (owner): a split view adds the sidebar's width to the middle column's minimum a second
   time, so the view asked for 1416 pt and was centred in the window. The middle column gives no minimum (`minWidth: 0`), the
   facts panel closes below 1200 pt (toolbar button). Measure with `DEROT_SNAPSHOT_FRAMES=1` (prints what each view asks for).
+- 2026-12-31: Phase 4 closed as not needed (owner). Same frames of a 180 s Jupiter SER (~6 px of rotation) stacked whole vs in
+  3 x 60 s derotated pieces: detail 0.97-1.00x, while the pieces without derotation lost up to 22 %. The APs follow the
+  surface. Untested: captures over 3 min, poor seeing, best frames pooled across captures (docs/validation/phase-4.md).
