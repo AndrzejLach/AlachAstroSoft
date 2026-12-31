@@ -880,3 +880,7 @@ Large files are git-ignored. Only `notes.md` and the small WinJUPOS outputs are 
 - 2026-12-31: Phase 4 closed as not needed (owner). Same frames of a 180 s Jupiter SER (~6 px of rotation) stacked whole vs in
   3 x 60 s derotated pieces: detail 0.97-1.00x, while the pieces without derotation lost up to 22 %. The APs follow the
   surface. Untested: captures over 3 min, poor seeing, best frames pooled across captures (docs/validation/phase-4.md).
+- 2026-12-31: Auto denoise = non-local means at a fixed 1.0 (was wavelet, 0.6-0.95 by S/N; owner). Split halves of ten nights:
+  error 0.77 vs 0.90 of no denoising, real 2-8 px detail kept 99 % vs 95 %; its smoothing already follows the measured noise,
+  so no S/N rule. Wavelet stays selectable with its old Auto strength; saved recipes keep their method. No Mars or own-stacker
+  stacks tested. Repeat with `scripts/compare_denoise.py` (docs/validation/postprocess.md).

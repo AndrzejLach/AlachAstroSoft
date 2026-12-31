@@ -91,3 +91,31 @@ def test_recipe_neutral_off_and_auto_sets_colour_noise() -> None:
         assert np.isfinite(apply(rr, img)).all()
     with pytest.raises(ValueError):
         denoise(img, "bm3d", 1.0)
+
+
+def test_auto_uses_nlm_at_its_own_strength() -> None:
+    """Auto = non-local means at 1.0 whatever the S/N; wavelet keeps its S/N-based strength."""
+    wavelet = []
+    for noise in (0.005, 0.03):
+        img, clean = planet(noise=noise, hard=True)
+        res, _ = resolve(Recipe(), img)
+        assert (res.denoise.method, res.denoise.strength) == ("nlm", 1.0)
+        r = Recipe()
+        r.denoise.method = "wavelet"
+        old, _ = resolve(r, img)
+        wavelet.append(old.denoise.strength)
+
+        def err(a: np.ndarray, clean: np.ndarray = clean) -> float:  # brightness: colour is apart
+            return float(np.mean((ops.luminance_of(a) - ops.luminance_of(clean)) ** 2))
+
+        new, was = (
+            denoise(img, d.method, d.strength, 0.0, d.noise) for d in (res.denoise, old.denoise)
+        )
+        assert err(new) < 0.8 * err(img) and err(new) < err(was)
+    assert 0.3 <= wavelet[0] < wavelet[1] <= 1.5
+
+
+def test_saved_recipes_keep_their_method() -> None:
+    d = Recipe().to_dict()
+    d["denoise"]["method"] = "wavelet"
+    assert Recipe.from_dict(d).denoise.method == "wavelet"
