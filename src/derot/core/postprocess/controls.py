@@ -138,7 +138,7 @@ CHOICES: dict[str, dict[str, list[tuple[str, str]]]] = {
         "layers": [("b3", "Classic (B3 spline)"), ("edge", "Edge-aware (no halos)")],
     },
     "denoise": {
-        "method": [("wavelet", "Wavelet"), ("nlm", "Non-local means")],
+        "method": [("nlm", "Non-local means"), ("wavelet", "Wavelet")],
         "noise": [("photon", "Photon (evened out)"), ("uniform", "Uniform")],
     },
     "deconv": {
@@ -183,8 +183,9 @@ CHOICE_HINTS = {  # "<step>.<field>"
     "denoise.noise": "Photon: stacked noise grows with brightness; it is evened out first "
     "(square root) so bright and dark areas are treated alike. Uniform: the noise is taken as "
     "equal everywhere.",
-    "denoise.method": "Wavelet: shrinks the finest detail layers (classic, gentle). Non-local "
-    "means: averages pixels with similar surroundings, keeps belt and ring edges.",
+    "denoise.method": "Non-local means (Auto's choice): averages pixels with similar surroundings, "
+    "keeps belt and ring edges. Wavelet: shrinks the finest detail layers (classic); costs a "
+    "little real detail.",
     "deconv.method": "Richardson-Lucy: iterative, the standard for planets. + TV: total-variation "
     "regularised (Dey et al. 2006), less noise and ringing. Wiener: one pass, fast.",
     "deconv.psf": "The blur to undo. Moon: measured on a small moon in this image (seeing, "

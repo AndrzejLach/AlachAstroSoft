@@ -52,7 +52,7 @@
 
 ## Denoising methods (2026-11-29)
 
-Denoise step: **Method** Wavelet (the original per-layer soft threshold) or Non-local means (Buades et al. 2005,
+Denoise step: **Method** Wavelet (the original per-layer soft threshold; Auto's choice until 2026-12-31) or Non-local means (Buades et al. 2005,
 OpenCV), **Noise** Photon (square-root variance stabilisation first) or Uniform, and **Colour noise**: the image is
 split into brightness Y and colour (B-Y, R-Y); the colour is smoothed much more strongly (wavelet, 4 layers, 2.5x),
 the brightness with the chosen method. Wavelet + Uniform + colour 0 is exactly the old step. Auto sets the colour
@@ -69,6 +69,47 @@ Saturn 2026-11-08 (`2043_8` conv derotation, denoise followed by the same wavele
 
 Colour noise drops about 4x with no visible loss of brightness detail. Non-local means removes as much brightness
 noise as the wavelet method while keeping all of the structure; strength 1 = h of 2.5 sigma.
+
+## Denoise methods on ten nights (2026-12-31)
+
+`scripts/compare_denoise.py`: each night's stacks nearest the middle are split into two independent halves
+(4 stacks each; Uranus 3, Venus 2) and derotated to the same moment and scale; the second half is moved onto the
+first (< 0.01 px left). The other half then judges what a method did to this one, so no known truth is needed.
+Complete Auto recipe, only the denoise method and strength change. Each cell: fine noise left / real 2-8 px detail kept /
+squared error against the noise-free picture (all relative to no denoising; error below 1 = better than none).
+
+| Night | Wavelet, Auto (default then) | Non-local means, same strength | Non-local means 1.0 | Non-local means 1.5 |
+|---|---|---|---|---|
+| jupiter 2025-12-17 | 0.83 / 0.93 / 1.04 | 0.94 / 1.00 / 0.96 | 0.86 / 0.99 / 0.91 | 0.74 / 0.98 / 0.89 |
+| jupiter 2026-01-20 | 0.77 / 0.91 / 0.74 | 0.64 / 0.98 / 0.68 | 0.52 / 0.97 / 0.58 | 0.44 / 0.95 / 0.53 |
+| jupiter 2026-03-08 | 0.76 / 0.90 / 0.90 | 0.66 / 0.99 / 0.71 | 0.53 / 0.97 / 0.66 | 0.43 / 0.96 / 0.71 |
+| saturn 2025-11-22 | 0.59 / 0.88 / 0.63 | 0.58 / 0.97 / 0.66 | 0.52 / 0.95 / 0.62 | 0.44 / 0.91 / 0.61 |
+| saturn 2026-08-08 | 0.67 / 0.97 / 0.80 | 0.70 / 1.00 / 0.72 | 0.67 / 1.00 / 0.70 | 0.61 / 1.00 / 0.71 |
+| saturn 2026-10-24 | 0.77 / 0.96 / 0.89 | 0.81 / 1.00 / 0.98 | 0.75 / 1.00 / 0.96 | 0.68 / 0.98 / 0.95 |
+| saturn 2026-11-08 | 0.80 / 0.97 / 1.48 | 0.83 / 1.00 / 0.82 | 0.81 / 1.00 / 0.80 | 0.75 / 1.00 / 0.83 |
+| uranus 2025-11-23 | 0.89 / 1.03 / 0.97 | 0.89 / 1.00 / 0.94 | 0.86 / 1.01 / 0.90 | 0.76 / 1.01 / 0.82 |
+| saturn 2026-11-27 | 0.88 / 0.97 / 1.00 | 0.94 / 1.00 / 0.96 | 0.93 / 1.00 / 0.96 | 0.90 / 0.99 / 0.96 |
+| saturn 2026-11-27 raw | 0.96 / 0.98 / 0.99 | 1.00 / 1.00 / 1.00 | 0.99 / 1.00 / 1.00 | 0.99 / 1.00 / 1.00 |
+| venus 2026-04-24 uv | 0.57 / 0.97 / 0.43 | 0.37 / 0.97 / 0.35 | 0.37 / 0.97 / 0.37 | 0.36 / 0.96 / 0.47 |
+| **mean** | **0.77 / 0.95 / 0.90** | **0.76 / 0.99 / 0.80** | **0.71 / 0.99 / 0.77** | **0.64 / 0.98 / 0.77** |
+
+- At Auto's strength non-local means has the lower error on 8 of 11 sets. Wavelet is lower on two soft Saturn
+  nights (2025-11-22, 2026-10-24); the raw Saturn stacks are a tie, neither method does much there.
+- Wavelet loses 3-12 % of the real detail on most nights and gets worse quickly above its Auto strength. On Saturn 2026-11-08
+  (sharp ring edges) it is worse than no denoising at any strength tried.
+- Non-local means is best at about 1.0-1.5, stronger than Auto's 0.6-0.9 (which was tuned for wavelet).
+- With 8 stacks per half the picture is the same (mean error: wavelet 0.95, non-local means 0.85, at 1.0 0.81).
+- Limits: noise that both halves share cannot be seen; seeing differences between the halves count as noise for both
+  methods; almost all stacks are AS!3 `_conv`; no Mars stacks were available.
+
+Pictures: out/compare/denoise-nights/.
+
+**Auto since then (owner's choice): non-local means at a fixed strength of 1.0.** The best strength did not follow
+the S/N (0.7 to 1.5 on S/N 46 to 242), because its smoothing already scales with the measured noise. Colour noise is
+set as before. Rerun with the new Auto on the same 11 sets: error 0.77 (wavelet 0.90), detail 0.99 (0.95); lower error
+than wavelet on 9, a tie on the raw stacks, wavelet lower on Saturn 2026-10-24 (0.89 against 0.96). Two real maps (Jupiter
+2026-03-08, Saturn 2026-11-08) process cleanly, with no seam at the wrap and no change in time. Choosing Wavelet by
+hand keeps its old S/N-based Auto strength, and saved recipes keep the method they were saved with.
 
 ## Wavelet options (2026-11-29)
 

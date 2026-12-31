@@ -62,7 +62,7 @@ class Align:
 class Denoise:
     enabled: bool = True
     auto: bool = True
-    method: str = "wavelet"  # wavelet (soft threshold per layer) | nlm (non-local means)
+    method: str = "nlm"  # nlm (non-local means) | wavelet (soft threshold per layer)
     noise: str = "photon"  # photon (variance stabilised first) | uniform
     strength: float = 1.0  # brightness: x the noise level
     chroma: float = 1.0  # colour noise reduction (0 = off), applied to the colour channels only
@@ -340,7 +340,10 @@ def resolve(
         sh = ops.rgb_shifts(img, mask)
         r.align.shifts = [list(sh["r"]), list(sh["b"])] if img.ndim == 3 else [[0, 0], [0, 0]]
     if r.denoise.enabled and r.denoise.auto:
-        r.denoise.strength = float(np.clip(1.5 - math.log10(max(snr, 1)) / 3, 0.3, 1.5))
+        if r.denoise.method == "nlm":  # its strength already follows the measured noise
+            r.denoise.strength = NLM_AUTO_STRENGTH
+        else:
+            r.denoise.strength = float(np.clip(1.5 - math.log10(max(snr, 1)) / 3, 0.3, 1.5))
         # colour noise: white noise in independent channels gives sigma(colour)/sigma(Y) ~ 1.6
         from derot.core.postprocess.denoise import chroma_noise_ratio
 
@@ -407,6 +410,11 @@ def resolve(
             mid = (signal - r.levels.black) / max(r.levels.white - r.levels.black, 1e-6)
             r.levels.pivot = round(float(np.clip(mid, 0.2, 0.8)), 3)
     return r, facts
+
+
+# Non-local means on ten nights (split halves, docs/validation/postprocess.md): lowest error at
+# 1.0-1.5 whatever the S/N; 1.0 keeps 99 % of the real detail.
+NLM_AUTO_STRENGTH = 1.0
 
 
 def wavelet_strength(snr: float) -> float:
